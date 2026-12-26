@@ -29,6 +29,7 @@ If several apply, the precedence is 5, 3, 130, 1, 4, 6, 0. All causes are in the
 | 1 | `ASSERTION_FAILED`, `INTEGRITY_MISMATCH` |
 | 3 | `ADAPTER_ERROR`, `CLEANUP_INCOMPLETE`, `JOURNAL_ERROR`, `LIMIT_EXCEEDED`, `PLUGIN_PROTOCOL_ERROR`, `SOURCE_CHANGED`, `SOURCE_UNAVAILABLE`, `TIMEOUT` |
 | 5 | `CAPABILITY_UNAVAILABLE`, `POLICY_DENIED`, `UNSAFE_PATH` |
+| 4 | `OBJECTIVE_MISSED` |
 | 6 | `EVIDENCE_UNKNOWN` |
 | 130 | `CANCELLED` |
 
@@ -42,9 +43,9 @@ rehearse report RUN_ID
 rehearse report RUN_ID --format junit
 ```
 
-The JSON report follows a published [schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems.
+The JSON report follows a published [schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems. With `outputs: [junit]` in the plan, every run also writes it to `runs/RUN_ID/junit.xml` in the state directory and prints the path to stderr.
 
-Messages are fixed strings. Restored content, secrets, host paths and entry names of archives are never included.
+Messages are fixed strings. Restored content, secrets, host paths and entry names of archives are never included. The only exception is the checksum that `file.sha256` records with `recordActual: true`.
 
 - `recoveryDurationMs` is measured from acceptance of the run to the last required check, on this host. It is no prediction for another one.
 - A clock that moved backwards makes a duration unknown, not zero.
@@ -74,4 +75,4 @@ A resource is removed only if it carries the random ownership token of the run. 
 | macOS | `~/Library/Application Support/rehearse` |
 | Windows | `%LocalAppData%\rehearse` |
 
-`--state-dir` overrides it. The directory must be private to the user (0700). Restored data is stored there only during a run; the plan, the journal and the report are kept. `rehearse prune --older-than-days 90` deletes the records of finished runs.
+`--state-dir` overrides it. The directory must be private to the user: mode 0700, or on Windows a DACL that admits only the user, SYSTEM and administrators. Rehearse creates it that way and refuses one that is open to others. Restored data is stored there only during a run; the plan, the journal and the report are kept. `rehearse prune --older-than-days 90` deletes the records of finished runs.

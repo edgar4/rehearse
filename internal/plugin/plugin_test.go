@@ -378,7 +378,11 @@ func TestSamplesConform(t *testing.T) {
 func buildSample(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	program := filepath.Join(dir, "private-folder")
+	name := "private-folder"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	program := filepath.Join(dir, name)
 	if out, err := exec.Command("go", "build", "-o", program, "../../examples/plugins/private-folder").CombinedOutput(); err != nil {
 		t.Fatal(string(out))
 	}
@@ -390,6 +394,7 @@ func buildSample(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	text = bytes.Replace(text, []byte(`"executable": "private-folder"`), []byte(`"executable": "`+name+`"`), 1)
 	path := filepath.Join(dir, "manifest.json")
 	if err := os.WriteFile(path, bytes.Replace(text, bytes.Repeat([]byte("0"), 64), []byte(sha(b)), 1), 0o600); err != nil {
 		t.Fatal(err)

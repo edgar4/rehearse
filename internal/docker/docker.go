@@ -96,6 +96,7 @@ type space struct {
 type localWorkspace interface {
 	sdk.Workspace
 	sdk.LocalWorkspace
+	Reserve(bytes int64) error
 	Walk(path string, visit func(rel string, info fs.FileInfo) error) error
 }
 
@@ -107,7 +108,14 @@ func (e Environment) engineFile(runID string) string {
 
 // Probe describes the engine without changing anything.
 func Probe(ctx context.Context) (id, version string, err error) {
-	out, _, err := docker(ctx, nil, controlOutput, "info", "--format", "{{.ID}}|{{.ServerVersion}}|{{.OSType}}")
+	out, _, err := docker(ctx, nil, controlOutput, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+	if err != nil {
+		return "", "", err
+	}
+	if host := string(out); !strings.HasPrefix(host, "unix://") && !strings.HasPrefix(host, "npipe://") {
+		return "", "", spec.NewError(spec.CodeCapabilityUnavailable, "the Docker engine must run on this machine and be reached through a local socket")
+	}
+	out, _, err = docker(ctx, nil, controlOutput, "info", "--format", "{{.ID}}|{{.ServerVersion}}|{{.OSType}}")
 	if err != nil {
 		return "", "", err
 	}
@@ -359,6 +367,9 @@ func (s *space) pack(ctx context.Context, w io.Writer, from string) error {
 		name := rel
 		if name == "." {
 			name = path.Base(from)
+		}
+		if err := s.Reserve(info.Size()); err != nil {
+			return err
 		}
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Size: info.Size(), Mode: 0o644}); err != nil {
 			return err

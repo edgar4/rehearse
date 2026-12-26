@@ -27,4 +27,6 @@ Only the newest version gets fixes while the project is in early development.
 - **An untrustworthy backup system.** Rehearse takes the age of a backup from its metadata and cannot check it independently.
 - **Data left after a crash.** If Rehearse is killed, restored data stays until you run `rehearse cleanup`.
 
-The state folder can contain restored data during a run, and always contains plans and reports. It must be readable only by you.
+The state folder can contain restored data during a run, and always contains plans and reports. It must be readable only by you. Plans are stored as they are, so do not put secrets into them, for example into `env`.
+
+The [security review](https://edgar4.github.io/rehearse/security-review.html) lists the tests behind each protection, the findings and what is not covered.

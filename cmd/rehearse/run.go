@@ -40,6 +40,7 @@ func (l *list) Set(s string) error { *l = append(*l, s); return nil }
 type approvals struct {
 	roots, images, endpoints, credentials list
 	dedicated                             bool
+	maxBytes                              int64
 }
 
 func (a *approvals) flags(fs *flag.FlagSet) {
@@ -48,10 +49,11 @@ func (a *approvals) flags(fs *flag.FlagSet) {
 	fs.Var(&a.endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
 	fs.Var(&a.credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
 	fs.BoolVar(&a.dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
+	fs.Int64Var(&a.maxBytes, "max-bytes", 0, "refuse plans whose maxBytes is above this `number`; 0 allows any")
 }
 
 func (a *approvals) host(planFile string) (*policy.Host, error) {
-	p := policy.Approvals{DedicatedHost: a.dedicated, TrustedImages: a.images, Endpoints: a.endpoints, Credentials: map[string]string{}}
+	p := policy.Approvals{DedicatedHost: a.dedicated, TrustedImages: a.images, Endpoints: a.endpoints, Credentials: map[string]string{}, MaxBytes: a.maxBytes}
 	for _, root := range a.roots {
 		abs, err := filepath.Abs(root)
 		if err != nil {

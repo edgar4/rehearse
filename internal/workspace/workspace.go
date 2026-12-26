@@ -312,15 +312,20 @@ type writer struct {
 	f *os.File
 }
 
-func (x *writer) Write(p []byte) (int, error) {
-	x.w.mu.Lock()
-	full := int64(len(p)) > x.w.maxBytes-x.w.bytes
-	if !full {
-		x.w.bytes += int64(len(p))
+// Reserve counts bytes that are about to be stored for this run.
+func (w *Workspace) Reserve(bytes int64) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if bytes > w.maxBytes-w.bytes {
+		return spec.NewError(spec.CodeLimitExceeded, "the workspace would hold more data than maxBytes allows")
 	}
-	x.w.mu.Unlock()
-	if full {
-		return 0, spec.NewError(spec.CodeLimitExceeded, "the workspace would hold more data than maxBytes allows")
+	w.bytes += bytes
+	return nil
+}
+
+func (x *writer) Write(p []byte) (int, error) {
+	if err := x.w.Reserve(int64(len(p))); err != nil {
+		return 0, err
 	}
 	return x.f.Write(p)
 }

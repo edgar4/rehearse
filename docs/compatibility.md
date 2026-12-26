@@ -32,6 +32,17 @@ These have their own version:
 |---|---|---|---|
 | Linux, amd64 and arm64 | yes | yes, with a local Docker engine | yes |
 | macOS, amd64 and arm64 | yes | yes, with a local Docker engine | yes |
-| Windows, amd64 | yes | not tested | not tested |
+| Windows, amd64 | yes | not tested | yes, as `.exe` programs |
 
-On Windows, the state folder relies on the permissions of the user profile.
+Every change is tested on Linux amd64, macOS arm64 and Windows amd64. The other two builds are only compiled. Applications are tested on Linux amd64.
+
+Not supported:
+
+| Not supported | What happens |
+|---|---|
+| Docker with Windows containers, on another machine, or older than version 28 | the plan is refused with `CAPABILITY_UNAVAILABLE` |
+| Script plugins on Windows, such as the Python sample | the manifest must list the platform; otherwise the installation is refused |
+| Other systems and architectures | no build is provided |
+| State directories on network file systems | not refused, but not tested |
+
+Differences on Windows: folder entries cannot be flushed to disk separately, so the last event before a power failure can be lost. Ctrl-Break stops a program that runs in its own process group.

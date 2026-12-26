@@ -30,7 +30,7 @@ A plan is a declarative YAML or JSON document that is validated against a [JSON 
 | `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance |
 | `policies` | see below |
 | `cleanup.strategy` | always `always` |
-| `outputs` | `json` (default), `junit` |
+| `outputs` | `json` (default), `junit`. The JSON report is always written; `junit` adds a [JUnit file](results.md#reports). |
 
 Steps and checks run one at a time. `maxParallel` is accepted as an upper limit, but has no effect yet.
 
@@ -43,7 +43,7 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 | `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
 | `maxDuration` | deadline for the whole run, at most 24h |
 | `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
-| `maxBytes` | quota for fetched artifacts and restored files together, enforced on every write |
+| `maxBytes` | quota for fetched artifacts, restored files and their copies for containers together, enforced on every write. The operator can refuse larger values with `--max-bytes`. |
 | `maxFiles` | quota for files and directories, at most 1,000,000 |
 
 | Environment | Capabilities |
@@ -63,7 +63,7 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 | | `postgres.restore` | restores a `custom`, `sql` or `sql.gz` dump in a single transaction |
 | | `container.start` | starts an image and waits until `port` accepts connections |
 | check | `file.exists` | path exists with the type `regular` or `directory` |
-| | `file.sha256` | digest of a file |
+| | `file.sha256` | digest of a file. With `recordActual: true`, a mismatch puts the actual digest into the report. Leave it off for sensitive files with few possible contents, because those can be guessed from a digest. |
 | | `http.status` | status code of a GET; redirects are not followed |
 | | `http.json` | value at a JSON Pointer (RFC 6901), compared in canonical form |
 | | `sql.query` | single result of a read-only query, compared as text |
@@ -104,9 +104,10 @@ rehearse run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential
 ```
 
 - Requests are path-style and signed with AWS Signature Version 4. HTTPS is required except on loopback. Redirects are not followed and proxy variables are ignored.
-- `reader.json` contains `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. Its mode must be 0600. Use a principal that has only `s3:GetObject` on this object, and `s3:GetObjectVersion` with `versionId`.
+- `reader.json` contains `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. It must be readable only by you: mode 0600, or an equivalent DACL on Windows. Use a principal that has only `s3:GetObject` on this object, and `s3:GetObjectVersion` with `versionId`.
 - `HEAD` pins the ETag and version ID; the `GET` sends them as `If-Match` and `versionId`.
 - The recovery time comes from the user metadata `recovered-at` (RFC 3339). The checksum comes from `config.sha256`, the user metadata `sha256` or a full-object SHA-256 checksum. Contradicting values are an error.
+- Every approved credential can be used with every approved endpoint. Approve only the ones that this plan needs.
 - There is no listing and no selection of the newest object.
 
 ## Approvals
@@ -119,6 +120,7 @@ The plan is untrusted input to the host policy. What it needs outside its own wo
 | `--allow-endpoint URL` | connecting to this S3 endpoint |
 | `--credential NAME=FILE` | passing this secret to source adapters |
 | `--dedicated-host` | starting containers; asserts that the host is set aside for recovery tests |
+| `--max-bytes` | not an approval but a limit: a plan with a larger `maxBytes` is refused |
 | `--trust-image IMAGE` | starting this image, by the exact digest in the plan |
 
 A missing approval is `POLICY_DENIED` (exit code 5), before a run is created. The digest of the approvals is `policySha256` in the report.

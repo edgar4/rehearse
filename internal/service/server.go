@@ -67,6 +67,9 @@ func Token(s *journal.Store) (string, error) {
 	return token, nil
 }
 
+// Forget removes the address that a killed service left behind.
+func Forget(s *journal.Store) error { return s.RemoveFile(addressFile) }
+
 // Address tells where the service of this state folder listens.
 func Address(s *journal.Store) (string, error) {
 	b, err := s.ReadFile(addressFile)

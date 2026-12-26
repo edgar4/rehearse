@@ -26,3 +26,9 @@ If you change the config of a built-in adapter, update its published schema with
 ## Building a release
 
 `go run ./scripts/release v0.1.0` builds the archives for all platforms, a bill of materials and checksums into `dist`. It publishes and signs nothing.
+
+Pushing a tag such as `v0.1.0` runs the same command on GitHub, signs the provenance of the files and prepares a draft release. A maintainer checks and publishes the draft. Anyone can verify a download:
+
+```sh
+gh attestation verify rehearse_0.1.0_linux_amd64.tar.gz --repo edgar4/rehearse
+```

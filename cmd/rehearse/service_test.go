@@ -123,7 +123,11 @@ func TestDaemonAndPlans(t *testing.T) {
 	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--schedule", "0 3 * * *", "--timezone", "Europe/Berlin", "--state-dir", "state"); r.exit != 0 {
 		t.Fatalf("%+v", r)
 	}
+	s.write("state/service-address", []byte("127.0.0.1:1"))
 	stop, seen := s.background("Schedules are running", "daemon")
+	if _, err := os.Stat(filepath.Join(s.dir, "state", "service-address")); !os.IsNotExist(err) {
+		t.Errorf("the address of an earlier service is still there: %v", err)
+	}
 	if strings.Contains(seen, "http") {
 		t.Errorf("the daemon listens without being asked: %s", seen)
 	}

@@ -28,7 +28,7 @@ const workspaceID = "workspace"
 // Host is what the operator allows on this machine.
 type Host interface {
 	Check(path string) error
-	Admit(images []string, dedicatedHost bool) error
+	Admit(images []string, dedicatedHost bool, maxBytes int64) error
 	Open(path string) (*os.File, error)
 	CheckEndpoint(url string) error
 	CheckCredential(name string) error
@@ -77,7 +77,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 			}
 		}
 	}
-	if err := host.Admit(p.Images, p.DedicatedHost); err != nil {
+	if err := host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes); err != nil {
 		return nil, err
 	}
 	lock, err := e.newLock(p, host)

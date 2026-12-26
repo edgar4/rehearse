@@ -187,6 +187,9 @@ func (c *cli) service(name, listen string, args []string) error {
 		return err
 	}
 	defer only.Close()
+	if err := service.Forget(e.Store); err != nil {
+		return err
+	}
 
 	s := &service.Service{Engine: e, Plans: service.Plans{Store: e.Store}, Notify: notifier, Now: time.Now, Log: log,
 		Load: func(file string) (*planner.Plan, error) {

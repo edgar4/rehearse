@@ -9,7 +9,7 @@ With `docker.isolated`, Rehearse restores a PostgreSQL dump, starts the applicat
 
 ## Requirements
 
-- Docker Engine 28 or later with Linux containers. `rehearse doctor` reports whether it is usable.
+- Docker Engine 28 or later with Linux containers, on this machine. Engines behind `tcp://` or `ssh://` are refused. `rehearse doctor` reports whether it is usable.
 - A **dedicated host**. Containers share its kernel and are no boundary against hostile images. Restore only workloads that you trust.
 - All images present locally and pinned by digest. Rehearse runs containers with `--pull never`.
 
@@ -44,7 +44,7 @@ Services reach each other by their `service` name. PostgreSQL uses `trust` authe
 ## Checks
 
 - `http.status` and `http.json` send the request from the probe container, inside the network. No port is published on the host.
-- `sql.query` wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data`, in a read-only transaction with a statement timeout.
+- `sql.query` accepts one query, with a semicolon only at its end; write `chr(59)` for one inside a string. It wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data`, in a read-only transaction with a statement timeout.
 
 ## Isolation
 

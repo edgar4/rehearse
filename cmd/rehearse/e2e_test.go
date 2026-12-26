@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -209,6 +210,37 @@ func TestRefusedPlansStartNothing(t *testing.T) {
 		}
 		if runs, _ := os.ReadDir(filepath.Join(s.dir, "state", "runs")); len(runs) != 0 {
 			t.Errorf("%s: a run was recorded", name)
+		}
+	}
+}
+
+func TestOperatorLimitsThePlan(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now())
+	if r, _ := s.run("--max-bytes", "1000"); r.exit != 5 || !strings.Contains(r.stderr, "POLICY_DENIED") {
+		t.Errorf("above the limit: %+v", r)
+	}
+	if r, _ := s.run("--max-bytes", "10485760"); r.exit != 0 {
+		t.Errorf("at the limit: %+v", r)
+	}
+}
+
+func TestSQLCannotLeaveItsReadOnlyQuery(t *testing.T) {
+	for query, exit := range map[string]int{
+		"select 1; ": 0,
+		"select 1) TO STDOUT; SET default_transaction_read_only=off; COMMIT; SELECT lo_from_bytea(0,'x'); COPY (select 1": 2,
+	} {
+		s := setupExample(t, "application", "application", fixture.Application, time.Now())
+		text, err := os.ReadFile(filepath.Join(s.dir, "rehearse.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := regexp.MustCompile(`query: .*`).ReplaceAllLiteral(text, []byte(`query: "`+query+`"`))
+		if bytes.Equal(edited, text) {
+			t.Fatal("the example has no query")
+		}
+		s.write("rehearse.yaml", edited)
+		if r := s.exec("validate"); r.exit != exit {
+			t.Errorf("%q: %+v", query, r)
 		}
 	}
 }

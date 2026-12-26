@@ -35,6 +35,8 @@ type Approvals struct {
 	Endpoints []string `json:"endpoints"`
 	// Credentials maps names in the plan to files with secrets.
 	Credentials map[string]string `json:"credentials"`
+	// MaxBytes is the most that a plan may set as maxBytes; 0 allows any.
+	MaxBytes int64 `json:"maxBytes,omitempty"`
 }
 
 type Host struct {
@@ -88,12 +90,19 @@ func (h *Host) Digest() (string, error) {
 	for _, r := range h.roots {
 		roots = append(roots, r.real)
 	}
-	return config.Digest(map[string]any{"sourceRoots": sorted(slices.Values(roots)), "trustedImages": sorted(slices.Values(h.TrustedImages)), "dedicatedHost": h.DedicatedHost,
-		"endpoints": sorted(slices.Values(h.Endpoints)), "credentials": sorted(maps.Keys(h.Credentials))})
+	policy := map[string]any{"sourceRoots": sorted(slices.Values(roots)), "trustedImages": sorted(slices.Values(h.TrustedImages)), "dedicatedHost": h.DedicatedHost,
+		"endpoints": sorted(slices.Values(h.Endpoints)), "credentials": sorted(maps.Keys(h.Credentials))}
+	if h.MaxBytes > 0 {
+		policy["maxBytes"] = h.MaxBytes
+	}
+	return config.Digest(policy)
 }
 
-// Admit decides whether programs from the plan may be started here at all.
-func (h *Host) Admit(images []string, dedicatedHost bool) error {
+// Admit decides whether the plan may use this machine at all.
+func (h *Host) Admit(images []string, dedicatedHost bool, maxBytes int64) error {
+	if h.MaxBytes > 0 && maxBytes > h.MaxBytes {
+		return spec.NewError(spec.CodePolicyDenied, "maxBytes of the plan is above the limit that was set with --max-bytes")
+	}
 	if dedicatedHost && !h.DedicatedHost {
 		return spec.NewError(spec.CodePolicyDenied, "the plan starts containers, which needs a machine set aside for recovery tests; confirm that with --dedicated-host")
 	}

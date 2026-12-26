@@ -75,6 +75,9 @@ func TestLimitsCountActualWrites(t *testing.T) {
 	if err := write(w, "c", "1234"); err != nil {
 		t.Errorf("exactly at the limit: %v", err)
 	}
+	if err := w.Reserve(1); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("a copy outside the workspace: err = %v", err)
+	}
 	if err := write(w, "d", ""); spec.CodeOf(err) != spec.CodeLimitExceeded {
 		t.Errorf("files: err = %v", err)
 	}
