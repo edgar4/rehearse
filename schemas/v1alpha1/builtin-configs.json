@@ -189,6 +189,9 @@
         "expected": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "recordActual": {
+          "type": "boolean"
         }
       },
       "required": [

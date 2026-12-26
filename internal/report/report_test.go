@@ -101,7 +101,7 @@ func TestOutcomes(t *testing.T) {
 		if _, err := Encode(r); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if r.ExitCode != 0 && r.ExitCode != ExitObjective && (len(r.Causes) == 0 || exitOf(r.Causes[0].Code) != r.ExitCode) {
+		if r.ExitCode != 0 && (len(r.Causes) == 0 || exitOf(r.Causes[0].Code) != r.ExitCode) {
 			t.Errorf("%s: the first cause does not explain exit %d: %v", name, r.ExitCode, r.Causes)
 		}
 	}

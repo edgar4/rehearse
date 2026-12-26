@@ -394,7 +394,7 @@ func (s *Server) runView(id string) (*runView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &runView{RunID: id, Plan: st.Lock.Plan.Metadata.Name, Active: st.Report == nil, Leftovers: st.Report != nil && st.Resource() != nil, Report: st.Report, Events: []eventView{}}
+	v := &runView{RunID: id, Plan: st.Lock.Plan.Metadata.Name, Active: st.Report == nil, Leftovers: st.Leftovers(), Report: st.Report, Events: []eventView{}}
 	for _, e := range st.Events {
 		v.Events = append(v.Events, eventView{e.Seq, e.Time, e.Type, e.TaskID, e.Result, e.Point, e.Cause})
 	}

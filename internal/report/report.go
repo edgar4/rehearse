@@ -60,6 +60,8 @@ func exitOf(code spec.Code) int {
 		return ExitFailed
 	case spec.CodeEvidenceUnknown:
 		return ExitInconclusive
+	case spec.CodeObjectiveMissed:
+		return ExitObjective
 	}
 	return ExitError
 }
@@ -139,8 +141,8 @@ func Build(e Evidence) *spec.Report {
 		switch {
 		case o.Status == spec.StatusUnknown:
 			add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + name + " cannot be determined"})
-		case o.Status == spec.StatusFailed && rank(ExitObjective) < rank(exit):
-			exit = ExitObjective
+		case o.Status == spec.StatusFailed:
+			add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + name + " is longer than the plan allows"})
 		}
 	}
 	if r.Cleanup.Status == spec.CleanupIncomplete {

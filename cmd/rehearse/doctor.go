@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/edgar4/rehearse/internal/docker"
+	"github.com/edgar4/rehearse/internal/private"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
@@ -88,8 +89,8 @@ func diagnoseState(dir string) diagnosis {
 		d.Detail = "it cannot be read"
 	case !info.IsDir():
 		d.Detail = "it is not a folder"
-	case runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0:
-		d.Detail = "other users can read it; allow only yourself (mode 0700)"
+	case !private.Path(dir):
+		d.Detail = "other users can read it; allow only yourself (chmod 700, or its security settings on Windows)"
 	default:
 		d.Status, d.Detail = "ok", "it exists and is private"
 	}

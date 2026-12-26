@@ -12,11 +12,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/edgar4/rehearse/internal/config"
+	"github.com/edgar4/rehearse/internal/private"
 	"github.com/edgar4/rehearse/internal/rooted"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
@@ -134,8 +134,8 @@ func (h *Host) Credential(name string) ([]byte, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, spec.NewError(spec.CodePolicyDenied, "the file of the credential "+name+" must be a regular file that only you can read (chmod 600)")
+	if err != nil || !info.Mode().IsRegular() || !private.Is(f) {
+		return nil, spec.NewError(spec.CodePolicyDenied, "the file of the credential "+name+" must be a regular file that only you can read (chmod 600, or its security settings on Windows)")
 	}
 	const limit = 64 << 10
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))

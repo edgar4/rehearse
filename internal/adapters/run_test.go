@@ -316,6 +316,7 @@ func TestChecks(t *testing.T) {
 		{FileExists{}, `{"path":"../x","type":"regular"}`, spec.CodeUnsafePath},
 		{FileSHA256{}, `{"path":"out/a.txt","expected":"` + sum([]byte("hello")) + `"}`, ""},
 		{FileSHA256{}, `{"path":"out/a.txt","expected":"` + sum([]byte("other")) + `"}`, spec.CodeAssertionFailed},
+		{FileSHA256{}, `{"path":"out/a.txt","recordActual":true,"expected":"` + sum([]byte("other")) + `"}`, spec.CodeAssertionFailed},
 		{FileSHA256{}, `{"path":"out/none","expected":""}`, spec.CodeAssertionFailed},
 		{FileSHA256{}, `{"path":"out","expected":""}`, spec.CodeAssertionFailed},
 	} {
@@ -323,8 +324,8 @@ func TestChecks(t *testing.T) {
 		if spec.CodeOf(err) != tt.want || (tt.want == "" && err != nil) {
 			t.Errorf("%T %s: err = %v, want %q", tt.check, tt.cfg, err, tt.want)
 		}
-		if err != nil && strings.Contains(err.Error(), sum([]byte("hello"))) {
-			t.Error("the error reveals the actual checksum")
+		if err != nil && strings.Contains(err.Error(), sum([]byte("hello"))) != strings.Contains(tt.cfg, `"recordActual":true`) {
+			t.Errorf("%s: the actual checksum is recorded only on request: %v", tt.cfg, err)
 		}
 	}
 }

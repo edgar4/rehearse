@@ -16,7 +16,7 @@ import (
 
 const (
 	indexFile    = "index.json"
-	indexVersion = 1
+	indexVersion = 2
 )
 
 // States that are not an outcome.
@@ -103,7 +103,7 @@ func load(s *journal.Store, id string) Entry {
 	if r := st.Report; r != nil {
 		e.State, e.ExitCode, e.FinishedAt = string(r.Outcome), &r.ExitCode, &r.FinishedAt
 		e.DurationMs, e.BackupAgeMs = r.RecoveryDurationMs, r.Objectives.RPO.ObservedMs
-		e.Leftovers = st.Resource() != nil
+		e.Leftovers = st.Leftovers()
 	}
 	return e
 }

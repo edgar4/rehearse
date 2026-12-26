@@ -414,6 +414,9 @@ func TestCrashes(t *testing.T) {
 			if st.Report.ExitCode != 3 || st.Report.Cleanup.Status != wantCleanup {
 				t.Errorf("exit %d, cleanup %s, want %s", st.Report.ExitCode, st.Report.Cleanup.Status, wantCleanup)
 			}
+			if st.Leftovers() != leaves {
+				t.Errorf("leftovers = %v, want %v", st.Leftovers(), leaves)
+			}
 			if got := slices.Contains(l.workspaces(), ids[0]); got != leaves {
 				t.Errorf("workspace present = %v, want %v: looking must not delete", got, leaves)
 			}

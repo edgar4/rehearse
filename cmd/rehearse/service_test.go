@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +23,7 @@ func (s site) background(ready string, args ...string) (stop func() int, seen st
 	s.t.Helper()
 	cmd := exec.Command(binary, append(args, "--state-dir", "state")...)
 	cmd.Dir = s.dir
+	detach(cmd)
 	errs, err := cmd.StderrPipe()
 	if err != nil {
 		s.t.Fatal(err)
@@ -35,7 +35,7 @@ func (s site) background(ready string, args ...string) (stop func() int, seen st
 	stop = func() int {
 		if !stopped {
 			stopped = true
-			cmd.Process.Signal(os.Interrupt)
+			interrupt(cmd)
 			io.Copy(io.Discard, errs)
 			cmd.Wait()
 		}
@@ -53,11 +53,8 @@ func (s site) background(ready string, args ...string) (stop func() int, seen st
 }
 
 func TestServeAndCancel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a test cannot send Ctrl-C to one process on Windows")
-	}
 	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
-	if err := os.Truncate(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
+	if err := sparse(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
 		t.Skip("no sparse files here:", err)
 	}
 	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--state-dir", "state"); r.exit != 0 {
@@ -117,9 +114,6 @@ func TestServeAndCancel(t *testing.T) {
 }
 
 func TestDaemonAndPlans(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a test cannot send Ctrl-C to one process on Windows")
-	}
 	s := setup(t, fixture.Default, time.Now())
 	for _, bad := range [][]string{{"--schedule", "often"}, {"--schedule", "0 3 * * *", "--timezone", "Mars/Base"}, {"--allow-source-root", "missing"}} {
 		if r := s.exec(append([]string{"plans", "add", "--state-dir", "state"}, bad...)...); r.exit != 2 {

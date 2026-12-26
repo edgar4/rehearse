@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -244,11 +245,21 @@ func TestMisbehavior(t *testing.T) {
 	}
 }
 
+func alive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	defer p.Release()
+	return runtime.GOOS == "windows" || p.Signal(syscall.Signal(0)) == nil
+}
+
+func canLink(t *testing.T) bool {
+	return os.Symlink("target", filepath.Join(t.TempDir(), "link")) == nil
+}
+
 func TestNoProcessSurvives(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("uses /bin/sleep")
-	}
 	_, a, _ := install(t, bad("verify", nil))
 	for _, mode := range []string{"child", "child-hang"} {
 		note := filepath.Join(t.TempDir(), "pid")
@@ -260,12 +271,13 @@ func TestNoProcessSurvives(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := strconv.Atoi(string(text)); err != nil {
+		pid, err := strconv.Atoi(string(text))
+		if err != nil {
 			t.Fatal(err)
 		}
 		gone := false
 		for range 50 {
-			if exec.Command("/bin/kill", "-0", string(text)).Run() != nil {
+			if !alive(pid) {
 				gone = true
 				break
 			}
@@ -286,7 +298,7 @@ func TestSourceIsCheckedIndependently(t *testing.T) {
 		"good": "", "short": spec.CodeSourceChanged, "long": spec.CodeSourceChanged, "other": spec.CodeIntegrityMismatch,
 		"link": spec.CodeUnsafePath, "nothing": spec.CodePluginProtocolError, "endless": spec.CodeLimitExceeded,
 	} {
-		if mode == "link" && runtime.GOOS == "windows" {
+		if mode == "link" && !canLink(t) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -316,7 +328,7 @@ func TestStepOutputFollowsTheRules(t *testing.T) {
 	for mode, want := range map[string]spec.Code{
 		"good": "", "link": spec.CodeUnsafePath, "name": spec.CodeUnsafePath, "many": spec.CodeLimitExceeded, "over": spec.CodeUnsafePath,
 	} {
-		if (mode == "link" || mode == "name") && runtime.GOOS == "windows" {
+		if mode == "link" && !canLink(t) || mode == "name" && runtime.GOOS == "windows" {
 			continue
 		}
 		w := space(t)
@@ -340,9 +352,6 @@ func TestStepOutputFollowsTheRules(t *testing.T) {
 
 func TestSamplesConform(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the samples do not support Windows")
-	}
 	s := newStore(t, io.Discard)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o600); err != nil {
@@ -354,7 +363,7 @@ func TestSamplesConform(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, cases, err)
 		}
 	}
-	if _, err := os.Stat("/usr/bin/python3"); err == nil {
+	if _, err := os.Stat("/usr/bin/python3"); err == nil && runtime.GOOS != "windows" {
 		all("python", Trial{Manifest: "../../examples/plugins/text-contains/manifest.json", Config: json.RawMessage(`{"path":"a.txt","text":"ell","maxCharacters":100}`), Workspace: dir})
 	}
 	all("go", Trial{Manifest: buildSample(t), Config: json.RawMessage(`{}`)})

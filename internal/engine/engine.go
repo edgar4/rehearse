@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 
@@ -416,15 +417,21 @@ func destroy(ctx context.Context, env sdk.Environment, lock *journal.Lock, res *
 func (r *run) finish() (*spec.Report, error) {
 	r.evidence.FinishedAt = r.Now()
 	rep := report.Build(r.evidence)
-	return rep, store(r.journal, rep)
+	return rep, store(r.journal, rep, r.evidence.Lock)
 }
 
-func store(j *journal.Run, rep *spec.Report) error {
+func store(j *journal.Run, rep *spec.Report, l *journal.Lock) error {
 	b, err := report.Encode(rep)
 	if err != nil {
 		return spec.NewError(spec.CodeJournalError, "the report could not be produced")
 	}
-	if err := j.WriteReport(b); err != nil {
+	var junit []byte
+	if slices.Contains(l.Plan.Spec.Outputs, "junit") {
+		if junit, err = report.JUnit(rep); err != nil {
+			return spec.NewError(spec.CodeJournalError, "the JUnit report could not be produced")
+		}
+	}
+	if err := j.WriteReport(b, junit); err != nil {
 		return err
 	}
 	// The report is already durable, so a failure here loses nothing.

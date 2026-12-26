@@ -259,6 +259,15 @@ func TestInitCreatesAValidPlanOnce(t *testing.T) {
 	}
 }
 
+func TestJUnitOutput(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now(), "outputs: [json]", "outputs: [junit]")
+	r, rep := s.run()
+	b, err := os.ReadFile(filepath.Join(s.dir, "state", "runs", rep.RunID, "junit.xml"))
+	if r.exit != 0 || err != nil || !strings.Contains(string(b), "<testsuite") || !strings.Contains(r.stderr, "junit.xml") {
+		t.Errorf("%+v, %v\n%s", r, err, b)
+	}
+}
+
 func TestDemo(t *testing.T) {
 	s := site{t, t.TempDir()}
 	if r := s.exec("demo", "--state-dir", "state"); r.exit != 0 || r.stderr != "" || !strings.Contains(r.stdout, "PASSED (exit 0)") {
@@ -320,15 +329,13 @@ func TestUsage(t *testing.T) {
 }
 
 func TestInterruptCancelsAndCleansUp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a test cannot send Ctrl-C to one process on Windows")
-	}
 	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
-	if err := os.Truncate(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
+	if err := sparse(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
 		t.Skip("no sparse files here:", err)
 	}
 	cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json")
 	cmd.Dir = s.dir
+	detach(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	errs, err := cmd.StderrPipe()
@@ -341,7 +348,9 @@ func TestInterruptCancelsAndCleansUp(t *testing.T) {
 	lines := bufio.NewScanner(errs)
 	for lines.Scan() {
 		if strings.HasPrefix(lines.Text(), "run ") {
-			cmd.Process.Signal(os.Interrupt)
+			if err := interrupt(cmd); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 	cmd.Wait()

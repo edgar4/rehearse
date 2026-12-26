@@ -16,11 +16,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/edgar4/rehearse/internal/private"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
@@ -28,6 +28,7 @@ const (
 	lockFile   = "plan.lock.json"
 	eventFile  = "events.ndjson"
 	reportFile = "report.json"
+	junitFile  = "junit.xml"
 
 	// formatFile holds the version of everything below the state folder.
 	formatFile = "format"
@@ -110,15 +111,15 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return nil, broken("the state folder cannot be created")
 	}
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := private.Mkdir(dir); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, broken("the state folder cannot be created")
 	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return nil, broken("the state folder is not a folder")
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, broken("the state folder can be read by other users; restrict it with chmod 700")
+	if !private.Path(dir) {
+		return nil, broken("the state folder can be read by other users; allow only yourself (chmod 700, or its security settings on Windows)")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -150,6 +151,9 @@ func (s *Store) Close() error { return s.root.Close() }
 
 // WorkspaceDir is where environments on this machine keep their workspaces.
 func (s *Store) WorkspaceDir() string { return filepath.Join(s.dir, "workspaces") }
+
+// JUnitPath is where a run keeps its JUnit report if its plan asks for one.
+func (s *Store) JUnitPath(id string) string { return filepath.Join(s.dir, "runs", id, junitFile) }
 
 var runID = regexp.MustCompile(`^run-[a-z2-7]{26}$`)
 
@@ -245,9 +249,14 @@ func (r *Run) Append(e Event) error {
 }
 
 // WriteReport stores the final report. It never replaces an existing one.
-func (r *Run) WriteReport(b []byte) error {
+func (r *Run) WriteReport(b, junit []byte) error {
 	if _, err := r.dir.Lstat(reportFile); !errors.Is(err, fs.ErrNotExist) {
 		return broken("the run already has a report")
+	}
+	if junit != nil {
+		if err := writeAtomic(r.dir, junitFile, junit); err != nil {
+			return broken("the JUnit report cannot be written")
+		}
 	}
 	if err := writeAtomic(r.dir, reportFile, b); err != nil {
 		return broken("the report cannot be written")
@@ -285,6 +294,11 @@ func (s *State) Resource() *Resource {
 		}
 	}
 	return open
+}
+
+// Leftovers reports whether a finished run still has something to clean up.
+func (s *State) Leftovers() bool {
+	return s.Report != nil && s.Report.Cleanup.Status != spec.CleanupCompleted && s.Resource() != nil
 }
 
 // Load reads a run without locking it.

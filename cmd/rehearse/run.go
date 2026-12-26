@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -214,6 +215,9 @@ func (c *cli) run(args []string) error {
 		}
 	} else {
 		summarize(c.stdout, r)
+	}
+	if slices.Contains(recovery.Spec.Outputs, "junit") {
+		fmt.Fprintln(c.stderr, "JUnit report:", e.Store.JUnitPath(r.RunID))
 	}
 	if r.ExitCode != 0 {
 		return exitError(r.ExitCode)

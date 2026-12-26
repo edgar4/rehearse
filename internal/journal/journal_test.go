@@ -117,10 +117,10 @@ func TestReportIsWrittenOnce(t *testing.T) {
 	if _, err := s.ReadReport(r.id); spec.CodeOf(err) != spec.CodeEvidenceUnknown {
 		t.Errorf("err = %v", err)
 	}
-	if err := r.WriteReport([]byte(`{"runId":"` + r.id + `"}`)); err != nil {
+	if err := r.WriteReport([]byte(`{"runId":"` + r.id + `"}`), []byte("<testsuite/>")); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.WriteReport([]byte(`{}`)); err == nil {
+	if err := r.WriteReport([]byte(`{}`), nil); err == nil {
 		t.Error("a second report was accepted")
 	}
 	if _, err := s.ReadReport(r.id); err != nil {
@@ -156,7 +156,7 @@ func TestRunIDsCannotEscape(t *testing.T) {
 
 func TestSharedStateFolderIsRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("folder permissions work differently on Windows")
+		t.Skip("internal/private tests this for Windows")
 	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {
