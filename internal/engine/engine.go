@@ -127,7 +127,7 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 	for _, c := range p.Recovery.Spec.Checks {
 		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
 	}
-	l.AcceptedAt = e.Now()
+	l.AcceptedAt = e.Now().UTC()
 	return l, nil
 }
 

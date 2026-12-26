@@ -1,0 +1,168 @@
+{
+  "runId": "run-hs2x2qkjgcmoexd64m6naiueg7",
+  "acceptedAt": "2026-12-26T16:35:05.46613Z",
+  "engineVersion": "dev",
+  "platform": "darwin/arm64",
+  "planSha256": "5476c2d4b670c9ddf156d39512433d9916ccec9444674fa8a58b684c12611fb9",
+  "policySha256": "e06d554dfb107a5ea595a8d0776762111a66370be976504b6a03de2be1fdae86",
+  "adapters": [
+    {
+      "name": "archive.extract",
+      "kind": "step",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "data.local",
+      "kind": "environment",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "file.exists",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "file.sha256",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "filesystem",
+      "kind": "source",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    }
+  ],
+  "capabilities": [
+    "cleanup.ownership",
+    "limits.bytes",
+    "limits.files",
+    "workspace.containment"
+  ],
+  "steps": [
+    {
+      "id": "extract",
+      "adapter": "archive.extract",
+      "category": "data",
+      "required": true
+    }
+  ],
+  "checks": [
+    {
+      "id": "file-present",
+      "adapter": "file.exists",
+      "category": "data",
+      "required": true
+    },
+    {
+      "id": "file-integrity",
+      "adapter": "file.sha256",
+      "category": "data",
+      "required": true
+    },
+    {
+      "id": "nested-present",
+      "adapter": "file.exists",
+      "category": "data",
+      "required": true
+    }
+  ],
+  "plan": {
+    "apiVersion": "rehearse/v1alpha1",
+    "kind": "RecoveryPlan",
+    "metadata": {
+      "name": "filesystem-demo",
+      "description": "Offline archive recovery and integrity verification"
+    },
+    "spec": {
+      "scope": "data",
+      "sources": [
+        {
+          "id": "files",
+          "adapter": "filesystem",
+          "config": {
+            "path": "big/backup.tar.gz"
+          }
+        }
+      ],
+      "environment": {
+        "adapter": "data.local",
+        "config": {}
+      },
+      "steps": [
+        {
+          "id": "extract",
+          "adapter": "archive.extract",
+          "config": {
+            "destination": "recovered",
+            "format": "tar.gz",
+            "source": "files"
+          },
+          "dependsOn": [],
+          "timeout": "120000ms"
+        }
+      ],
+      "checks": [
+        {
+          "id": "file-present",
+          "adapter": "file.exists",
+          "config": {
+            "path": "recovered/ready.txt",
+            "type": "regular"
+          },
+          "required": true,
+          "timeout": "120000ms"
+        },
+        {
+          "id": "file-integrity",
+          "adapter": "file.sha256",
+          "config": {
+            "expected": "bc44b570a15c7ef06bee27f237b32a74350a8c0367e2fd1245d6a6cb20661321",
+            "path": "recovered/ready.txt"
+          },
+          "required": true,
+          "timeout": "120000ms"
+        },
+        {
+          "id": "nested-present",
+          "adapter": "file.exists",
+          "config": {
+            "path": "recovered/data/items.json",
+            "type": "regular"
+          },
+          "required": true,
+          "timeout": "120000ms"
+        }
+      ],
+      "objectives": {
+        "rto": "30000ms",
+        "rpo": "86400000ms"
+      },
+      "policies": {
+        "workload": "data-only",
+        "productionAccess": "deny",
+        "requiredCapabilities": [
+          "workspace.containment",
+          "cleanup.ownership",
+          "limits.bytes",
+          "limits.files"
+        ],
+        "maxDuration": "120000ms",
+        "cleanupTimeout": "60000ms",
+        "maxBytes": 109951162777600,
+        "maxFiles": 100,
+        "maxParallel": 1
+      },
+      "cleanup": {
+        "strategy": "always"
+      },
+      "outputs": [
+        "json"
+      ]
+    }
+  }
+}

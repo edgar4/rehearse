@@ -29,6 +29,10 @@ const (
 	eventFile  = "events.ndjson"
 	reportFile = "report.json"
 
+	// formatFile holds the version of everything below the state folder.
+	formatFile = "format"
+	format     = "1"
+
 	maxFileBytes = 64 << 20
 )
 
@@ -126,7 +130,20 @@ func Open(dir string) (*Store, error) {
 			return nil, broken("the state folder cannot be written")
 		}
 	}
-	return &Store{dir, root}, nil
+	s := &Store{dir, root}
+	b, err := s.ReadFile(formatFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		b, err = []byte(format), s.WriteFile(formatFile, []byte(format+"\n"))
+	}
+	if err != nil {
+		root.Close()
+		return nil, broken("the format of the state folder cannot be read or written")
+	}
+	if strings.TrimSpace(string(b)) != format {
+		root.Close()
+		return nil, spec.NewError(spec.CodeVersionUnsupported, "the state folder belongs to another version of Rehearse; use that version, or another state folder")
+	}
+	return s, nil
 }
 
 func (s *Store) Close() error { return s.root.Close() }
