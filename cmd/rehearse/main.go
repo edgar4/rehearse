@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/debug"
+	"strings"
 
 	"github.com/edgar4/rehearse/internal/planner"
 	"github.com/edgar4/rehearse/pkg/plugin"
@@ -30,7 +32,8 @@ type command struct {
 }
 
 var commands = []command{
-	{"init", "[-f FILE] [--force]", "write a plan to start from", (*cli).init},
+	{"demo", "[--state-dir DIR]", "try it with a small made-up backup", (*cli).demo},
+	{"init", "[--backup FILE.tar.gz] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
 	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
 	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
 	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "rehearse the recovery and clean up", (*cli).run},
@@ -62,6 +65,9 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && strings.HasPrefix(info.Main.Version, "v") {
+		version = info.Main.Version
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -109,6 +115,7 @@ func usage(w io.Writer) {
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.help)
 	}
+	fmt.Fprintln(w, "\nNew here? Run: rehearse demo")
 }
 
 // parse reads flags and exactly want positional arguments, in any order.

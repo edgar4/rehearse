@@ -6,14 +6,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,9 +29,6 @@ import (
 	"github.com/edgar4/rehearse/pkg/sdk"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
-
-//go:embed template.yaml
-var template []byte
 
 type list []string
 
@@ -165,34 +159,6 @@ func binaryDigest() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func (c *cli) init(args []string) error {
-	file, force := "", false
-	if _, err := c.parse("init", args, 0, func(fs *flag.FlagSet) {
-		fileFlag(fs, &file)
-		fs.BoolVar(&force, "force", false, "replace an existing file")
-	}); err != nil {
-		return err
-	}
-	mode := os.O_CREATE | os.O_WRONLY | os.O_EXCL
-	if force {
-		mode = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	}
-	f, err := os.OpenFile(file, mode, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return usageError(fmt.Sprintf("%q already exists; use --force to replace it", file))
-	}
-	if err == nil {
-		_, err = f.Write(template)
-		err = errors.Join(err, f.Close())
-	}
-	if err != nil {
-		return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("%q cannot be written", file))
-	}
-	fmt.Fprintf(c.stdout, "Created %s. Edit it, then try: rehearse validate -f %s\n", file, file)
-	fmt.Fprintln(c.stdout, "A run may only read backups below folders that you approve with --allow-source-root.")
-	return nil
 }
 
 func (c *cli) run(args []string) error {

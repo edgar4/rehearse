@@ -259,6 +259,49 @@ func TestInitCreatesAValidPlanOnce(t *testing.T) {
 	}
 }
 
+func TestDemo(t *testing.T) {
+	s := site{t, t.TempDir()}
+	if r := s.exec("demo", "--state-dir", "state"); r.exit != 0 || r.stderr != "" || !strings.Contains(r.stdout, "PASSED (exit 0)") {
+		t.Errorf("%+v", r)
+	}
+	if r := s.exec("run", "-f", "rehearse-demo/rehearse.yaml", "--allow-source-root", "rehearse-demo/fixtures", "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("the printed command: %+v", r)
+	}
+	if r := s.exec("demo", "--state-dir", "state"); r.exit != 2 {
+		t.Errorf("the demo replaced a folder: %+v", r)
+	}
+}
+
+func TestInitForABackup(t *testing.T) {
+	s := site{t, t.TempDir()}
+	b, err := fixture.Archive([]fixture.File{{Name: "./._notes", Content: "x"}, {Name: "./my notes.txt", Content: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.Write(filepath.Join(s.dir, "back ups"), "b", b, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(s.dir, "plans"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := s.exec("init", "--backup", "back ups/b.tar.gz", "-f", "plans/p.yaml")
+	if r.exit != 0 || !strings.Contains(r.stdout, `rehearse run -f plans/p.yaml --allow-source-root "back ups"`) {
+		t.Fatalf("%+v", r)
+	}
+	if r := s.exec("run", "-f", "plans/p.yaml", "--allow-source-root", "back ups", "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("%+v", r)
+	}
+	s.write("text", []byte("no archive"))
+	for _, file := range []string{"text", "missing"} {
+		if r := s.exec("init", "--backup", file); r.exit != 2 {
+			t.Errorf("%s: %+v", file, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "rehearse.yaml")); err == nil {
+		t.Error("a plan was written for an unusable backup")
+	}
+}
+
 func TestUsage(t *testing.T) {
 	s := site{t, t.TempDir()}
 	for _, tt := range []struct {
