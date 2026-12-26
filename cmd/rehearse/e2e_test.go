@@ -73,15 +73,20 @@ func (s site) write(name string, content []byte) {
 
 func setup(t *testing.T, files []fixture.File, at time.Time, edits ...string) site {
 	t.Helper()
+	return setupExample(t, "filesystem", "backup", files, at, edits...)
+}
+
+func setupExample(t *testing.T, example, backup string, files []fixture.File, at time.Time, edits ...string) site {
+	t.Helper()
 	s := site{t, t.TempDir()}
 	b, err := fixture.Archive(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.Write(filepath.Join(s.dir, "fixtures"), b, at); err != nil {
+	if err := fixture.Write(filepath.Join(s.dir, "fixtures"), backup, b, at); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := os.ReadFile("../../examples/filesystem.yaml")
+	plan, err := os.ReadFile("../../examples/" + example + ".yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,9 +101,9 @@ func setup(t *testing.T, files []fixture.File, at time.Time, edits ...string) si
 	return s
 }
 
-func (s site) run() (result, spec.Report) {
+func (s site) run(flags ...string) (result, spec.Report) {
 	s.t.Helper()
-	r := s.exec("run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json")
+	r := s.exec(append([]string{"run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json"}, flags...)...)
 	var rep spec.Report
 	if r.stdout != "" {
 		if err := schemas.Validate(schemas.Report, []byte(r.stdout)); err != nil {

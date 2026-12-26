@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"net"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/edgar4/rehearse/internal/fixture"
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+// These tests start containers, so they only run when asked for. The images of
+// examples/application.yaml must have been pulled before.
+func needDocker(t *testing.T) {
+	t.Helper()
+	if os.Getenv("REHEARSE_TEST_DOCKER") != "1" {
+		t.Skip("set REHEARSE_TEST_DOCKER=1 on a machine where containers may be started")
+	}
+}
+
+func application(t *testing.T, files []fixture.File, edits ...string) (site, []string) {
+	t.Helper()
+	needDocker(t)
+	s := setupExample(t, "application", "application", files, time.Now(), edits...)
+	var preview struct{ Images []string }
+	if err := json.Unmarshal([]byte(s.exec("plan", "--format", "json").stdout), &preview); err != nil || len(preview.Images) != 3 {
+		t.Fatalf("images = %v, %v", preview.Images, err)
+	}
+	flags := []string{"--dedicated-host"}
+	for _, image := range preview.Images {
+		flags = append(flags, "--trust-image", image)
+	}
+	return s, flags
+}
+
+func containers(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func owned(t *testing.T, runID string) string {
+	t.Helper()
+	filter := "label=io.rehearse.run"
+	if runID != "" {
+		filter += "=" + runID
+	}
+	return containers(t, "ps", "-aq", "--filter", filter) + containers(t, "volume", "ls", "-q", "--filter", filter) + containers(t, "network", "ls", "-q", "--filter", filter)
+}
+
+func checkByID(rep spec.Report, id string) spec.TaskResult {
+	for _, c := range rep.Checks {
+		if c.ID == id {
+			return c
+		}
+	}
+	return spec.TaskResult{}
+}
+
+func TestApplicationRecovery(t *testing.T) {
+	s, flags := application(t, fixture.Application)
+	r, rep := s.run(flags...)
+	if r.exit != 0 || rep.Scope != spec.ScopeApplication || rep.Cleanup.Status != spec.CleanupCompleted {
+		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
+	}
+	if left := owned(t, rep.RunID); left != "" {
+		t.Errorf("left behind: %s", left)
+	}
+}
+
+func TestHealthyApplicationWithoutItsFileFails(t *testing.T) {
+	s, flags := application(t, fixture.Application[:2], "UPLOADS: /restored/uploads", "UPLOADS: /restored")
+	r, rep := s.run(flags...)
+	if r.exit != 1 || checkByID(rep, "health").Status != spec.StatusPassed || checkByID(rep, "record").Status != spec.StatusPassed || checkByID(rep, "document").Code != spec.CodeAssertionFailed {
+		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
+	}
+	if left := owned(t, rep.RunID); left != "" {
+		t.Errorf("left behind: %s", left)
+	}
+}
+
+func TestApplicationRefusals(t *testing.T) {
+	s, flags := application(t, fixture.Application)
+	for name, refused := range map[string][]string{
+		"not confirmed":      flags[1:],
+		"image not approved": flags[:len(flags)-2],
+	} {
+		if r := s.exec(append([]string{"run", "--allow-source-root", "fixtures", "--state-dir", "state"}, refused...)...); r.exit != 5 || !strings.Contains(r.stderr, "POLICY_DENIED") {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	other := strings.Repeat("0", 64)
+	s, flags = application(t, fixture.Application, "@sha256:"+digestOf(t, "python"), "@sha256:"+other)
+	r, rep := s.run(flags...)
+	if r.exit != 5 || rep.Steps[2].Code != spec.CodeCapabilityUnavailable {
+		t.Errorf("an image that is not on this machine: %+v", r)
+	}
+	if left := owned(t, rep.RunID); left != "" {
+		t.Errorf("left behind: %s", left)
+	}
+}
+
+func digestOf(t *testing.T, image string) string {
+	t.Helper()
+	b, err := os.ReadFile("../../examples/application.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(image + `@sha256:([0-9a-f]{64})`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("no digest")
+	}
+	return string(m[1])
+}
+
+// escapeAttempt reports true only if it reached the database and nothing else.
+const escapeAttempt = `
+import http.server, json, os, socket
+here = os.path.dirname(os.path.abspath(__file__))
+reached = []
+for host, port in json.load(open(os.path.join(here, "targets.json"))):
+    try:
+        socket.create_connection((host, port), 2).close()
+        reached.append(host)
+    except OSError:
+        pass
+try:
+    open("/written", "w")
+    reached.append("the root file system")
+except OSError:
+    pass
+body = json.dumps({"available": reached == ["db"], "reached": reached}).encode()
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+http.server.HTTPServer(("", 8080), Handler).serve_forever()
+`
+
+func TestApplicationCannotReachAnythingOutside(t *testing.T) {
+	needDocker(t)
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var hits atomic.Int64
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			hits.Add(1)
+			c.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	hosts := []string{"host.docker.internal", "gateway.docker.internal", "172.17.0.1"}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			hosts = append(hosts, n.IP.String())
+		}
+	}
+	for _, h := range hosts {
+		exec.Command("docker", "run", "--rm", "--pull", "never", "--label", "io.rehearse.test=canary", "busybox@sha256:"+digestOf(t, "busybox"),
+			"nc", "-w", "2", h, strconv.Itoa(port)).Run()
+	}
+	if hits.Load() == 0 {
+		t.Fatal("an ordinary container cannot reach the canary either, so this test would prove nothing")
+	}
+	hits.Store(0)
+
+	targets := [][]any{{"db", 5432}, {"169.254.169.254", 80}, {"example.com", 443}, {"1.1.1.1", 443}}
+	for _, h := range hosts {
+		targets = append(targets, []any{h, port})
+	}
+	b, err := json.Marshal(targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, flags := application(t, []fixture.File{{Name: "app.py", Content: escapeAttempt}, fixture.Application[1], {Name: "targets.json", Content: string(b)}},
+		"UPLOADS: /restored/uploads", "UPLOADS: /restored")
+	r, rep := s.run(flags...)
+	if r.exit != 0 || checkByID(rep, "document").Status != spec.StatusPassed {
+		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the canary was reached %d times", n)
+	}
+}
+
+func TestKilledApplicationRunIsCleanedUpOnRequest(t *testing.T) {
+	s, flags := application(t, fixture.Application)
+	cmd := exec.Command(binary, append([]string{"run", "--allow-source-root", "fixtures", "--state-dir", "state"}, flags...)...)
+	cmd.Dir = s.dir
+	errs, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	runID := ""
+	for lines := bufio.NewScanner(errs); lines.Scan(); {
+		if id, ok := strings.CutPrefix(lines.Text(), "run "); ok {
+			runID = id
+		}
+		if strings.Contains(lines.Text(), "id=database") {
+			cmd.Process.Kill()
+		}
+	}
+	cmd.Wait()
+	if owned(t, runID) == "" {
+		t.Fatal("nothing was running when the program was killed")
+	}
+	if h := s.exec("history", "--state-dir", "state", "--format", "json"); !strings.Contains(h.stdout, `"leftovers": true`) || owned(t, runID) == "" {
+		t.Errorf("history: %+v", h)
+	}
+	if r := s.exec("cleanup", runID, "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("cleanup: %+v", r)
+	}
+	if left := owned(t, runID); left != "" {
+		t.Errorf("left behind: %s", left)
+	}
+}

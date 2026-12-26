@@ -45,3 +45,16 @@ jobs:
             echo "$target"
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/rehearse
           done
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Fetch the images of the example by digest
+        run: grep -oE '[a-z]+@sha256:[0-9a-f]{64}' examples/application.yaml | xargs -n 1 docker pull --quiet
+      - run: go test -v -run Application ./cmd/rehearse
+        env:
+          REHEARSE_TEST_DOCKER: "1"

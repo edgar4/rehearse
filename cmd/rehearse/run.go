@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,12 +25,13 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/adapters"
+	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/engine"
 	"github.com/edgar4/rehearse/internal/journal"
 	"github.com/edgar4/rehearse/internal/planner"
 	"github.com/edgar4/rehearse/internal/policy"
 	"github.com/edgar4/rehearse/internal/registry"
+	"github.com/edgar4/rehearse/internal/report"
 	"github.com/edgar4/rehearse/pkg/sdk"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
@@ -80,7 +82,7 @@ func (c *cli) openEngine(stateDir string) (*engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	reg, err := registry.New(adapters.Builtin(store.WorkspaceDir())...)
+	reg, err := registry.New(builtin.All(store.WorkspaceDir())...)
 	if err != nil {
 		store.Close()
 		return nil, err
@@ -146,12 +148,15 @@ func (c *cli) init(args []string) error {
 
 func (c *cli) run(args []string) error {
 	var file, format, stateDir string
-	var roots list
+	var roots, images list
+	dedicated := false
 	if _, err := c.parse("run", args, 0, func(fs *flag.FlagSet) {
 		fileFlag(fs, &file)
 		formatFlag(fs, &format)
 		stateFlag(fs, &stateDir)
 		fs.Var(&roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
+		fs.Var(&images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
+		fs.BoolVar(&dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
 	}); err != nil {
 		return err
 	}
@@ -166,6 +171,7 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	host.Dedicated, host.TrustedImages = dedicated, images
 	e, err := c.openEngine(stateDir)
 	if err != nil {
 		return err
@@ -245,13 +251,13 @@ func (c *cli) report(args []string) error {
 	var stateDir, format string
 	pos, err := c.parse("report", args, 1, func(fs *flag.FlagSet) {
 		stateFlag(fs, &stateDir)
-		fs.StringVar(&format, "format", "json", "output format: json")
+		fs.StringVar(&format, "format", "json", "output format: json or junit")
 	})
 	if err != nil {
 		return err
 	}
-	if format != "json" {
-		return usageError("--format must be json")
+	if format != "json" && format != "junit" {
+		return usageError("--format must be json or junit")
 	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {
@@ -261,6 +267,15 @@ func (c *cli) report(args []string) error {
 	b, err := e.Store.ReadReport(pos[0])
 	if err != nil {
 		return err
+	}
+	if format == "junit" {
+		var r spec.Report
+		if err := json.Unmarshal(b, &r); err != nil {
+			return spec.NewError(spec.CodeJournalError, "the stored report cannot be read")
+		}
+		if b, err = report.JUnit(&r); err != nil {
+			return err
+		}
 	}
 	_, err = c.stdout.Write(b)
 	return err
@@ -390,7 +405,7 @@ func (c *cli) adapters(args []string) error {
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	reg, err := registry.New(adapters.Builtin("")...)
+	reg, err := registry.New(builtin.All("")...)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,20 @@ type File struct{ Name, Content string }
 
 // Default is the content that examples/filesystem.yaml expects.
 var Default = []File{{"data/items.json", `{"items":[{"id":1}]}` + "\n"}, {"ready.txt", "rehearse fixture ready\n"}}
+
+//go:embed app.py
+var appServer string
+
+// Upload is the file that the record in the application database refers to.
+const Upload = "uploads/contract.txt"
+
+// Application is the backup that examples/application.yaml expects: a small
+// web application, its database and one uploaded file.
+var Application = []File{
+	{"app.py", appServer},
+	{"database.sql", "CREATE TABLE documents (id integer PRIMARY KEY, title text NOT NULL, file text NOT NULL);\nINSERT INTO documents VALUES (1, 'Synthetic contract', 'contract.txt');\n"},
+	{Upload, "synthetic contract\n"},
+}
 
 // Archive packs files into a tar.gz that is always the same for the same input.
 func Archive(files []File) ([]byte, error) {
@@ -44,8 +59,8 @@ func Archive(files []File) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Write stores backup.tar.gz and backup.metadata.json in dir.
-func Write(dir string, archive []byte, at time.Time) error {
+// Write stores name.tar.gz and name.metadata.json in dir.
+func Write(dir, name string, archive []byte, at time.Time) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -55,6 +70,6 @@ func Write(dir string, archive []byte, at time.Time) error {
 		return err
 	}
 	return errors.Join(
-		os.WriteFile(filepath.Join(dir, "backup.tar.gz"), archive, 0o644),
-		os.WriteFile(filepath.Join(dir, "backup.metadata.json"), append(meta, '\n'), 0o644))
+		os.WriteFile(filepath.Join(dir, name+".tar.gz"), archive, 0o644),
+		os.WriteFile(filepath.Join(dir, name+".metadata.json"), append(meta, '\n'), 0o644))
 }

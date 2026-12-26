@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/internal/adapters"
+	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/config"
 	"github.com/edgar4/rehearse/internal/registry"
 	"github.com/edgar4/rehearse/pkg/spec"
@@ -31,7 +31,7 @@ func build(t *testing.T, edits ...string) (*Plan, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := registry.New(adapters.Builtin("")...)
+	reg, err := registry.New(builtin.All("")...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestBuildRejects(t *testing.T) {
 		{"circle", spec.CodeReferenceInvalid, []string{step, extraStep("a", "extract") + step + "      dependsOn: [a]\n"}},
 		{"depends on check", spec.CodeReferenceInvalid, []string{step, step + "      dependsOn: [file-present]\n"}},
 		{"unknown source", spec.CodeReferenceInvalid, []string{"source: files", "source: other"}},
-		{"unknown adapter", spec.CodeReferenceInvalid, []string{"adapter: data.local", "adapter: docker.isolated"}},
+		{"unknown adapter", spec.CodeReferenceInvalid, []string{"adapter: data.local", "adapter: docker.privileged"}},
 		{"wrong kind", spec.CodeReferenceInvalid, []string{"adapter: data.local", "adapter: filesystem"}},
 		{"wrong version", spec.CodeVersionUnsupported, []string{"adapter: data.local", "adapter: data.local\n    version: 9.9.9"}},
 		{"duplicate source", spec.CodeConfigInvalid, []string{"  environment:", "    - {id: files, adapter: filesystem, config: {path: x}}\n  environment:"}},
@@ -77,7 +77,6 @@ func TestBuildRejects(t *testing.T) {
 		{"unknown config key", spec.CodeConfigInvalid, []string{"config: {}", "config: {network: host}"}},
 		{"unsafe destination", spec.CodeConfigInvalid, []string{"destination: recovered", "destination: ../recovered"}},
 		{"absolute check path", spec.CodeConfigInvalid, []string{"path: recovered/ready.txt", "path: /etc/passwd"}},
-		{"junit", spec.CodeConfigInvalid, []string{"outputs: [json]", "outputs: [json, junit]"}},
 		{"execution on data.local", spec.CodeCapabilityUnavailable, []string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}},
 		{"unknown capability", spec.CodeCapabilityUnavailable, []string{"[workspace.containment,", "[made.up, workspace.containment,"}},
 		{"application on data.local", spec.CodeCapabilityUnavailable, []string{"scope: data", "scope: application", "workload: data-only", "workload: trusted-workload"}},

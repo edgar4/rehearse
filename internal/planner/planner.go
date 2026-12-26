@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/edgar4/rehearse/internal/config"
@@ -22,6 +23,8 @@ var (
 	workloadBaseline = []string{sdk.CapExecutionScoped, sdk.CapNetworkEgressDeny, sdk.CapLimitsCPU, sdk.CapLimitsMemory}
 )
 
+var pinnedImage = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,254}@sha256:[a-f0-9]{64}$`)
+
 // Plan is a normalized plan that is ready to run.
 type Plan struct {
 	Recovery     *spec.RecoveryPlan
@@ -30,6 +33,9 @@ type Plan struct {
 	Adapters     []sdk.Descriptor
 	Capabilities []string
 	Warnings     []string
+	Images       []string // container images that must be trusted
+	// DedicatedHost tells whether the operator must set this machine aside.
+	DedicatedHost bool
 
 	resolved map[string]sdk.Adapter
 }
@@ -126,13 +132,11 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 			return nil, fail(spec.CodeCapabilityUnavailable, "", "environment %q does not provide the required capability %q", env.Name, c)
 		}
 	}
+	if s.Scope == spec.ScopeData && slices.Contains(p.Capabilities, sdk.CapExecutionScoped) {
+		return nil, fail(spec.CodeConfigInvalid, "", "a plan with data scope cannot run programs; use scope application")
+	}
 	if s.Scope == spec.ScopeApplication && !applicationCheck {
 		return nil, fail(spec.CodeConfigInvalid, "", "an application plan needs at least one required check of the application itself")
-	}
-	for _, o := range s.Outputs {
-		if o != "json" {
-			return nil, fail(spec.CodeConfigInvalid, "", "output %q is not supported by this version", o)
-		}
 	}
 	if s.Policies.MaxParallel > 1 {
 		p.warn("maxParallel is an upper limit; this version runs one task at a time")
@@ -169,15 +173,27 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 	}
 	*cfg = normalized
 	for _, key := range d.SourceRefs {
-		if ref := property(normalized, key); !sources[ref] {
+		if ref := property(normalized, key); ref != "" && !sources[ref] {
 			return d, fail(spec.CodeReferenceInvalid, id, "%s: config %s names the unknown source %q", id, key, ref)
 		}
 	}
 	for _, key := range d.WorkspacePaths {
-		if err := sdk.CheckPath(property(normalized, key)); err != nil {
-			return d, fail(spec.CodeConfigInvalid, id, "%s: config %s: %s", id, key, err)
+		if path := property(normalized, key); path != "" {
+			if err := sdk.CheckPath(path); err != nil {
+				return d, fail(spec.CodeConfigInvalid, id, "%s: config %s: %s", id, key, err)
+			}
 		}
 	}
+	for _, key := range d.ImageRefs {
+		image := property(normalized, key)
+		if !pinnedImage.MatchString(image) {
+			return d, fail(spec.CodeConfigInvalid, id, "config %s must name an image by digest, as name@sha256:...", key)
+		}
+		if !slices.Contains(p.Images, image) {
+			p.Images = append(p.Images, image)
+		}
+	}
+	p.DedicatedHost = p.DedicatedHost || d.DedicatedHost
 	if _, seen := p.resolved[name]; !seen {
 		p.resolved[name] = a
 		p.Adapters = append(p.Adapters, d)

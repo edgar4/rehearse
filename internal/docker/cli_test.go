@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package docker
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+// fake puts a script in place of the docker program.
+func fake(t *testing.T, script string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+}
+
+func TestOutputLimitAndEnvironment(t *testing.T) {
+	t.Setenv("REHEARSE_SECRET", "canary")
+	ctx := context.Background()
+
+	fake(t, "yes | head -c 100000")
+	if _, _, err := docker(ctx, nil, 1000, "exec"); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("too much output: %v", err)
+	}
+	fake(t, "env")
+	if out, _, err := docker(ctx, nil, 10000, "exec"); err != nil || strings.Contains(string(out), "canary") {
+		t.Errorf("environment: %s, %v", out, err)
+	}
+	fake(t, "echo 'Cannot connect to the Docker daemon at /secret/path' >&2; exit 1")
+	if _, _, err := docker(ctx, nil, 1000, "info"); spec.CodeOf(err) != spec.CodeCapabilityUnavailable || strings.Contains(err.Error(), "secret") {
+		t.Errorf("no engine: %v", err)
+	}
+	fake(t, "exec sleep 60")
+	c, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if start := time.Now(); true {
+		if _, _, err := docker(c, nil, 1000, "info"); err != context.DeadlineExceeded || time.Since(start) > 10*time.Second {
+			t.Errorf("timeout: %v", err)
+		}
+	}
+}
+
+func TestExchangeEndsWhenTheAnswerDoes(t *testing.T) {
+	fake(t, `echo answer; cat >/dev/null`)
+	s := &space{services: map[string]bool{"web": true, probeName: true}}
+	start := time.Now()
+	out, err := s.Exchange(context.Background(), "web", 80, []byte("question"), 100)
+	if err != nil || string(out) != "answer\n" || time.Since(start) > 10*time.Second {
+		t.Errorf("%q, %v after %s", out, err, time.Since(start))
+	}
+}
+
+func TestOldOrForeignEnginesAreRefused(t *testing.T) {
+	for _, info := range []string{"id|27.5.1|linux", "id|29.0.0|windows", "|29.0.0|linux", "id|x|linux", ""} {
+		fake(t, "echo '"+info+"'")
+		if _, _, err := Probe(context.Background()); spec.CodeOf(err) != spec.CodeCapabilityUnavailable {
+			t.Errorf("%q: %v", info, err)
+		}
+	}
+}

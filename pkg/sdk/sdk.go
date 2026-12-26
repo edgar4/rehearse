@@ -51,9 +51,14 @@ type Descriptor struct {
 	// These name string properties of the config that the planner must
 	// understand without knowing the adapter.
 	SourceRefs     []string // IDs of plan sources
-	WorkspacePaths []string // paths inside the workspace
+	WorkspacePaths []string // paths inside the workspace; optional ones may be empty
 	HostPaths      []string // host paths that need approval before reading
 	PointTimeKey   string   // property that supplies the recovery point time
+	ImageRefs      []string // container images, which the operator must trust
+
+	// DedicatedHost means that the operator must confirm that this machine is
+	// set aside for recovery tests.
+	DedicatedHost bool
 }
 
 type Adapter interface {
@@ -107,18 +112,54 @@ type Environment interface {
 	Destroy(ctx context.Context, id Identity) error
 }
 
-// Executor is implemented only by environments that can run workloads.
-type Executor interface {
-	Execute(ctx context.Context, req ExecuteRequest) (ExecuteResult, error)
+// Runtime is implemented by workspaces that can also run workloads. It is the
+// only way to start a program: adapters must never start one on the host.
+type Runtime interface {
+	// StartService runs a long-lived container that other services can reach
+	// by its name.
+	StartService(ctx context.Context, s Service) error
+	// WaitPort returns once a service accepts TCP connections, and fails if the
+	// service stops or ctx ends first.
+	WaitPort(ctx context.Context, service string, port int) error
+	// Exec runs a command inside a running service, without a shell.
+	Exec(ctx context.Context, req ExecRequest) (ExecResult, error)
+	// Exchange sends bytes to a TCP port of a service and returns the answer.
+	Exchange(ctx context.Context, service string, port int, request []byte, maxResponse int64) ([]byte, error)
 }
 
-type ExecuteRequest struct {
-	Workspace string
+type Service struct {
+	Name    string
+	Image   string // pinned as name@sha256:digest
+	Command []string
+	Env     map[string]string
+	User    string
+	// Files are copied from the workspace and mounted read-only.
+	Files []ServiceFiles
+	// Scratch are writable in-memory folders; everything else is read-only.
+	Scratch []Scratch
+}
+
+type ServiceFiles struct {
+	Path   string // in the workspace
+	Target string // absolute path in the container
+}
+
+type Scratch struct {
+	Target string
+	Bytes  int64
+}
+
+type ExecRequest struct {
+	Service   string
 	Command   []string
+	Env       map[string]string
+	Stdin     io.Reader
+	MaxOutput int64
 }
 
-type ExecuteResult struct {
+type ExecResult struct {
 	ExitCode int
+	Stdout   []byte
 }
 
 // Identity names one resource and carries the proof that a run created it.

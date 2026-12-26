@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package adapters contains the adapters that ship with Rehearse.
+// Package adapters contains the sources, steps, checks and the local
+// environment that ship with Rehearse.
 package adapters
 
 import (
@@ -10,12 +11,6 @@ import (
 )
 
 const version = "0.1.0"
-
-// Builtin returns every built-in adapter. Workspaces are created in
-// workspaceDir, which may be empty if nothing will be run.
-func Builtin(workspaceDir string) []sdk.Adapter {
-	return []sdk.Adapter{Filesystem{}, DataLocal{Dir: workspaceDir}, ArchiveExtract{}, FileExists{}, FileSHA256{}}
-}
 
 type Filesystem struct{}
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/edgar4/rehearse/internal/adapters"
+	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/config"
 	"github.com/edgar4/rehearse/internal/fixture"
 	"github.com/edgar4/rehearse/internal/journal"
@@ -49,7 +50,7 @@ func (l *lab) open() *Engine {
 		l.t.Fatal(err)
 	}
 	l.t.Cleanup(func() { store.Close() })
-	list := adapters.Builtin(store.WorkspaceDir())
+	list := builtin.All(store.WorkspaceDir())
 	if l.wrap != nil {
 		for i := range list {
 			list[i] = l.wrap(list[i])
@@ -68,7 +69,7 @@ func (l *lab) run() (*spec.Report, error) {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	if err := fixture.Write(filepath.Join(l.dir, "fixtures"), b, l.at); err != nil {
+	if err := fixture.Write(filepath.Join(l.dir, "fixtures"), "backup", b, l.at); err != nil {
 		l.t.Fatal(err)
 	}
 	text, err := os.ReadFile("../../examples/filesystem.yaml")

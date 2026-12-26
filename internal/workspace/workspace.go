@@ -10,6 +10,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	pathpkg "path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -111,6 +113,46 @@ func (w *Workspace) Stat(path string) (fs.FileInfo, error) {
 		return nil, err
 	}
 	return rooted.Stat(w.files, segments)
+}
+
+// Walk visits a file or folder and everything below it, parents first. Paths
+// are relative to the starting point, which itself is ".".
+func (w *Workspace) Walk(path string, visit func(rel string, info fs.FileInfo) error) error {
+	segments, err := split(path)
+	if err != nil {
+		return err
+	}
+	info, err := rooted.Stat(w.files, segments)
+	if err != nil {
+		return err
+	}
+	return w.walk(segments, ".", info, visit)
+}
+
+func (w *Workspace) walk(segments []string, rel string, info fs.FileInfo, visit func(string, fs.FileInfo) error) error {
+	if err := visit(rel, info); err != nil || !info.IsDir() {
+		return err
+	}
+	dir, err := rooted.Dir(w.files, segments)
+	if err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	dir.Close()
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		below := append(slices.Clone(segments), e.Name())
+		info, err := rooted.Stat(w.files, below)
+		if err != nil {
+			return err
+		}
+		if err := w.walk(below, pathpkg.Join(rel, e.Name()), info, visit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fold maps names that are equal on a case-insensitive disk to one key.

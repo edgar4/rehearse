@@ -11,7 +11,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/edgar4/rehearse/internal/adapters"
+	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/config"
 	"github.com/edgar4/rehearse/internal/planner"
 	"github.com/edgar4/rehearse/internal/registry"
@@ -64,7 +64,7 @@ func loadPlan(file string) (*planner.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	reg, err := registry.New(adapters.Builtin("")...)
+	reg, err := registry.New(builtin.All("")...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,7 @@ type preview struct {
 	Capabilities []string         `json:"requiredCapabilities"`
 	Limits       spec.Policies    `json:"policies"`
 	Objectives   *spec.Objectives `json:"objectives,omitempty"`
+	Images       []string         `json:"images"`
 	Pending      []string         `json:"pending"`
 	Warnings     []string         `json:"warnings"`
 }
@@ -131,6 +132,10 @@ func (c *cli) plan(args []string) error {
 		Capabilities: p.Capabilities, Limits: s.Policies, Objectives: s.Objectives,
 		Pending:  []string{"approval to read each source folder", "backup availability and checksum", "workspace creation"},
 		Warnings: append([]string{}, p.Warnings...),
+		Images:   append([]string{}, p.Images...),
+	}
+	if p.DedicatedHost {
+		v.Pending = append(v.Pending, "confirmation that this machine is set aside for recovery tests", "trust in each image", "proof that containers are isolated")
 	}
 	for _, x := range s.Sources {
 		v.Sources = append(v.Sources, previewTask{ID: x.ID, Adapter: x.Adapter})
@@ -159,6 +164,9 @@ func (c *cli) plan(args []string) error {
 			optional = ", optional"
 		}
 		fmt.Fprintf(c.stdout, "check    %s (%s%s)\n", x.ID, x.Adapter, optional)
+	}
+	for _, image := range v.Images {
+		fmt.Fprintf(c.stdout, "needs    --trust-image %s\n", image)
 	}
 	fmt.Fprint(c.stdout, "clean up always\n\nNothing was read, restored or checked.\n")
 	return nil

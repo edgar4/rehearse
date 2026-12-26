@@ -18,6 +18,12 @@ import (
 )
 
 type Host struct {
+	// Dedicated is the operator's confirmation that nothing else of value runs
+	// on this machine, because containers share its kernel.
+	Dedicated bool
+	// TrustedImages may be started, each named exactly as in the plan.
+	TrustedImages []string
+
 	planDir string
 	roots   []root
 }
@@ -67,7 +73,22 @@ func (h *Host) Digest() (string, error) {
 		roots = append(roots, r.real)
 	}
 	slices.Sort(roots)
-	return config.Digest(map[string]any{"sourceRoots": slices.Compact(roots)})
+	images := append([]string{}, h.TrustedImages...)
+	slices.Sort(images)
+	return config.Digest(map[string]any{"sourceRoots": slices.Compact(roots), "trustedImages": slices.Compact(images), "dedicatedHost": h.Dedicated})
+}
+
+// Admit decides whether programs from the plan may be started here at all.
+func (h *Host) Admit(images []string, dedicatedHost bool) error {
+	if dedicatedHost && !h.Dedicated {
+		return spec.NewError(spec.CodePolicyDenied, "the plan starts containers, which needs a machine set aside for recovery tests; confirm that with --dedicated-host")
+	}
+	for _, image := range images {
+		if !slices.Contains(h.TrustedImages, image) {
+			return spec.NewError(spec.CodePolicyDenied, "the plan starts an image that was not approved with --trust-image: "+image)
+		}
+	}
+	return nil
 }
 
 func (h *Host) locate(path string) (dir string, segments []string, err error) {

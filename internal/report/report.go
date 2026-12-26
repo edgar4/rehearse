@@ -206,6 +206,9 @@ func limitations(l *journal.Lock) []string {
 	out := []string{"Only the checks listed in this report were made; anything else about the backup is unknown."}
 	if l.Plan.Spec.Scope == spec.ScopeData {
 		out = append(out, "Data was restored and checked; no application was started.")
+	} else {
+		out = append(out, "The application ran without any outside connection, so services that it needs elsewhere were not tested.",
+			"Containers share the kernel of this machine; they are no protection against hostile images.")
 	}
 	return append(out,
 		"Backup times are taken from the backup source and were not verified independently.",
