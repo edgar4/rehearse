@@ -2,9 +2,9 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.1 (2026-12-26)
 
-This will be the first version.
+The first version.
 
 ### Added
 

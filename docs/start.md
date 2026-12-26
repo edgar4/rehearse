@@ -7,7 +7,28 @@ description: Install Rehearse, run the demo, and test your own backup in a few m
 
 ## 1. Install
 
-You need [Go](https://go.dev/dl/) 1.21 or newer. It fetches the exact version it needs by itself.
+### Download
+
+Set `system` to `darwin_arm64` (Mac with Apple silicon), `darwin_amd64` (Mac with Intel), `linux_amd64` or `linux_arm64`:
+
+```sh
+system=darwin_arm64
+curl -fL https://github.com/edgar4/rehearse/releases/download/v0.1.0-alpha.1/rehearse_0.1.0-alpha.1_$system.tar.gz | tar xz
+sudo mkdir -p /usr/local/bin
+sudo mv rehearse_0.1.0-alpha.1_$system/rehearse /usr/local/bin/
+```
+
+On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/rehearse/releases) and put `rehearse.exe` into a folder on your `PATH`.
+
+The programs have no Apple or Microsoft certificate, so your system may warn about files that you downloaded with a browser. To prove that a downloaded archive was built from this repository, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify FILE --repo edgar4/rehearse
+```
+
+### Or build it with Go
+
+With [Go](https://go.dev/dl/) 1.21 or newer, which fetches the exact version it needs by itself:
 
 ```sh
 go install github.com/edgar4/rehearse/cmd/rehearse@latest
