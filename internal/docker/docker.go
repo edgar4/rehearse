@@ -83,13 +83,20 @@ type settings struct {
 }
 
 type space struct {
-	sdk.Workspace
+	localWorkspace
 	id  sdk.Identity
 	cfg settings
 
 	mu       sync.Mutex
 	services map[string]bool
 	volumes  int
+}
+
+// localWorkspace is what data.local creates.
+type localWorkspace interface {
+	sdk.Workspace
+	sdk.LocalWorkspace
+	Walk(path string, visit func(rel string, info fs.FileInfo) error) error
 }
 
 var _ sdk.Runtime = (*space)(nil)
@@ -128,7 +135,7 @@ func (e Environment) Prepare(ctx context.Context, req sdk.PrepareRequest) (sdk.W
 	if err != nil {
 		return nil, err
 	}
-	s := &space{Workspace: w, id: req.Identity, cfg: cfg, services: map[string]bool{}}
+	s := &space{localWorkspace: w.(localWorkspace), id: req.Identity, cfg: cfg, services: map[string]bool{}}
 	// Remember the engine before creating anything on it: cleanup must not
 	// mistake another engine, which has no such containers, for a clean one.
 	if err := writeSynced(e.engineFile(req.RunID), engine); err != nil {
@@ -356,18 +363,9 @@ func (s *space) fill(ctx context.Context, from string) (string, error) {
 	return volume, err
 }
 
-// lister is implemented by the workspace in this program.
-type lister interface {
-	Walk(path string, visit func(rel string, info fs.FileInfo) error) error
-}
-
 func (s *space) pack(ctx context.Context, w io.Writer, from string) error {
-	l, ok := s.Workspace.(lister)
-	if !ok {
-		return spec.NewError(spec.CodeAdapterError, "the workspace cannot be listed")
-	}
 	tw := tar.NewWriter(w)
-	err := l.Walk(from, func(rel string, info fs.FileInfo) error {
+	err := s.Walk(from, func(rel string, info fs.FileInfo) error {
 		if info.IsDir() {
 			if rel == "." {
 				return nil

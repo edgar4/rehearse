@@ -30,13 +30,14 @@ type command struct {
 
 var commands = []command{
 	{"init", "[-f FILE] [--force]", "write a plan to start from", (*cli).init},
-	{"validate", "[-f FILE]", "check a plan without reading any backup", (*cli).validate},
-	{"plan", "[-f FILE] [--format text|json]", "show what a run would do", (*cli).plan},
+	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
+	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
 	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "rehearse the recovery and clean up", (*cli).run},
 	{"report", "RUN_ID [--format json|junit] [--state-dir DIR]", "print the report of a run", (*cli).report},
 	{"history", "[--limit N] [--state-dir DIR] [--format text|json]", "list earlier runs", (*cli).history},
 	{"cleanup", "RUN_ID [--dry-run] [--state-dir DIR]", "remove what an interrupted run left behind", (*cli).cleanup},
-	{"adapters", "list [--format text|json]", "list the installed adapters", (*cli).adapters},
+	{"adapters", "list [--state-dir DIR] [--format text|json]", "list the installed adapters", (*cli).adapters},
+	{"plugin", "install MANIFEST --approve | remove NAME | test MANIFEST --approve", "manage adapters that are separate programs", (*cli).plugin},
 	{"doctor", "[--state-dir DIR] [--format text|json]", "check what this machine can do", (*cli).doctor},
 	{"version", "", "print the binary and specification versions", (*cli).version},
 }

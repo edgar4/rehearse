@@ -160,3 +160,9 @@ func jsonText(v any) string {
 	}
 	return string(b)
 }
+
+// CheckSchema tells whether ValidateWith can use the schema.
+func CheckSchema(schema []byte) error {
+	_, err := compile(schema)
+	return err
+}

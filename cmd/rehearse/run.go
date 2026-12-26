@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -25,12 +24,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/engine"
 	"github.com/edgar4/rehearse/internal/journal"
 	"github.com/edgar4/rehearse/internal/planner"
 	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/internal/registry"
 	"github.com/edgar4/rehearse/internal/report"
 	"github.com/edgar4/rehearse/pkg/sdk"
 	"github.com/edgar4/rehearse/pkg/spec"
@@ -62,27 +59,33 @@ func defaultStateDir() (string, error) {
 	return filepath.Join(cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "rehearse"), nil
 }
 
-func openStore(dir string) (*journal.Store, error) {
+func stateDirOr(dir string) (string, error) {
 	if dir == "" {
-		var err error
-		if dir, err = defaultStateDir(); err != nil {
-			return nil, err
-		}
+		return defaultStateDir()
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, usageError("the state folder cannot be resolved")
+		return "", usageError("the state folder cannot be resolved")
 	}
-	return journal.Open(abs)
+	return abs, nil
+}
+
+func openStore(dir string) (*journal.Store, string, error) {
+	dir, err := stateDirOr(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	s, err := journal.Open(dir)
+	return s, dir, err
 }
 
 // openEngine also explains runs that were interrupted earlier.
 func (c *cli) openEngine(stateDir string) (*engine.Engine, error) {
-	store, err := openStore(stateDir)
+	store, dir, err := openStore(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := registry.New(builtin.All(store.WorkspaceDir())...)
+	reg, err := c.registry(dir, store.WorkspaceDir())
 	if err != nil {
 		store.Close()
 		return nil, err
@@ -93,7 +96,7 @@ func (c *cli) openEngine(stateDir string) (*engine.Engine, error) {
 		return nil, spec.NewError(spec.CodeJournalError, "the running program cannot be identified")
 	}
 	e := &engine.Engine{Store: store, Registry: reg, Version: version, BinarySHA256: digest, Now: time.Now,
-		Log: slog.New(slog.NewTextHandler(c.stderr, nil))}
+		Log: c.log()}
 	if err := e.Reconcile(context.Background()); err != nil {
 		store.Close()
 		return nil, err
@@ -148,7 +151,7 @@ func (c *cli) init(args []string) error {
 
 func (c *cli) run(args []string) error {
 	var file, format, stateDir string
-	var roots, images list
+	var roots, images, endpoints, credentials list
 	dedicated := false
 	if _, err := c.parse("run", args, 0, func(fs *flag.FlagSet) {
 		fileFlag(fs, &file)
@@ -156,6 +159,8 @@ func (c *cli) run(args []string) error {
 		stateFlag(fs, &stateDir)
 		fs.Var(&roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
 		fs.Var(&images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
+		fs.Var(&endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
+		fs.Var(&credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
 		fs.BoolVar(&dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
 	}); err != nil {
 		return err
@@ -171,7 +176,14 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	host.Dedicated, host.TrustedImages = dedicated, images
+	host.Dedicated, host.TrustedImages, host.Endpoints, host.Credentials = dedicated, images, endpoints, map[string]string{}
+	for _, c := range credentials {
+		name, path, ok := strings.Cut(c, "=")
+		if !ok || name == "" || path == "" {
+			return usageError("--credential must look like NAME=FILE")
+		}
+		host.Credentials[name] = path
+	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {
 		return err
@@ -179,6 +191,13 @@ func (c *cli) run(args []string) error {
 	defer e.Store.Close()
 	p, err := planner.Build(recovery, e.Registry)
 	if err != nil {
+		return err
+	}
+	dir, err := stateDirOr(stateDir)
+	if err != nil {
+		return err
+	}
+	if err := c.plugins(dir).Verify(p.Adapters); err != nil {
 		return err
 	}
 	c.warn(p)
@@ -389,13 +408,14 @@ type adapterEntry struct {
 	Name     string   `json:"name"`
 	Kind     sdk.Kind `json:"kind"`
 	Version  string   `json:"version"`
+	Plugin   bool     `json:"plugin"`
 	Provides []string `json:"provides"`
 	Requires []string `json:"requires"`
 }
 
 func (c *cli) adapters(args []string) error {
-	var format string
-	pos, err := c.parse("adapters", args, 1, func(fs *flag.FlagSet) { formatFlag(fs, &format) })
+	var format, stateDir string
+	pos, err := c.parse("adapters", args, 1, func(fs *flag.FlagSet) { formatFlag(fs, &format); stateFlag(fs, &stateDir) })
 	if err != nil {
 		return err
 	}
@@ -405,21 +425,28 @@ func (c *cli) adapters(args []string) error {
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	reg, err := registry.New(builtin.All("")...)
+	if stateDir, err = stateDirOr(stateDir); err != nil {
+		return err
+	}
+	reg, err := c.registry(stateDir, "")
 	if err != nil {
 		return err
 	}
 	var out []adapterEntry
 	for _, d := range reg.Descriptors() {
-		out = append(out, adapterEntry{d.Name, d.Kind, d.Version, append([]string{}, d.Provides...), append([]string{}, d.Requires...)})
+		out = append(out, adapterEntry{d.Name, d.Kind, d.Version, d.SHA256 != "", append([]string{}, d.Provides...), append([]string{}, d.Requires...)})
 	}
 	if format == "json" {
 		return writeJSON(c.stdout, out)
 	}
 	t := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "NAME\tKIND\tVERSION")
+	fmt.Fprintln(t, "NAME\tKIND\tVERSION\tFROM")
 	for _, a := range out {
-		fmt.Fprintf(t, "%s\t%s\t%s\n", a.Name, a.Kind, a.Version)
+		from := "built-in"
+		if a.Plugin {
+			from = "plugin"
+		}
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", a.Name, a.Kind, a.Version, from)
 	}
 	return t.Flush()
 }

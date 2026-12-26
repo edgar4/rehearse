@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -28,6 +29,9 @@ type Host interface {
 	Check(path string) error
 	Admit(images []string, dedicatedHost bool) error
 	Open(path string) (*os.File, error)
+	CheckEndpoint(url string) error
+	CheckCredential(name string) error
+	Credential(name string) ([]byte, error)
 	Digest() (string, error)
 }
 
@@ -59,9 +63,15 @@ type run struct {
 // plan was refused before the run began, or the evidence could not be stored.
 func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted func(runID string)) (*spec.Report, error) {
 	for _, src := range p.Recovery.Spec.Sources {
-		for _, path := range planner.HostPaths(p.Adapter(src.Adapter).Describe(), src.Config) {
-			if err := host.Check(path); err != nil {
-				return nil, err
+		d := p.Adapter(src.Adapter).Describe()
+		for _, need := range []struct {
+			keys  []string
+			check func(string) error
+		}{{d.HostPaths, host.Check}, {d.EndpointKeys, host.CheckEndpoint}, {d.CredentialKeys, host.CheckCredential}} {
+			for _, value := range planner.Properties(src.Config, need.keys) {
+				if err := need.check(value); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -103,7 +113,7 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 		PlanSHA256: p.Digest, PolicySHA256: policy, Capabilities: p.Capabilities, Plan: p.Recovery,
 	}
 	for _, d := range p.Adapters {
-		l.Adapters = append(l.Adapters, spec.LockedAdapter{Name: d.Name, Kind: string(d.Kind), Version: d.Version, SHA256: e.BinarySHA256})
+		l.Adapters = append(l.Adapters, spec.LockedAdapter{Name: d.Name, Kind: string(d.Kind), Version: d.Version, SHA256: cmp.Or(d.SHA256, e.BinarySHA256)})
 	}
 	category := func(name string) string {
 		if c := p.Adapter(name).Describe().Category; c != "" {
@@ -202,7 +212,7 @@ func (r *run) execute(ctx context.Context) {
 	}
 	for _, st := range r.plan.Steps {
 		if !r.task(ctx, st.ID, st.Adapter, st.Timeout, func(ctx context.Context) error {
-			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{Config: st.Config, Workspace: r.space})
+			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{RunID: r.lock.RunID, Config: st.Config, Workspace: r.space})
 		}) {
 			r.stop("step " + st.ID + " did not pass")
 			return
@@ -219,7 +229,7 @@ func (r *run) execute(ctx context.Context) {
 			return
 		}
 		passed := r.task(ctx, c.ID, c.Adapter, c.Timeout, func(ctx context.Context) error {
-			return r.plan.Adapter(c.Adapter).(sdk.Check).Verify(ctx, sdk.CheckRequest{Config: c.Config, Workspace: r.space})
+			return r.plan.Adapter(c.Adapter).(sdk.Check).Verify(ctx, sdk.CheckRequest{RunID: r.lock.RunID, Config: c.Config, Workspace: r.space})
 		})
 		if passed && c.IsRequired() {
 			if required--; required == 0 {
@@ -234,7 +244,7 @@ func (r *run) discover(ctx context.Context, src spec.Source) bool {
 	a := r.plan.Adapter(src.Adapter).(sdk.Source)
 	var p sdk.Point
 	err := call(func() (err error) {
-		p, err = a.Discover(ctx, sdk.DiscoverRequest{Config: src.Config, Open: r.host.Open, MaxBytes: r.plan.Recovery.Spec.Policies.MaxBytes})
+		p, err = a.Discover(ctx, sdk.DiscoverRequest{RunID: r.lock.RunID, Config: src.Config, Open: r.host.Open, Credential: r.host.Credential, MaxBytes: r.plan.Recovery.Spec.Policies.MaxBytes})
 		return err
 	})
 	if err = errors.Join(err, ctx.Err()); err != nil {
@@ -263,7 +273,7 @@ func (r *run) prepare(ctx context.Context) bool {
 	r.resource = res
 	err := call(func() (err error) {
 		r.space, err = r.env.Prepare(ctx, sdk.PrepareRequest{
-			Identity: sdk.Identity{RunID: r.lock.RunID, Token: res.Token}, Config: s.Environment.Config,
+			Identity: identity(r.lock, res),
 			MaxBytes: s.Policies.MaxBytes, MaxFiles: s.Policies.MaxFiles,
 		})
 		return err
@@ -275,6 +285,10 @@ func (r *run) prepare(ctx context.Context) bool {
 	return r.record(journal.Event{Type: journal.EventCreated, Resource: res})
 }
 
+func identity(l *journal.Lock, res *journal.Resource) sdk.Identity {
+	return sdk.Identity{RunID: l.RunID, Token: res.Token, Config: l.Plan.Spec.Environment.Config}
+}
+
 func (r *run) fetch(ctx context.Context, src spec.Source) bool {
 	r.Log.Info("copying the backup", "source", src.ID)
 	err := call(func() error {
@@ -282,7 +296,7 @@ func (r *run) fetch(ctx context.Context, src spec.Source) bool {
 		if err != nil {
 			return err
 		}
-		err = r.plan.Adapter(src.Adapter).(sdk.Source).Fetch(ctx, sdk.FetchRequest{Config: src.Config, Open: r.host.Open, Point: r.points[src.ID], Dest: dest})
+		err = r.plan.Adapter(src.Adapter).(sdk.Source).Fetch(ctx, sdk.FetchRequest{RunID: r.lock.RunID, Config: src.Config, Open: r.host.Open, Credential: r.host.Credential, Point: r.points[src.ID], Dest: dest, Scratch: r.scratch})
 		if cerr := dest.Close(); err == nil {
 			err = cerr
 		}
@@ -293,6 +307,14 @@ func (r *run) fetch(ctx context.Context, src spec.Source) bool {
 		return false
 	}
 	return true
+}
+
+func (r *run) scratch() (string, error) {
+	w, ok := r.space.(sdk.LocalWorkspace)
+	if !ok {
+		return "", spec.NewError(spec.CodeCapabilityUnavailable, "this source needs an environment on this machine")
+	}
+	return w.Scratch()
 }
 
 func statusOf(code spec.Code) spec.Status {
@@ -375,7 +397,7 @@ func (r *run) cleanup() {
 func destroy(ctx context.Context, env sdk.Environment, lock *journal.Lock, res *journal.Resource) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lock.Plan.Spec.Policies.CleanupTimeout.Std())
 	defer cancel()
-	id := sdk.Identity{RunID: lock.RunID, Token: res.Token}
+	id := identity(lock, res)
 	if err := call(func() error { return env.Destroy(ctx, id) }); err != nil {
 		return err
 	}

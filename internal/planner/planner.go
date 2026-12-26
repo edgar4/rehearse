@@ -210,10 +210,10 @@ func property(cfg json.RawMessage, key string) string {
 	return s
 }
 
-// HostPaths lists the host paths that a source wants to read.
-func HostPaths(d sdk.Descriptor, cfg json.RawMessage) []string {
+// Properties returns the text values of these config properties.
+func Properties(cfg json.RawMessage, keys []string) []string {
 	var out []string
-	for _, key := range d.HostPaths {
+	for _, key := range keys {
 		if v := property(cfg, key); v != "" {
 			out = append(out, v)
 		}

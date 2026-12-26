@@ -53,12 +53,18 @@ type Descriptor struct {
 	SourceRefs     []string // IDs of plan sources
 	WorkspacePaths []string // paths inside the workspace; optional ones may be empty
 	HostPaths      []string // host paths that need approval before reading
+	EndpointKeys   []string // servers that need approval before contact
+	CredentialKeys []string // names of credentials that the operator supplies
 	PointTimeKey   string   // property that supplies the recovery point time
 	ImageRefs      []string // container images, which the operator must trust
 
 	// DedicatedHost means that the operator must confirm that this machine is
 	// set aside for recovery tests.
 	DedicatedHost bool
+
+	// SHA256 is the approved digest of an adapter that is its own program. It
+	// is empty for adapters inside this program.
+	SHA256 string
 }
 
 type Adapter interface {
@@ -78,16 +84,23 @@ type Source interface {
 }
 
 type DiscoverRequest struct {
+	RunID    string
 	Config   json.RawMessage
 	Open     OpenHostFunc
 	MaxBytes int64
+	// Credential returns a secret that the operator supplied under this name.
+	Credential func(name string) ([]byte, error)
 }
 
 type FetchRequest struct {
+	RunID  string
 	Config json.RawMessage
 	Open   OpenHostFunc
 	Point  Point
 	Dest   io.Writer
+	// Scratch makes an empty folder that is removed with the workspace.
+	Scratch    func() (string, error)
+	Credential func(name string) ([]byte, error)
 }
 
 type Point struct {
@@ -164,13 +177,13 @@ type ExecResult struct {
 
 // Identity names one resource and carries the proof that a run created it.
 type Identity struct {
-	RunID string
-	Token string
+	RunID  string
+	Token  string
+	Config json.RawMessage
 }
 
 type PrepareRequest struct {
 	Identity
-	Config   json.RawMessage
 	MaxBytes int64
 	MaxFiles int64
 }
@@ -197,12 +210,27 @@ type Workspace interface {
 	Close() error
 }
 
+// LocalWorkspace is implemented by workspaces that are a folder on this
+// machine. Adapters in other programs need it, because they get real paths.
+type LocalWorkspace interface {
+	// Dir is the folder with the restored files.
+	Dir() string
+	// Scratch makes an empty folder outside the restored files.
+	Scratch() (string, error)
+	// Import copies everything below a scratch folder into the workspace, with
+	// the same rules and limits as Create.
+	Import(ctx context.Context, scratch string) error
+	// Remaining tells how much may still be written.
+	Remaining() (bytes, files int64)
+}
+
 type Step interface {
 	Adapter
 	Run(ctx context.Context, req StepRequest) error
 }
 
 type StepRequest struct {
+	RunID     string
 	Config    json.RawMessage
 	Workspace Workspace
 }
@@ -215,6 +243,7 @@ type Check interface {
 }
 
 type CheckRequest struct {
+	RunID     string
 	Config    json.RawMessage
 	Workspace Workspace
 }

@@ -1,0 +1,25 @@
+{
+  "manifestVersion": "1",
+  "name": "example.text-contains",
+  "kind": "verify",
+  "version": "0.1.0",
+  "protocolVersions": ["1"],
+  "executable": "text_contains.py",
+  "executableSha256": "7dd651fd0a320ba9fcb817387775c8cbee5a1d13ca06e94029dc3c94e8cb9080",
+  "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"],
+  "capabilities": [],
+  "requiresCapabilities": ["workspace.containment"],
+  "idempotent": true,
+  "category": "data",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "path": {"type": "string", "minLength": 1, "maxLength": 1024, "x-rehearse-role": "workspace-path"},
+      "text": {"type": "string", "minLength": 1, "maxLength": 1024},
+      "maxCharacters": {"type": "integer", "minimum": 1, "maximum": 10485760, "default": 1048576}
+    },
+    "required": ["path", "text"]
+  },
+  "permissions": {"readWorkspace": true, "writeWorkspace": false, "sourceRead": false, "network": false, "executionScoped": false}
+}

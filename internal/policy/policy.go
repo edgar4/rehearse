@@ -6,9 +6,13 @@ package policy
 
 import (
 	"errors"
+	"io"
 	"io/fs"
+	"iter"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -23,6 +27,10 @@ type Host struct {
 	Dedicated bool
 	// TrustedImages may be started, each named exactly as in the plan.
 	TrustedImages []string
+	// Endpoints are the only servers that a source may contact.
+	Endpoints []string
+	// Credentials maps names in the plan to files with secrets.
+	Credentials map[string]string
 
 	planDir string
 	roots   []root
@@ -72,10 +80,8 @@ func (h *Host) Digest() (string, error) {
 	for _, r := range h.roots {
 		roots = append(roots, r.real)
 	}
-	slices.Sort(roots)
-	images := append([]string{}, h.TrustedImages...)
-	slices.Sort(images)
-	return config.Digest(map[string]any{"sourceRoots": slices.Compact(roots), "trustedImages": slices.Compact(images), "dedicatedHost": h.Dedicated})
+	return config.Digest(map[string]any{"sourceRoots": sorted(slices.Values(roots)), "trustedImages": sorted(slices.Values(h.TrustedImages)), "dedicatedHost": h.Dedicated,
+		"endpoints": sorted(slices.Values(h.Endpoints)), "credentials": sorted(maps.Keys(h.Credentials))})
 }
 
 // Admit decides whether programs from the plan may be started here at all.
@@ -89,6 +95,46 @@ func (h *Host) Admit(images []string, dedicatedHost bool) error {
 		}
 	}
 	return nil
+}
+
+func sorted(s iter.Seq[string]) []string {
+	return slices.Compact(slices.AppendSeq([]string{}, slices.Values(slices.Sorted(s))))
+}
+
+func (h *Host) CheckEndpoint(url string) error {
+	if !slices.Contains(h.Endpoints, url) {
+		return spec.NewError(spec.CodePolicyDenied, "the plan contacts a server that was not approved with --allow-endpoint")
+	}
+	return nil
+}
+
+func (h *Host) CheckCredential(name string) error {
+	if _, ok := h.Credentials[name]; !ok {
+		return spec.NewError(spec.CodePolicyDenied, "the plan needs the credential "+name+", which was not supplied with --credential")
+	}
+	return nil
+}
+
+// Credential reads a secret at the moment it is needed. It is never stored.
+func (h *Host) Credential(name string) ([]byte, error) {
+	if err := h.CheckCredential(name); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(h.Credentials[name])
+	if err != nil {
+		return nil, spec.NewError(spec.CodePolicyDenied, "the file of the credential "+name+" cannot be opened")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, spec.NewError(spec.CodePolicyDenied, "the file of the credential "+name+" must be a regular file that only you can read (chmod 600)")
+	}
+	const limit = 64 << 10
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(b) > limit {
+		return nil, spec.NewError(spec.CodePolicyDenied, "the file of the credential "+name+" cannot be read or is too large")
+	}
+	return b, nil
 }
 
 func (h *Host) locate(path string) (dir string, segments []string, err error) {

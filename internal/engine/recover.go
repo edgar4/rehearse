@@ -84,7 +84,7 @@ func (e *Engine) inspect(ctx context.Context, lock *journal.Lock, res *journal.R
 	if err != nil {
 		return "", err
 	}
-	return env.Inspect(ctx, sdk.Identity{RunID: lock.RunID, Token: res.Token})
+	return env.Inspect(ctx, identity(lock, res))
 }
 
 // Leftover is what an inactive run left behind.

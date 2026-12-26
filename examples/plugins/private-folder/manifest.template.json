@@ -1,0 +1,15 @@
+{
+  "manifestVersion": "1",
+  "name": "example.private-folder",
+  "kind": "environment",
+  "version": "0.1.0",
+  "protocolVersions": ["1"],
+  "executable": "private-folder",
+  "executableSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"],
+  "capabilities": ["workspace.containment", "cleanup.ownership", "limits.bytes", "limits.files"],
+  "requiresCapabilities": [],
+  "idempotent": true,
+  "configSchema": {"type": "object", "additionalProperties": false, "properties": {}},
+  "permissions": {"readWorkspace": true, "writeWorkspace": true, "sourceRead": false, "network": false, "executionScoped": false}
+}

@@ -11,7 +11,9 @@ import (
 	"io/fs"
 	"os"
 	pathpkg "path"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,15 +27,17 @@ const (
 	markerName   = "owner"
 	filesDir     = "files"
 	artifactsDir = "artifacts"
+	scratchDir   = "scratch"
 )
 
 // Workspace implements sdk.Workspace.
 type Workspace struct {
-	files, artifacts *os.Root
-	maxBytes         int64
-	maxFiles         int64
+	files, artifacts, scratch *os.Root
+	maxBytes                  int64
+	maxFiles                  int64
 
 	mu    sync.Mutex
+	next  int
 	bytes int64
 	count int64
 	seen  map[string]entry
@@ -70,7 +74,7 @@ func Create(parent *os.Root, name, token string, maxBytes, maxFiles int64) (*Wor
 		return nil, err
 	}
 	w := &Workspace{maxBytes: maxBytes, maxFiles: maxFiles, seen: map[string]entry{}}
-	for dir, dst := range map[string]**os.Root{filesDir: &w.files, artifactsDir: &w.artifacts} {
+	for dir, dst := range map[string]**os.Root{filesDir: &w.files, artifactsDir: &w.artifacts, scratchDir: &w.scratch} {
 		if err = root.Mkdir(dir, 0o700); err == nil {
 			*dst, err = root.OpenRoot(dir)
 		}
@@ -84,7 +88,7 @@ func Create(parent *os.Root, name, token string, maxBytes, maxFiles int64) (*Wor
 
 func (w *Workspace) Close() error {
 	var err error
-	for _, r := range []*os.Root{w.files, w.artifacts} {
+	for _, r := range []*os.Root{w.files, w.artifacts, w.scratch} {
 		if r != nil {
 			err = errors.Join(err, r.Close())
 		}
@@ -126,14 +130,14 @@ func (w *Workspace) Walk(path string, visit func(rel string, info fs.FileInfo) e
 	if err != nil {
 		return err
 	}
-	return w.walk(segments, ".", info, visit)
+	return walk(w.files, segments, ".", info, visit)
 }
 
-func (w *Workspace) walk(segments []string, rel string, info fs.FileInfo, visit func(string, fs.FileInfo) error) error {
+func walk(root *os.Root, segments []string, rel string, info fs.FileInfo, visit func(string, fs.FileInfo) error) error {
 	if err := visit(rel, info); err != nil || !info.IsDir() {
 		return err
 	}
-	dir, err := rooted.Dir(w.files, segments)
+	dir, err := rooted.Dir(root, segments)
 	if err != nil {
 		return err
 	}
@@ -144,11 +148,11 @@ func (w *Workspace) walk(segments []string, rel string, info fs.FileInfo, visit 
 	}
 	for _, e := range entries {
 		below := append(slices.Clone(segments), e.Name())
-		info, err := rooted.Stat(w.files, below)
+		info, err := rooted.Stat(root, below)
 		if err != nil {
 			return err
 		}
-		if err := w.walk(below, pathpkg.Join(rel, e.Name()), info, visit); err != nil {
+		if err := walk(root, below, pathpkg.Join(rel, e.Name()), info, visit); err != nil {
 			return err
 		}
 	}
@@ -260,6 +264,49 @@ func (w *Workspace) OpenArtifact(sourceID string) (*os.File, error) {
 	return rooted.Open(w.artifacts, []string{artifact(sourceID)})
 }
 
+func (w *Workspace) Dir() string { return w.files.Name() }
+
+func (w *Workspace) Scratch() (string, error) {
+	w.mu.Lock()
+	w.next++
+	name := strconv.Itoa(w.next)
+	w.mu.Unlock()
+	return filepath.Join(w.scratch.Name(), name), w.scratch.Mkdir(name, 0o700)
+}
+
+func (w *Workspace) Remaining() (bytes, files int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.maxBytes - w.bytes, w.maxFiles - w.count
+}
+
+func (w *Workspace) Import(ctx context.Context, scratch string) error {
+	base := []string{filepath.Base(scratch)}
+	info, err := rooted.Stat(w.scratch, base)
+	if err != nil {
+		return err
+	}
+	return walk(w.scratch, base, ".", info, func(rel string, info fs.FileInfo) error {
+		if info.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			return w.Mkdir(rel)
+		}
+		in, err := rooted.Open(w.scratch, append(base, strings.Split(rel, "/")...))
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := w.Create(rel)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, sdk.ContextReader(ctx, in))
+		return errors.Join(err, out.Close())
+	})
+}
+
 type writer struct {
 	w *Workspace
 	f *os.File
@@ -351,7 +398,7 @@ func Destroy(ctx context.Context, parent *os.Root, name, token string) error {
 }
 
 func remove(ctx context.Context, parent *os.Root, name string) error {
-	for _, sub := range []string{filesDir, artifactsDir, markerName} {
+	for _, sub := range []string{filesDir, artifactsDir, scratchDir, markerName} {
 		if err := retry(ctx, func() error { return parent.RemoveAll(name + "/" + sub) }); err != nil {
 			return err
 		}

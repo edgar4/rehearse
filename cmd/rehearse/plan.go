@@ -11,10 +11,8 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/edgar4/rehearse/internal/builtin"
 	"github.com/edgar4/rehearse/internal/config"
 	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/registry"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
@@ -59,12 +57,15 @@ func readPlan(file string) (*spec.RecoveryPlan, error) {
 	return config.Decode(file, data)
 }
 
-func loadPlan(file string) (*planner.Plan, error) {
+func (c *cli) loadPlan(file, stateDir string) (*planner.Plan, error) {
 	r, err := readPlan(file)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := registry.New(builtin.All("")...)
+	if stateDir, err = stateDirOr(stateDir); err != nil {
+		return nil, err
+	}
+	reg, err := c.registry(stateDir, "")
 	if err != nil {
 		return nil, err
 	}
@@ -78,11 +79,11 @@ func (c *cli) warn(p *planner.Plan) {
 }
 
 func (c *cli) validate(args []string) error {
-	var file string
-	if _, err := c.parse("validate", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file) }); err != nil {
+	var file, stateDir string
+	if _, err := c.parse("validate", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file); stateFlag(fs, &stateDir) }); err != nil {
 		return err
 	}
-	p, err := loadPlan(file)
+	p, err := c.loadPlan(file, stateDir)
 	if err != nil {
 		return err
 	}
@@ -115,14 +116,14 @@ type previewTask struct {
 }
 
 func (c *cli) plan(args []string) error {
-	var file, format string
-	if _, err := c.parse("plan", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file); formatFlag(fs, &format) }); err != nil {
+	var file, format, stateDir string
+	if _, err := c.parse("plan", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file); formatFlag(fs, &format); stateFlag(fs, &stateDir) }); err != nil {
 		return err
 	}
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	p, err := loadPlan(file)
+	p, err := c.loadPlan(file, stateDir)
 	if err != nil {
 		return err
 	}
