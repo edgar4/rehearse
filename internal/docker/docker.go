@@ -173,18 +173,12 @@ var errNotIsolated = spec.NewError(spec.CodeCapabilityUnavailable, "the Docker e
 func (s *space) proveIsolation(ctx context.Context) error {
 	out, _, err := docker(ctx, nil, controlOutput, "network", "inspect", "--format",
 		`{{.Internal}} {{.EnableIPv6}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}`, s.name("net"))
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(string(out)) != "true false isolated" {
+	if err != nil || strings.TrimSpace(string(out)) != "true false isolated" {
 		return errNotIsolated
 	}
 	for _, args := range [][]string{{"ip", "route"}, {"ip", "-6", "route"}} {
 		r, err := s.Exec(ctx, sdk.ExecRequest{Service: probeName, Command: args, MaxOutput: 64 << 10})
-		if err != nil {
-			return err
-		}
-		if r.ExitCode != 0 && args[1] == "route" || strings.Contains(string(r.Stdout), "default") || strings.Contains(string(r.Stdout), " via ") {
+		if err != nil || r.ExitCode != 0 && args[1] == "route" || strings.Contains(string(r.Stdout), "default") || strings.Contains(string(r.Stdout), " via ") {
 			return errNotIsolated
 		}
 	}
@@ -194,14 +188,14 @@ func (s *space) proveIsolation(ctx context.Context) error {
 		return errNotIsolated
 	}
 	defer canary.Close()
-	var touched atomic.Bool
+	var unproven atomic.Bool
 	go func() {
 		for {
 			c, err := canary.Accept()
 			if err != nil {
 				return
 			}
-			touched.Store(true)
+			unproven.Store(true)
 			c.Close()
 		}
 	}()
@@ -211,26 +205,16 @@ func (s *space) proveIsolation(ctx context.Context) error {
 		return errNotIsolated
 	}
 	var wg sync.WaitGroup
-	var reached atomic.Bool
-	var failure atomic.Pointer[error]
 	for _, t := range targets {
 		wg.Go(func() {
 			r, err := s.Exec(ctx, sdk.ExecRequest{Service: probeName, Command: []string{"nc", "-w", "2", t, port}, MaxOutput: 1024})
-			if err != nil {
-				failure.Store(&err)
-			} else if r.ExitCode == 0 {
-				reached.Store(true)
-			} else if r.ExitCode != 1 {
-				err := error(errNotIsolated)
-				failure.Store(&err)
+			if err != nil || r.ExitCode != 1 {
+				unproven.Store(true)
 			}
 		})
 	}
 	wg.Wait()
-	if p := failure.Load(); p != nil {
-		return *p
-	}
-	if touched.Load() || reached.Load() {
+	if unproven.Load() {
 		return errNotIsolated
 	}
 	return nil

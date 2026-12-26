@@ -8,7 +8,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -31,6 +33,11 @@ func needDocker(t *testing.T) {
 func application(t *testing.T, files []fixture.File, edits ...string) (site, []string) {
 	t.Helper()
 	needDocker(t)
+	return approvedApplication(t, files, edits...)
+}
+
+func approvedApplication(t *testing.T, files []fixture.File, edits ...string) (site, []string) {
+	t.Helper()
 	s := setupExample(t, "application", "application", files, time.Now(), edits...)
 	var preview struct{ Images []string }
 	if err := json.Unmarshal([]byte(s.exec("plan", "--format", "json").stdout), &preview); err != nil || len(preview.Images) != 3 {
@@ -110,6 +117,53 @@ func TestApplicationRefusals(t *testing.T) {
 	}
 	if left := owned(t, rep.RunID); left != "" {
 		t.Errorf("left behind: %s", left)
+	}
+}
+
+func TestUnprovenIsolationStartsNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script")
+	}
+	for name, tt := range map[string]struct {
+		network, route, connect string
+		refused                 bool
+	}{
+		"isolated":              {"echo true false isolated", "echo 10.0.0.0/24 dev eth0", "exit 1", false},
+		"open network":          {"echo false false isolated", "echo 10.0.0.0/24 dev eth0", "exit 1", true},
+		"unknown network":       {"exit 1", "echo 10.0.0.0/24 dev eth0", "exit 1", true},
+		"route out":             {"echo true false isolated", "echo default via 10.0.0.1 dev eth0", "exit 1", true},
+		"routes cannot be read": {"echo true false isolated", "exit 127", "exit 1", true},
+		"host reached":          {"echo true false isolated", "echo 10.0.0.0/24 dev eth0", "exit 0", true},
+		"host cannot be tried":  {"echo true false isolated", "echo 10.0.0.0/24 dev eth0", "exit 127", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, flags := approvedApplication(t, fixture.Application)
+			s.write("docker", []byte(`#!/bin/sh
+echo "$*" >> "$0.log"
+case "$*" in
+info*) echo "engine|29.0.0|linux" ;;
+"image inspect"*) echo null ;;
+"network inspect"*) `+tt.network+` ;;
+exec*" route") `+tt.route+` ;;
+exec*" nc "*) `+tt.connect+` ;;
+esac
+`))
+			if err := os.Chmod(filepath.Join(s.dir, "docker"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", s.dir+":/usr/bin:/bin")
+			r, rep := s.run(flags...)
+			log, err := os.ReadFile(filepath.Join(s.dir, "docker.log"))
+			if err != nil || !strings.Contains(string(log), "start "+rep.RunID+"-rehearse-probe") {
+				t.Fatalf("the probe was not started: %v\n%s", err, log)
+			}
+			if started := strings.Contains(string(log), "postgres@"); started == tt.refused {
+				t.Errorf("application started = %v", started)
+			}
+			if (r.exit == 5) != tt.refused || rep.Cleanup.Status != spec.CleanupCompleted {
+				t.Errorf("exit %d, cleanup %s, causes %v", r.exit, rep.Cleanup.Status, rep.Causes)
+			}
+		})
 	}
 }
 
