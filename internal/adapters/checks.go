@@ -39,7 +39,10 @@ func (FileExists) Verify(_ context.Context, req sdk.CheckRequest) error {
 }
 
 func (FileSHA256) Verify(ctx context.Context, req sdk.CheckRequest) error {
-	var cfg struct{ Path, Expected string }
+	var cfg struct {
+		Path, Expected string
+		RecordActual   bool
+	}
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return err
 	}
@@ -62,7 +65,10 @@ func (FileSHA256) Verify(ctx context.Context, req sdk.CheckRequest) error {
 	if _, err := io.Copy(h, sdk.ContextReader(ctx, f)); err != nil {
 		return err
 	}
-	if hex.EncodeToString(h.Sum(nil)) != cfg.Expected {
+	if actual := hex.EncodeToString(h.Sum(nil)); actual != cfg.Expected {
+		if cfg.RecordActual {
+			return spec.NewError(spec.CodeAssertionFailed, "the checksum is "+actual+", not the expected one")
+		}
 		return spec.NewError(spec.CodeAssertionFailed, "the checksum differs from the expected one")
 	}
 	return nil

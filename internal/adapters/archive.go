@@ -85,10 +85,17 @@ func extract(src io.Reader, w sdk.Workspace, destination string) error {
 				return unsafeEntry(n, "is a sparse file, which is not supported")
 			}
 		}
-		name := h.Name
+		name := strings.TrimPrefix(h.Name, "./")
 		switch h.Typeflag {
 		case tar.TypeReg:
+			// macOS tar stores the metadata of the root folder in this entry.
+			if name == "._." {
+				continue
+			}
 		case tar.TypeDir:
+			if h.Name == "./" {
+				continue
+			}
 			name = strings.TrimSuffix(name, "/")
 		case tar.TypeSymlink, tar.TypeLink:
 			return unsafeEntry(n, "is a link")

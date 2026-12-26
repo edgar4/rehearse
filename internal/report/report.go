@@ -43,6 +43,8 @@ type Evidence struct {
 	VerifiedAt time.Time    // when the last required check passed, or zero
 	FinishedAt time.Time
 	Cleanup    spec.CleanupResult
+	// Interrupted means that nobody saw how the run ended.
+	Interrupted bool
 }
 
 // exitOf gives the exit code that a single failure leads to.
@@ -58,6 +60,8 @@ func exitOf(code spec.Code) int {
 		return ExitFailed
 	case spec.CodeEvidenceUnknown:
 		return ExitInconclusive
+	case spec.CodeObjectiveMissed:
+		return ExitObjective
 	}
 	return ExitError
 }
@@ -137,8 +141,8 @@ func Build(e Evidence) *spec.Report {
 		switch {
 		case o.Status == spec.StatusUnknown:
 			add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + name + " cannot be determined"})
-		case o.Status == spec.StatusFailed && rank(ExitObjective) < rank(exit):
-			exit = ExitObjective
+		case o.Status == spec.StatusFailed:
+			add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + name + " is longer than the plan allows"})
 		}
 	}
 	if r.Cleanup.Status == spec.CleanupIncomplete {
@@ -149,8 +153,11 @@ func Build(e Evidence) *spec.Report {
 	}
 	slices.SortStableFunc(r.Causes, func(a, b spec.Error) int { return rank(exitOf(a.Code)) - rank(exitOf(b.Code)) })
 	r.Causes = r.Causes[:min(len(r.Causes), maxCauses)]
-	if exit == ExitSafety {
+	switch {
+	case exit == ExitSafety:
 		r.Safety.Status = spec.SafetyViolation
+	case e.Interrupted:
+		r.Safety.Status = spec.SafetyUnknown
 	}
 	r.ExitCode, r.Outcome = exit, outcomes[exit]
 	return r

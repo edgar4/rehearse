@@ -189,6 +189,9 @@
         "expected": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "recordActual": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -436,7 +439,9 @@
         "query": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 16384
+          "maxLength": 16384,
+          "pattern": "^[^;]+;?\\s*$",
+          "description": "one query; a semicolon may only end it"
         },
         "expected": {
           "type": "string",

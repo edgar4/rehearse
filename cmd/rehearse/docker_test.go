@@ -141,6 +141,7 @@ func TestUnprovenIsolationStartsNothing(t *testing.T) {
 			s.write("docker", []byte(`#!/bin/sh
 echo "$*" >> "$0.log"
 case "$*" in
+context*) echo "unix:///var/run/docker.sock" ;;
 info*) echo "engine|29.0.0|linux" ;;
 "image inspect"*) echo null ;;
 "network inspect"*) `+tt.network+` ;;

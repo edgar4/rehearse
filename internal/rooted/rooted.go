@@ -10,6 +10,7 @@ package rooted
 import (
 	"io/fs"
 	"os"
+	"syscall"
 
 	"github.com/edgar4/rehearse/pkg/spec"
 )
@@ -86,7 +87,8 @@ func Open(root *os.Root, segments []string) (*os.File, error) {
 	if !before.Mode().IsRegular() {
 		return nil, errUnsafe
 	}
-	f, err := dir.Open(segments[last])
+	// Opening a pipe that was swapped in would otherwise wait forever.
+	f, err := dir.OpenFile(segments[last], os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

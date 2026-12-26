@@ -29,6 +29,7 @@ const maxMemory = 128 << 20
 func BenchmarkRestore(b *testing.B) {
 	for _, size := range []int64{100_000_000, 1_000_000_000} {
 		b.Run(fmt.Sprintf("%dMB", size/1_000_000), func(b *testing.B) {
+			cold := os.Getenv("REHEARSE_BENCH_COLD") == "1"
 			archive := filepath.Join(b.TempDir(), "backup.tar.gz")
 			digest := writeLargeArchive(b, archive, size)
 			s := setup(b, fixture.Default, time.Now(), "        metadata: fixtures/backup.metadata.json\n", "", "    rpo: 24h\n", "",
@@ -39,6 +40,13 @@ func BenchmarkRestore(b *testing.B) {
 			b.SetBytes(size)
 			var peak int64
 			for b.Loop() {
+				if cold {
+					b.StopTimer()
+					if out, err := exec.Command("sudo", "-n", "sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches").CombinedOutput(); err != nil {
+						b.Fatalf("%v\n%s", err, out)
+					}
+					b.StartTimer()
+				}
 				cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state")
 				cmd.Dir = s.dir
 				if out, err := cmd.CombinedOutput(); err != nil {

@@ -183,13 +183,16 @@ func extractInto(ctx context.Context, w sdk.Workspace, content []byte) error {
 func TestExtract(t *testing.T) {
 	dir, w := space(t, 1<<20, 100)
 	err := extractInto(context.Background(), w, archive(t,
-		item{Header: tar.Header{Name: "data/", Typeflag: tar.TypeDir, Mode: 0o777}}, file("data/items.json", "[1]"), file("deep/er/x", "")))
+		item{Header: tar.Header{Name: "data/", Typeflag: tar.TypeDir, Mode: 0o777}}, file("data/items.json", "[1]"), file("deep/er/x", ""), item{Header: tar.Header{Name: "./", Typeflag: tar.TypeDir}}, file("./._.", "x"), file("./dot", "")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "ws/run/files/out/data/items.json"))
 	if err != nil || string(b) != "[1]" {
 		t.Errorf("content = %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ws/run/files/out/dot")); err != nil {
+		t.Error(err)
 	}
 	if err := (ArchiveExtract{}).Run(context.Background(), sdk.StepRequest{Workspace: w, Config: json.RawMessage(`{"source":"files","destination":"out"}`)}); spec.CodeOf(err) != spec.CodeUnsafePath {
 		t.Errorf("existing destination: %v", err)
@@ -214,6 +217,10 @@ func TestHostileArchives(t *testing.T) {
 		want    spec.Code
 	}{
 		"parent":           {archive(t, file("../canary", "x")), spec.CodeUnsafePath},
+		"dot parent":       {archive(t, file("./../canary", "x")), spec.CodeUnsafePath},
+		"dot absolute":     {archive(t, file(".//tmp/canary", "x")), spec.CodeUnsafePath},
+		"dot link":         {archive(t, link(tar.TypeSymlink, "./", "../..")), spec.CodeUnsafePath},
+		"dot twice":        {archive(t, file("a", "1"), file("./a", "2")), spec.CodeUnsafePath},
 		"hidden parent":    {archive(t, file("a/../../../../canary", "x")), spec.CodeUnsafePath},
 		"absolute":         {archive(t, file("/tmp/canary", "x")), spec.CodeUnsafePath},
 		"backslash":        {archive(t, file(`..\canary`, "x")), spec.CodeUnsafePath},
@@ -309,6 +316,7 @@ func TestChecks(t *testing.T) {
 		{FileExists{}, `{"path":"../x","type":"regular"}`, spec.CodeUnsafePath},
 		{FileSHA256{}, `{"path":"out/a.txt","expected":"` + sum([]byte("hello")) + `"}`, ""},
 		{FileSHA256{}, `{"path":"out/a.txt","expected":"` + sum([]byte("other")) + `"}`, spec.CodeAssertionFailed},
+		{FileSHA256{}, `{"path":"out/a.txt","recordActual":true,"expected":"` + sum([]byte("other")) + `"}`, spec.CodeAssertionFailed},
 		{FileSHA256{}, `{"path":"out/none","expected":""}`, spec.CodeAssertionFailed},
 		{FileSHA256{}, `{"path":"out","expected":""}`, spec.CodeAssertionFailed},
 	} {
@@ -316,8 +324,8 @@ func TestChecks(t *testing.T) {
 		if spec.CodeOf(err) != tt.want || (tt.want == "" && err != nil) {
 			t.Errorf("%T %s: err = %v, want %q", tt.check, tt.cfg, err, tt.want)
 		}
-		if err != nil && strings.Contains(err.Error(), sum([]byte("hello"))) {
-			t.Error("the error reveals the actual checksum")
+		if err != nil && strings.Contains(err.Error(), sum([]byte("hello"))) != strings.Contains(tt.cfg, `"recordActual":true`) {
+			t.Errorf("%s: the actual checksum is recorded only on request: %v", tt.cfg, err)
 		}
 	}
 }

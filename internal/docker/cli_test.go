@@ -65,9 +65,21 @@ func TestExchangeEndsWhenTheAnswerDoes(t *testing.T) {
 
 func TestOldOrForeignEnginesAreRefused(t *testing.T) {
 	for _, info := range []string{"id|27.5.1|linux", "id|29.0.0|windows", "|29.0.0|linux", "id|x|linux", ""} {
-		fake(t, "echo '"+info+"'")
+		fake(t, `case "$1" in context) echo unix:///var/run/docker.sock ;; *) echo '`+info+`' ;; esac`)
 		if _, _, err := Probe(context.Background()); spec.CodeOf(err) != spec.CodeCapabilityUnavailable {
 			t.Errorf("%q: %v", info, err)
+		}
+	}
+}
+
+func TestEnginesOnOtherMachinesAreRefused(t *testing.T) {
+	for host, want := range map[string]spec.Code{
+		"unix:///run/user/1000/docker.sock": "", "npipe:////./pipe/docker_engine": "",
+		"tcp://10.0.0.5:2375": spec.CodeCapabilityUnavailable, "ssh://operator@db": spec.CodeCapabilityUnavailable, "": spec.CodeCapabilityUnavailable,
+	} {
+		fake(t, `case "$1" in context) echo '`+host+`' ;; *) echo 'id|29.0.0|linux' ;; esac`)
+		if _, _, err := Probe(context.Background()); spec.CodeOf(err) != want {
+			t.Errorf("%q: %v", host, err)
 		}
 	}
 }

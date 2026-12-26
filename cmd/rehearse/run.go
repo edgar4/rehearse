@@ -6,18 +6,16 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -33,9 +31,6 @@ import (
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
-//go:embed template.yaml
-var template []byte
-
 type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ", ") }
@@ -45,6 +40,7 @@ func (l *list) Set(s string) error { *l = append(*l, s); return nil }
 type approvals struct {
 	roots, images, endpoints, credentials list
 	dedicated                             bool
+	maxBytes                              int64
 }
 
 func (a *approvals) flags(fs *flag.FlagSet) {
@@ -53,10 +49,11 @@ func (a *approvals) flags(fs *flag.FlagSet) {
 	fs.Var(&a.endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
 	fs.Var(&a.credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
 	fs.BoolVar(&a.dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
+	fs.Int64Var(&a.maxBytes, "max-bytes", 0, "refuse plans whose maxBytes is above this `number`; 0 allows any")
 }
 
 func (a *approvals) host(planFile string) (*policy.Host, error) {
-	p := policy.Approvals{DedicatedHost: a.dedicated, TrustedImages: a.images, Endpoints: a.endpoints, Credentials: map[string]string{}}
+	p := policy.Approvals{DedicatedHost: a.dedicated, TrustedImages: a.images, Endpoints: a.endpoints, Credentials: map[string]string{}, MaxBytes: a.maxBytes}
 	for _, root := range a.roots {
 		abs, err := filepath.Abs(root)
 		if err != nil {
@@ -167,34 +164,6 @@ func binaryDigest() (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (c *cli) init(args []string) error {
-	file, force := "", false
-	if _, err := c.parse("init", args, 0, func(fs *flag.FlagSet) {
-		fileFlag(fs, &file)
-		fs.BoolVar(&force, "force", false, "replace an existing file")
-	}); err != nil {
-		return err
-	}
-	mode := os.O_CREATE | os.O_WRONLY | os.O_EXCL
-	if force {
-		mode = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	}
-	f, err := os.OpenFile(file, mode, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return usageError(fmt.Sprintf("%q already exists; use --force to replace it", file))
-	}
-	if err == nil {
-		_, err = f.Write(template)
-		err = errors.Join(err, f.Close())
-	}
-	if err != nil {
-		return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("%q cannot be written", file))
-	}
-	fmt.Fprintf(c.stdout, "Created %s. Edit it, then try: rehearse validate -f %s\n", file, file)
-	fmt.Fprintln(c.stdout, "A run may only read backups below folders that you approve with --allow-source-root.")
-	return nil
-}
-
 func (c *cli) run(args []string) error {
 	var file, format, stateDir string
 	var a approvals
@@ -248,6 +217,9 @@ func (c *cli) run(args []string) error {
 		}
 	} else {
 		summarize(c.stdout, r)
+	}
+	if slices.Contains(recovery.Spec.Outputs, "junit") {
+		fmt.Fprintln(c.stderr, "JUnit report:", e.Store.JUnitPath(r.RunID))
 	}
 	if r.ExitCode != 0 {
 		return exitError(r.ExitCode)

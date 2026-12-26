@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -213,6 +214,37 @@ func TestRefusedPlansStartNothing(t *testing.T) {
 	}
 }
 
+func TestOperatorLimitsThePlan(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now())
+	if r, _ := s.run("--max-bytes", "1000"); r.exit != 5 || !strings.Contains(r.stderr, "POLICY_DENIED") {
+		t.Errorf("above the limit: %+v", r)
+	}
+	if r, _ := s.run("--max-bytes", "10485760"); r.exit != 0 {
+		t.Errorf("at the limit: %+v", r)
+	}
+}
+
+func TestSQLCannotLeaveItsReadOnlyQuery(t *testing.T) {
+	for query, exit := range map[string]int{
+		"select 1; ": 0,
+		"select 1) TO STDOUT; SET default_transaction_read_only=off; COMMIT; SELECT lo_from_bytea(0,'x'); COPY (select 1": 2,
+	} {
+		s := setupExample(t, "application", "application", fixture.Application, time.Now())
+		text, err := os.ReadFile(filepath.Join(s.dir, "rehearse.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := regexp.MustCompile(`query: .*`).ReplaceAllLiteral(text, []byte(`query: "`+query+`"`))
+		if bytes.Equal(edited, text) {
+			t.Fatal("the example has no query")
+		}
+		s.write("rehearse.yaml", edited)
+		if r := s.exec("validate"); r.exit != exit {
+			t.Errorf("%q: %+v", query, r)
+		}
+	}
+}
+
 // Backup content, file names and unexpected metadata may all be sensitive.
 func TestNothingSensitiveIsRecorded(t *testing.T) {
 	const canary = "canary-4f1c"
@@ -259,6 +291,58 @@ func TestInitCreatesAValidPlanOnce(t *testing.T) {
 	}
 }
 
+func TestJUnitOutput(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now(), "outputs: [json]", "outputs: [junit]")
+	r, rep := s.run()
+	b, err := os.ReadFile(filepath.Join(s.dir, "state", "runs", rep.RunID, "junit.xml"))
+	if r.exit != 0 || err != nil || !strings.Contains(string(b), "<testsuite") || !strings.Contains(r.stderr, "junit.xml") {
+		t.Errorf("%+v, %v\n%s", r, err, b)
+	}
+}
+
+func TestDemo(t *testing.T) {
+	s := site{t, t.TempDir()}
+	if r := s.exec("demo", "--state-dir", "state"); r.exit != 0 || r.stderr != "" || !strings.Contains(r.stdout, "PASSED (exit 0)") {
+		t.Errorf("%+v", r)
+	}
+	if r := s.exec("run", "-f", "rehearse-demo/rehearse.yaml", "--allow-source-root", "rehearse-demo/fixtures", "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("the printed command: %+v", r)
+	}
+	if r := s.exec("demo", "--state-dir", "state"); r.exit != 2 {
+		t.Errorf("the demo replaced a folder: %+v", r)
+	}
+}
+
+func TestInitForABackup(t *testing.T) {
+	s := site{t, t.TempDir()}
+	b, err := fixture.Archive([]fixture.File{{Name: "./._notes", Content: "x"}, {Name: "./my notes.txt", Content: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.Write(filepath.Join(s.dir, "back ups"), "b", b, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(s.dir, "plans"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := s.exec("init", "--backup", "back ups/b.tar.gz", "-f", "plans/p.yaml")
+	if r.exit != 0 || !strings.Contains(r.stdout, `rehearse run -f plans/p.yaml --allow-source-root "back ups"`) {
+		t.Fatalf("%+v", r)
+	}
+	if r := s.exec("run", "-f", "plans/p.yaml", "--allow-source-root", "back ups", "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("%+v", r)
+	}
+	s.write("text", []byte("no archive"))
+	for _, file := range []string{"text", "missing"} {
+		if r := s.exec("init", "--backup", file); r.exit != 2 {
+			t.Errorf("%s: %+v", file, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "rehearse.yaml")); err == nil {
+		t.Error("a plan was written for an unusable backup")
+	}
+}
+
 func TestUsage(t *testing.T) {
 	s := site{t, t.TempDir()}
 	for _, tt := range []struct {
@@ -277,15 +361,13 @@ func TestUsage(t *testing.T) {
 }
 
 func TestInterruptCancelsAndCleansUp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a test cannot send Ctrl-C to one process on Windows")
-	}
 	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
-	if err := os.Truncate(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
-		t.Skip("no sparse files here:", err)
+	if err := sparse(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
+		t.Fatal("no sparse files here:", err)
 	}
 	cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json")
 	cmd.Dir = s.dir
+	detach(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	errs, err := cmd.StderrPipe()
@@ -298,7 +380,9 @@ func TestInterruptCancelsAndCleansUp(t *testing.T) {
 	lines := bufio.NewScanner(errs)
 	for lines.Scan() {
 		if strings.HasPrefix(lines.Text(), "run ") {
-			cmd.Process.Signal(os.Interrupt)
+			if err := interrupt(cmd); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 	cmd.Wait()

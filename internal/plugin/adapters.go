@@ -14,9 +14,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"time"
 
+	"github.com/edgar4/rehearse/internal/private"
 	"github.com/edgar4/rehearse/internal/rooted"
 	"github.com/edgar4/rehearse/internal/workspace"
 	"github.com/edgar4/rehearse/pkg/plugin"
@@ -325,7 +325,7 @@ func (p location) Prepare(ctx context.Context, req sdk.PrepareRequest) (sdk.Work
 	}
 	unusable := spec.NewError(spec.CodePluginProtocolError, "the plugin did not create a new, empty and private folder")
 	info, err := os.Lstat(r.Path)
-	if err != nil || !filepath.IsAbs(r.Path) || !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+	if err != nil || !filepath.IsAbs(r.Path) || !info.IsDir() || !private.Path(r.Path) {
 		return nil, unusable
 	}
 	root, err := os.OpenRoot(r.Path)

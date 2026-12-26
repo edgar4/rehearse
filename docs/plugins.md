@@ -1,6 +1,11 @@
+---
+title: Plugins
+description: Add your own source, step, check or environment to Rehearse, in any programming language.
+---
+
 # Writing plugins
 
-A plugin is a program that adds one source, environment, step or check. It can be written in any language. [text-contains](../examples/plugins/text-contains) is a check in Python that shows the whole protocol in one file. [private-folder](../examples/plugins/private-folder) is an environment in Go that uses the `pkg/plugin` package.
+A plugin is a program that adds one source, environment, step or check. It can be written in any language. [text-contains](https://github.com/edgar4/rehearse/blob/main/examples/plugins/text-contains) is a check in Python that shows the whole protocol in one file. [private-folder](https://github.com/edgar4/rehearse/blob/main/examples/plugins/private-folder) is an environment in Go that uses the `pkg/plugin` package.
 
 ## Trust
 
@@ -16,7 +21,7 @@ What Rehearse does ensure:
 
 ## Manifest
 
-The manifest is a JSON file next to the program. The [schema](../schemas/v1alpha1/adapter-manifest.schema.json) describes all fields.
+The manifest is a JSON file next to the program. The [schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/adapter-manifest.schema.json) describes all fields.
 
 - `name` should start with a prefix of your own, as in `example.text-contains`. Names of built-in adapters are refused.
 - `executable` is one file in the same folder. Compute `executableSha256` after every build.
@@ -53,7 +58,7 @@ A process serves one operation and then ends:
 
 5. `shutdown`: answer, then end.
 
-The Go types in [protocol.go](../pkg/plugin/protocol.go) describe every field.
+The Go types in [protocol.go](https://github.com/edgar4/rehearse/blob/main/pkg/plugin/protocol.go) describe every field.
 
 `cancel` is a notification that can arrive during an operation. Stop, and answer with the code `CANCELLED`. A plugin that does not react is ended.
 

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 
@@ -27,7 +28,7 @@ const workspaceID = "workspace"
 // Host is what the operator allows on this machine.
 type Host interface {
 	Check(path string) error
-	Admit(images []string, dedicatedHost bool) error
+	Admit(images []string, dedicatedHost bool, maxBytes int64) error
 	Open(path string) (*os.File, error)
 	CheckEndpoint(url string) error
 	CheckCredential(name string) error
@@ -57,6 +58,7 @@ type run struct {
 	space    sdk.Workspace
 	points   map[string]sdk.Point
 	stopped  string // why the remaining tasks are not run
+	lost     bool
 }
 
 // Run executes the plan. An error means that no report exists: either the
@@ -75,7 +77,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 			}
 		}
 	}
-	if err := host.Admit(p.Images, p.DedicatedHost); err != nil {
+	if err := host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes); err != nil {
 		return nil, err
 	}
 	lock, err := e.newLock(p, host)
@@ -135,7 +137,8 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 func (r *run) record(ev journal.Event) bool {
 	err := r.journal.Append(ev)
 	if err != nil {
-		if r.stopped == "" {
+		if !r.lost {
+			r.lost = true
 			r.evidence.Causes = append(r.evidence.Causes, r.failure(r.user, err, "journal", ""))
 		}
 		r.stop("the journal cannot be written")
@@ -172,6 +175,8 @@ func (r *run) failure(ctx context.Context, err error, stage, id string) spec.Err
 		out.Message = "the operation failed: " + e.Error()
 	}
 	switch {
+	case out.Code == spec.CodeUnsafePath, out.Code == spec.CodePolicyDenied, out.Code == spec.CodeCapabilityUnavailable:
+		// A safety violation outranks whatever ended the run at the same time.
 	case r.user.Err() != nil:
 		out.Code, out.Message = spec.CodeCancelled, "cancelled by the user"
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -381,7 +386,7 @@ func (r *run) cleanup() {
 	}
 	r.Log.Info("cleaning up")
 	start := r.Now()
-	r.journal.Append(journal.Event{Type: journal.EventCleanup})
+	r.record(journal.Event{Type: journal.EventCleanup})
 	err := destroy(r.user, r.env, r.lock, r.resource)
 	r.evidence.Cleanup = spec.CleanupResult{Status: spec.CleanupCompleted, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
 	if err != nil {
@@ -412,15 +417,21 @@ func destroy(ctx context.Context, env sdk.Environment, lock *journal.Lock, res *
 func (r *run) finish() (*spec.Report, error) {
 	r.evidence.FinishedAt = r.Now()
 	rep := report.Build(r.evidence)
-	return rep, store(r.journal, rep)
+	return rep, store(r.journal, rep, r.evidence.Lock)
 }
 
-func store(j *journal.Run, rep *spec.Report) error {
+func store(j *journal.Run, rep *spec.Report, l *journal.Lock) error {
 	b, err := report.Encode(rep)
 	if err != nil {
 		return spec.NewError(spec.CodeJournalError, "the report could not be produced")
 	}
-	if err := j.WriteReport(b); err != nil {
+	var junit []byte
+	if slices.Contains(l.Plan.Spec.Outputs, "junit") {
+		if junit, err = report.JUnit(rep); err != nil {
+			return spec.NewError(spec.CodeJournalError, "the JUnit report could not be produced")
+		}
+	}
+	if err := j.WriteReport(b, junit); err != nil {
 		return err
 	}
 	// The report is already durable, so a failure here loses nothing.

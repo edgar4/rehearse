@@ -340,7 +340,7 @@ func (SQLQuery) Describe() sdk.Descriptor {
 			"properties": {
 				"service": {` + servicePattern + `},
 				"database": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
-				"query": {"type": "string", "minLength": 1, "maxLength": 16384},
+				"query": {"type": "string", "minLength": 1, "maxLength": 16384, "pattern": "^[^;]+;?\\s*$", "description": "one query; a semicolon may only end it"},
 				"expected": {"type": "string", "maxLength": 4096, "description": "the value as text"}
 			},
 			"required": ["service", "database", "query", "expected"]
@@ -363,7 +363,8 @@ func (SQLQuery) Verify(ctx context.Context, req sdk.CheckRequest) error {
 	}
 	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, MaxOutput: maxSQLResult, Env: map[string]string{"PGOPTIONS": options},
 		Command: []string{"psql", "--username", reader, "--dbname", cfg.Database, "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1",
-			// COPY accepts exactly one query and nothing that changes data.
+			// COPY accepts exactly one query and nothing that changes data. The
+			// config schema refuses a semicolon that could start a second one.
 			"--command", "COPY (" + strings.TrimRight(strings.TrimSpace(cfg.Query), "; \n\t") + "\n) TO STDOUT"}})
 	if err != nil {
 		return err

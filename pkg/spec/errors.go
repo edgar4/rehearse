@@ -27,6 +27,7 @@ const (
 	CodeJournalError          Code = "JOURNAL_ERROR"
 	CodeCleanupIncomplete     Code = "CLEANUP_INCOMPLETE"
 	CodeEvidenceUnknown       Code = "EVIDENCE_UNKNOWN"
+	CodeObjectiveMissed       Code = "OBJECTIVE_MISSED"
 )
 
 // Error is a failure whose message is safe to show and store: it must never

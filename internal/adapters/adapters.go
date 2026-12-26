@@ -96,7 +96,8 @@ func (FileSHA256) Describe() sdk.Descriptor {
 			"additionalProperties": false,
 			"properties": {
 				"path": {"type": "string", "minLength": 1, "maxLength": 1024},
-				"expected": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+				"expected": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+				"recordActual": {"type": "boolean"}
 			},
 			"required": ["path", "expected"]
 		}`),

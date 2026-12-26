@@ -33,6 +33,10 @@ func say(format string, args ...any) { fmt.Printf(format+"\n", args...) }
 func ok(id, result string) { say(`{"jsonrpc":"2.0","id":%q,"result":%s}`, id, result) }
 
 func main() {
+	if len(os.Args) > 1 {
+		time.Sleep(5 * time.Minute)
+		return
+	}
 	self, _ := os.Executable()
 	b, _ := os.ReadFile(filepath.Join(filepath.Dir(self), "manifest.json"))
 	var m struct{ Name, Kind, Version string }
@@ -120,7 +124,8 @@ func misbehave(r message) {
 		}
 		ok(r.ID, passed)
 	case "child", "child-hang":
-		c := exec.Command("/bin/sleep", "300")
+		self, _ := os.Executable()
+		c := exec.Command(self, "sleep")
 		c.Stdout = os.Stdout
 		c.Start()
 		os.WriteFile(p.Config.Note, fmt.Appendf(nil, "%d", c.Process.Pid), 0o600)

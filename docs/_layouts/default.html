@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.home %}Rehearse: {{ page.title }}{% else %}{{ page.title }} | Rehearse{% endif %}</title>
+  <meta name="description" content="{{ page.description | default: site.description | escape }}">
+  <link rel="canonical" href="{{ page.url | replace: 'index.html', '' | absolute_url }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Rehearse">
+  <meta property="og:title" content="{{ page.title | escape }}">
+  <meta property="og:description" content="{{ page.description | default: site.description | escape }}">
+  <meta property="og:url" content="{{ page.url | replace: 'index.html', '' | absolute_url }}">
+  <meta property="og:image" content="{{ '/assets/share.png' | absolute_url }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="{{ '/assets/logo.svg' | relative_url }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+</head>
+<body{% if page.home %} class="home"{% endif %}>
+  <a class="skip" href="#content">Skip to the content</a>
+  <header>
+    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Rehearse" width="142" height="28"></a>
+    <nav aria-label="Main">
+      <a href="{{ '/start.html' | relative_url }}">Get started</a>
+      <a href="{{ '/plans.html' | relative_url }}">Reference</a>
+      <a href="{{ site.repository_url }}">GitHub</a>
+    </nav>
+  </header>
+  <div class="frame">
+    <main id="content">
+{{ content }}
+    </main>
+    {% unless page.home %}
+    <nav class="pages" aria-label="Documentation">
+      <ul>
+        {% for name in site.pages_in_order %}{% assign path = name | append: '.md' %}{% assign p = site.pages | where: 'path', path | first %}
+        <li><a href="{{ p.url | relative_url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {% endunless %}
+  </div>
+  <footer>
+    <p>Rehearse is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. <a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> · <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> · <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
+  </footer>
+</body>
+</html>

@@ -35,10 +35,11 @@ type lab struct {
 	edits  []string
 	wrap   func(sdk.Adapter) sdk.Adapter
 	ctx    context.Context
+	now    func() time.Time
 }
 
 func newLab(t *testing.T) *lab {
-	return &lab{t: t, dir: t.TempDir(), files: fixture.Default, at: time.Now(), ctx: context.Background()}
+	return &lab{t: t, dir: t.TempDir(), files: fixture.Default, at: time.Now(), ctx: context.Background(), now: time.Now}
 }
 
 func (l *lab) state() string { return filepath.Join(l.dir, "state") }
@@ -60,7 +61,7 @@ func (l *lab) open() *Engine {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	return &Engine{Store: store, Registry: reg, Version: "test", BinarySHA256: strings.Repeat("a", 64), Now: time.Now, Log: slog.New(slog.DiscardHandler)}
+	return &Engine{Store: store, Registry: reg, Version: "test", BinarySHA256: strings.Repeat("a", 64), Now: l.now, Log: slog.New(slog.DiscardHandler)}
 }
 
 func (l *lab) run() (*spec.Report, error) {
@@ -213,6 +214,7 @@ type fakeEnv struct {
 	adapters.DataLocal
 	before, after func(sdk.PrepareRequest)
 	destroy       error
+	destroyed     func()
 }
 
 func (e fakeEnv) Prepare(ctx context.Context, r sdk.PrepareRequest) (sdk.Workspace, error) {
@@ -229,6 +231,9 @@ func (e fakeEnv) Prepare(ctx context.Context, r sdk.PrepareRequest) (sdk.Workspa
 func (e fakeEnv) Destroy(ctx context.Context, id sdk.Identity) error {
 	if e.destroy != nil {
 		return e.destroy
+	}
+	if e.destroyed != nil {
+		defer e.destroyed()
 	}
 	return e.DataLocal.Destroy(ctx, id)
 }
@@ -403,8 +408,14 @@ func TestCrashes(t *testing.T) {
 			if where == "after acceptance" {
 				wantCleanup = spec.CleanupNotNeeded
 			}
+			if st.Report.Safety.Status != spec.SafetyUnknown {
+				t.Errorf("safety = %s after an interruption", st.Report.Safety.Status)
+			}
 			if st.Report.ExitCode != 3 || st.Report.Cleanup.Status != wantCleanup {
 				t.Errorf("exit %d, cleanup %s, want %s", st.Report.ExitCode, st.Report.Cleanup.Status, wantCleanup)
+			}
+			if st.Leftovers() != leaves {
+				t.Errorf("leftovers = %v, want %v", st.Leftovers(), leaves)
 			}
 			if got := slices.Contains(l.workspaces(), ids[0]); got != leaves {
 				t.Errorf("workspace present = %v, want %v: looking must not delete", got, leaves)
@@ -440,4 +451,50 @@ func TestCleanupRefusesForeignAndActiveWorkspaces(t *testing.T) {
 	if _, err := l.open().Cleanup(l.ctx, r.RunID, false); !errors.Is(err, journal.ErrActive) {
 		t.Errorf("active run: %v", err)
 	}
+}
+
+func TestSafetyViolationOutranksCancellationAndTimeout(t *testing.T) {
+	unsafe := spec.NewError(spec.CodeUnsafePath, "unsafe")
+	for name, tt := range map[string]func(*lab){
+		"cancelled": func(l *lab) {
+			ctx, cancel := context.WithCancel(context.Background())
+			l.ctx = ctx
+			l.wrap = replace("archive.extract", fakeStep{f: func(context.Context) error { cancel(); return unsafe }})
+		},
+		"timed out": func(l *lab) {
+			l.edits = []string{"    - id: extract\n", "    - id: extract\n      timeout: 20ms\n"}
+			l.wrap = replace("archive.extract", fakeStep{f: func(ctx context.Context) error { <-ctx.Done(); return unsafe }})
+		},
+	} {
+		l := newLab(t)
+		tt(l)
+		if r := l.must(5); r.Steps[0].Code != spec.CodeUnsafePath {
+			t.Errorf("%s: step = %+v", name, r.Steps[0])
+		}
+		l.clean()
+	}
+}
+
+// A journal that is lost after something else already stopped the run must
+// still be reported.
+func TestLostJournalIsNeverHiddenByAnEarlierFailure(t *testing.T) {
+	l := newLab(t)
+	unwritable := 0
+	l.now = func() time.Time {
+		if unwritable > 0 {
+			unwritable--
+			return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
+		return time.Now()
+	}
+	env := l.env()
+	l.wrap = func(a sdk.Adapter) sdk.Adapter {
+		a = replace("data.local", fakeEnv{DataLocal: env, destroyed: func() { unwritable = 2 }})(a)
+		return replace("archive.extract", fakeStep{f: func(context.Context) error { return spec.NewError(spec.CodeAssertionFailed, "no") }})(a)
+	}
+	r := l.must(3)
+	if r.Causes[0].Code != spec.CodeJournalError {
+		t.Errorf("causes = %v", r.Causes)
+	}
+	l.clean()
 }

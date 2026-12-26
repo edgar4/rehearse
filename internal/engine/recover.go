@@ -44,7 +44,7 @@ func (e *Engine) reconcile(ctx context.Context, id string) error {
 		return nil
 	}
 	ev := report.Evidence{
-		Lock: st.Lock, Results: map[string]spec.TaskResult{}, FinishedAt: e.Now(),
+		Lock: st.Lock, Results: map[string]spec.TaskResult{}, FinishedAt: e.Now(), Interrupted: true,
 		Causes:  []spec.Error{{Code: spec.CodeJournalError, Stage: "run", Message: "the run was interrupted before it finished"}},
 		Cleanup: spec.CleanupResult{Status: spec.CleanupNotNeeded},
 	}
@@ -68,7 +68,7 @@ func (e *Engine) reconcile(ctx context.Context, id string) error {
 		}
 	}
 	e.Log.Warn("found an interrupted run", "run", id, "cleanup", ev.Cleanup.Status)
-	return store(j, report.Build(ev))
+	return store(j, report.Build(ev), st.Lock)
 }
 
 func (e *Engine) environment(res *journal.Resource) (sdk.Environment, error) {

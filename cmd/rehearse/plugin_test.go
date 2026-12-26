@@ -74,6 +74,30 @@ func TestPluginsInARun(t *testing.T) {
 	}
 }
 
+func TestEnvironmentPluginInARun(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now(), "adapter: data.local", "adapter: example.private-folder")
+	if r := s.exec("plugin", "install", folderPlugin(t), "--approve", "--state-dir", "state"); r.exit != 0 {
+		t.Fatalf("installation: %+v", r)
+	}
+	if r, rep := s.run(); r.exit != 0 || rep.Cleanup.Status != spec.CleanupCompleted {
+		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.dir, "state", "plugin-data", "*", "*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	programs, _ := filepath.Glob(filepath.Join(s.dir, "state", "plugins", "example.private-folder", "plugin*"))
+	if len(programs) != 1 {
+		t.Fatalf("programs = %v", programs)
+	}
+	os.Remove(programs[0])
+	if err := os.WriteFile(programs[0], []byte("changed"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.run(); r.exit != 5 || !strings.Contains(r.stderr, "not the approved one") {
+		t.Errorf("changed program: %+v", r)
+	}
+}
+
 func folderPlugin(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

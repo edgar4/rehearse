@@ -1,0 +1,38 @@
+---
+title: Design decisions
+description: The architecture decision records of Rehearse, with their status and consequences.
+---
+
+# Design decisions
+
+Architecture decision records (ADRs). All were accepted on 2026-12-26 and describe what is implemented, unless the status says otherwise. A decision is changed by a new, dated record that names the one it replaces, never by an implementation change alone.
+
+| ADR | Decision | Reason | Consequence |
+|---|---|---|---|
+| 001 | Go modular monolith, one static binary per platform (`CGO_ENABLED=0`) | simpler to distribute than services | operating system differences stay behind small internal packages |
+| 002 | Open source under Apache-2.0, without paid tiers or licence keys | reuse and contributions | no feature depends on a service of the project |
+| 003 | Declarative plans in YAML or JSON with a strict JSON Schema | reviewable and deterministic; no scripting language | unknown fields are errors; schema and semantic checks must agree |
+| 004 | Adapters declare capabilities; the engine has no branches for providers | new systems need no engine change | a plan whose required capabilities are missing is refused |
+| 005 | The base environment restores inert data and executes nothing | useful offline, without containers | scope `data` proves nothing about an application |
+| 006 | Docker is optional and the first environment for applications | widely available | trusted images on a dedicated host only; the kernel is shared |
+| 007 | Plugins are separate programs that speak JSON-RPC 2.0, one message per line | any language and platform; no Go `plugin` package | strict framing, pinned digests and supervised processes |
+| 008 | Write-ahead journal; an interrupted run is never resumed | a repeated restore step can have unknown effects | every effect is synced first; recovery only reports and cleans up |
+| 009 | Files hold all state. See ADR 018 for the index | no database to install; evidence stays readable | locks are per run; the index can be rebuilt at any time |
+| 010 | Tasks run one at a time in the topological order of the DAG | deterministic results | `maxParallel` is accepted as an upper limit and has no effect |
+| 011 | Fixed exit code precedence, and an explicit unknown state | CI can rely on the result | missing evidence is never reported as success |
+| 012 | The dashboard is optional and embedded in the binary | no separate frontend to build or host | server-rendered HTML; same rules as the API |
+| 013 | No network access and no telemetry by default | backups are sensitive | endpoints, credentials and webhooks need explicit approval |
+| 014 | Backup times are claims of the source, not facts | file times change when a backup is copied | an unknown time makes an RPO inconclusive |
+| 015 | No restore into production | a rehearsal must not be able to cause damage | plans have no field for a production target |
+| 016 | The core supports Linux, macOS and Windows; adapters state their own [platforms](compatibility.md#platforms) | portability without weakening isolation to the lowest common level | what a platform cannot enforce is refused |
+| 017 | Standard library where practical | less to audit | three direct dependencies: YAML, JSON Schema and `golang.org/x/sys` |
+| 018 | The history index is a JSON file, not SQLite. Replaces the index part of the proposed ADR 009 | a list of runs needs no queries, and SQLite would be the largest dependency | reconsider if listing becomes slow with thousands of runs |
+
+## Name, licence and scope
+
+- **Name:** Rehearse. The Go module path is `github.com/edgar4/rehearse`. No trademark search was made, and no name was reserved in package registries.
+- **Licence:** Apache-2.0 for code and documentation, see [LICENSE](https://github.com/edgar4/rehearse/blob/main/LICENSE).
+- **In scope:** proving on an isolated host that a backup can be restored, and that data or an application passes stated checks.
+- **Out of scope:** making backups, restoring into production, disaster failover, and confining hostile applications or plugins.
+
+Accepted versions of formats are listed under [compatibility](compatibility.md). The threat model and its review are under [security review](security-review.md).
