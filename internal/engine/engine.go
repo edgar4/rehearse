@@ -57,6 +57,7 @@ type run struct {
 	space    sdk.Workspace
 	points   map[string]sdk.Point
 	stopped  string // why the remaining tasks are not run
+	lost     bool
 }
 
 // Run executes the plan. An error means that no report exists: either the
@@ -135,7 +136,8 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 func (r *run) record(ev journal.Event) bool {
 	err := r.journal.Append(ev)
 	if err != nil {
-		if r.stopped == "" {
+		if !r.lost {
+			r.lost = true
 			r.evidence.Causes = append(r.evidence.Causes, r.failure(r.user, err, "journal", ""))
 		}
 		r.stop("the journal cannot be written")
@@ -172,6 +174,8 @@ func (r *run) failure(ctx context.Context, err error, stage, id string) spec.Err
 		out.Message = "the operation failed: " + e.Error()
 	}
 	switch {
+	case out.Code == spec.CodeUnsafePath, out.Code == spec.CodePolicyDenied, out.Code == spec.CodeCapabilityUnavailable:
+		// A safety violation outranks whatever ended the run at the same time.
 	case r.user.Err() != nil:
 		out.Code, out.Message = spec.CodeCancelled, "cancelled by the user"
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -381,7 +385,7 @@ func (r *run) cleanup() {
 	}
 	r.Log.Info("cleaning up")
 	start := r.Now()
-	r.journal.Append(journal.Event{Type: journal.EventCleanup})
+	r.record(journal.Event{Type: journal.EventCleanup})
 	err := destroy(r.user, r.env, r.lock, r.resource)
 	r.evidence.Cleanup = spec.CleanupResult{Status: spec.CleanupCompleted, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
 	if err != nil {
