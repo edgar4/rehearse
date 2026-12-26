@@ -63,6 +63,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make bench
+      - run: make bench
+        env:
+          REHEARSE_BENCH_COLD: "1"
 
   containers:
     runs-on: ubuntu-latest

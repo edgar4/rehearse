@@ -15,6 +15,7 @@ Some tests need more than Go:
 make race                                                 # the race detector
 make fuzz                                                 # every fuzz test for 10 seconds; set FUZZTIME for longer
 make bench                                                # restores 100 MB and 1 GB; needs 3 GB of free disk space
+REHEARSE_BENCH_COLD=1 make bench                          # empties the disk cache before each run; Linux with sudo only
 REHEARSE_TEST_DOCKER=1 go test -run Application ./cmd/rehearse   # needs Docker
 ```
 

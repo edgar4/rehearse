@@ -117,7 +117,7 @@ func TestReportIsWrittenOnce(t *testing.T) {
 	if _, err := s.ReadReport(r.id); spec.CodeOf(err) != spec.CodeEvidenceUnknown {
 		t.Errorf("err = %v", err)
 	}
-	if err := r.WriteReport([]byte(`{"runId":"` + r.id + `"}`), []byte("<testsuite/>")); err != nil {
+	if err := r.WriteReport([]byte(`{"runId":"`+r.id+`"}`), []byte("<testsuite/>")); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.WriteReport([]byte(`{}`), nil); err == nil {
