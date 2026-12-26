@@ -29,8 +29,14 @@ type command struct {
 }
 
 var commands = []command{
+	{"init", "[-f FILE] [--force]", "write a plan to start from", (*cli).init},
 	{"validate", "[-f FILE]", "check a plan without reading any backup", (*cli).validate},
 	{"plan", "[-f FILE] [--format text|json]", "show what a run would do", (*cli).plan},
+	{"run", "[-f FILE] --allow-source-root FOLDER [--state-dir DIR] [--format text|json]", "rehearse the recovery and clean up", (*cli).run},
+	{"report", "RUN_ID [--state-dir DIR]", "print the report of a run", (*cli).report},
+	{"history", "[--limit N] [--state-dir DIR] [--format text|json]", "list earlier runs", (*cli).history},
+	{"cleanup", "RUN_ID [--dry-run] [--state-dir DIR]", "remove what an interrupted run left behind", (*cli).cleanup},
+	{"adapters", "list [--format text|json]", "list the installed adapters", (*cli).adapters},
 	{"version", "", "print the binary and specification versions", (*cli).version},
 }
 
@@ -63,7 +69,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, cmd := range commands {
 		if cmd.name == args[0] {
-			return report(stderr, cmd, cmd.run(&cli{stdout, stderr}, args[1:]))
+			return finish(stderr, cmd, cmd.run(&cli{stdout, stderr}, args[1:]))
 		}
 	}
 	fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
@@ -71,7 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitUsage
 }
 
-func report(stderr io.Writer, cmd command, err error) int {
+func finish(stderr io.Writer, cmd command, err error) int {
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	}

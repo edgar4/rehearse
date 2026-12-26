@@ -42,7 +42,7 @@ func writeJSON(w io.Writer, v any) error {
 	return e.Encode(v)
 }
 
-func loadPlan(file, workspaceDir string) (*planner.Plan, error) {
+func readPlan(file string) (*spec.RecoveryPlan, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		reason := "it cannot be opened"
@@ -56,11 +56,15 @@ func loadPlan(file, workspaceDir string) (*planner.Plan, error) {
 	if err != nil {
 		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q", file))
 	}
-	r, err := config.Decode(file, data)
+	return config.Decode(file, data)
+}
+
+func loadPlan(file string) (*planner.Plan, error) {
+	r, err := readPlan(file)
 	if err != nil {
 		return nil, err
 	}
-	reg, err := registry.New(adapters.Builtin(workspaceDir)...)
+	reg, err := registry.New(adapters.Builtin("")...)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +82,7 @@ func (c *cli) validate(args []string) error {
 	if _, err := c.parse("validate", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file) }); err != nil {
 		return err
 	}
-	p, err := loadPlan(file, "")
+	p, err := loadPlan(file)
 	if err != nil {
 		return err
 	}
@@ -117,7 +121,7 @@ func (c *cli) plan(args []string) error {
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	p, err := loadPlan(file, "")
+	p, err := loadPlan(file)
 	if err != nil {
 		return err
 	}
