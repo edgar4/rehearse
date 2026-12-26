@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package engine runs a plan from acceptance to cleanup.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"os"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/edgar4/rehearse/internal/journal"
+	"github.com/edgar4/rehearse/internal/planner"
+	"github.com/edgar4/rehearse/internal/registry"
+	"github.com/edgar4/rehearse/internal/report"
+	"github.com/edgar4/rehearse/pkg/sdk"
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+const workspaceID = "workspace"
+
+// Host is what the operator allows on this machine.
+type Host interface {
+	Check(path string) error
+	Open(path string) (*os.File, error)
+	Digest() (string, error)
+}
+
+type Engine struct {
+	Store        *journal.Store
+	Registry     *registry.Registry
+	Version      string
+	BinarySHA256 string
+	Now          func() time.Time
+	Log          *slog.Logger
+}
+
+type run struct {
+	*Engine
+	plan     *planner.Plan
+	host     Host
+	lock     *journal.Lock
+	journal  *journal.Run
+	user     context.Context // cancelled only by the user
+	evidence report.Evidence
+	env      sdk.Environment
+	resource *journal.Resource
+	space    sdk.Workspace
+	points   map[string]sdk.Point
+	stopped  string // why the remaining tasks are not run
+}
+
+// Run executes the plan. An error means that no report exists: either the
+// plan was refused before the run began, or the evidence could not be stored.
+func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted func(runID string)) (*spec.Report, error) {
+	for _, src := range p.Recovery.Spec.Sources {
+		for _, path := range planner.HostPaths(p.Adapter(src.Adapter).Describe(), src.Config) {
+			if err := host.Check(path); err != nil {
+				return nil, err
+			}
+		}
+	}
+	lock, err := e.newLock(p, host)
+	if err != nil {
+		return nil, err
+	}
+	j, err := e.Store.Create(lock, e.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer j.Close()
+	if accepted != nil {
+		accepted(lock.RunID)
+	}
+	r := &run{
+		Engine: e, plan: p, host: host, lock: lock, journal: j, user: ctx, points: map[string]sdk.Point{},
+		evidence: report.Evidence{Lock: lock, Results: map[string]spec.TaskResult{}},
+		env:      p.Adapter(p.Recovery.Spec.Environment.Adapter).(sdk.Environment),
+	}
+	runCtx, cancel := context.WithTimeout(ctx, p.Recovery.Spec.Policies.MaxDuration.Std())
+	r.execute(runCtx)
+	cancel()
+	r.skipRest()
+	r.cleanup()
+	return r.finish()
+}
+
+func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
+	policy, err := host.Digest()
+	if err != nil {
+		return nil, spec.NewError(spec.CodeJournalError, "the local policy cannot be recorded")
+	}
+	l := &journal.Lock{
+		RunID: journal.NewRunID(), EngineVersion: e.Version, Platform: runtime.GOOS + "/" + runtime.GOARCH,
+		PlanSHA256: p.Digest, PolicySHA256: policy, Capabilities: p.Capabilities, Plan: p.Recovery,
+	}
+	for _, d := range p.Adapters {
+		l.Adapters = append(l.Adapters, spec.LockedAdapter{Name: d.Name, Kind: string(d.Kind), Version: d.Version, SHA256: e.BinarySHA256})
+	}
+	category := func(name string) string {
+		if c := p.Adapter(name).Describe().Category; c != "" {
+			return c
+		}
+		return sdk.CategoryData
+	}
+	for _, s := range p.Steps {
+		l.Steps = append(l.Steps, journal.Task{ID: s.ID, Adapter: s.Adapter, Category: category(s.Adapter), Required: true})
+	}
+	for _, c := range p.Recovery.Spec.Checks {
+		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
+	}
+	l.AcceptedAt = e.Now()
+	return l, nil
+}
+
+// record makes an event durable. If that fails, no further work is started.
+func (r *run) record(ev journal.Event) bool {
+	err := r.journal.Append(ev)
+	if err != nil {
+		if r.stopped == "" {
+			r.evidence.Causes = append(r.evidence.Causes, r.failure(r.user, err, "journal", ""))
+		}
+		r.stop("the journal cannot be written")
+	}
+	return err == nil
+}
+
+func (r *run) stop(why string) {
+	if r.stopped == "" {
+		r.stopped = why
+	}
+}
+
+// fail records a failure that belongs to no step or check.
+func (r *run) fail(ctx context.Context, err error, stage, id string) {
+	c := r.failure(ctx, err, stage, id)
+	r.evidence.Causes = append(r.evidence.Causes, c)
+	r.record(journal.Event{Type: journal.EventCause, Cause: &c})
+	what := stage
+	if id != "" {
+		what += " of " + id
+	}
+	r.stop("the " + what + " did not succeed")
+	r.Log.Error(stage+" failed", "id", id, "code", c.Code, "reason", c.Message)
+}
+
+// failure turns any error into one that is safe to store. Unknown errors keep
+// only the operating system's reason, because their text contains paths.
+func (r *run) failure(ctx context.Context, err error, stage, id string) spec.Error {
+	out := spec.Error{Code: spec.CodeAdapterError, Message: "the operation failed", Stage: stage, TaskID: id}
+	if e, ok := errors.AsType[*spec.Error](err); ok {
+		out.Code, out.Message, out.Retryable = e.Code, e.Message, e.Retryable
+	} else if e, ok := errors.AsType[syscall.Errno](err); ok {
+		out.Message = "the operation failed: " + e.Error()
+	}
+	switch {
+	case r.user.Err() != nil:
+		out.Code, out.Message = spec.CodeCancelled, "cancelled by the user"
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		out.Code, out.Message = spec.CodeTimeout, "the time limit was reached"
+	}
+	const limit = 1024
+	if len(out.Message) > limit {
+		out.Message = out.Message[:limit]
+	}
+	return out
+}
+
+// call runs adapter code, which must not be able to take the engine down
+// before cleanup.
+func call(f func() error) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = spec.NewError(spec.CodeAdapterError, "the adapter crashed")
+		}
+	}()
+	return f()
+}
+
+func (r *run) execute(ctx context.Context) {
+	s := r.plan.Recovery.Spec
+	for _, src := range s.Sources {
+		if !r.discover(ctx, src) {
+			return
+		}
+	}
+	if !r.prepare(ctx) {
+		return
+	}
+	for _, src := range s.Sources {
+		if !r.fetch(ctx, src) {
+			return
+		}
+	}
+	for _, st := range r.plan.Steps {
+		if !r.task(ctx, st.ID, st.Adapter, st.Timeout, func(ctx context.Context) error {
+			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{Config: st.Config, Workspace: r.space})
+		}) {
+			r.stop("step " + st.ID + " did not pass")
+			return
+		}
+	}
+	required := 0
+	for _, c := range s.Checks {
+		if c.IsRequired() {
+			required++
+		}
+	}
+	for _, c := range s.Checks {
+		if r.stopped != "" || ctx.Err() != nil {
+			return
+		}
+		passed := r.task(ctx, c.ID, c.Adapter, c.Timeout, func(ctx context.Context) error {
+			return r.plan.Adapter(c.Adapter).(sdk.Check).Verify(ctx, sdk.CheckRequest{Config: c.Config, Workspace: r.space})
+		})
+		if passed && c.IsRequired() {
+			if required--; required == 0 {
+				r.evidence.VerifiedAt = r.Now()
+			}
+		}
+	}
+}
+
+func (r *run) discover(ctx context.Context, src spec.Source) bool {
+	r.Log.Info("looking for a backup", "source", src.ID)
+	a := r.plan.Adapter(src.Adapter).(sdk.Source)
+	var p sdk.Point
+	err := call(func() (err error) {
+		p, err = a.Discover(ctx, sdk.DiscoverRequest{Config: src.Config, Open: r.host.Open, MaxBytes: r.plan.Recovery.Spec.Policies.MaxBytes})
+		return err
+	})
+	if err = errors.Join(err, ctx.Err()); err != nil {
+		r.fail(ctx, err, "discover", src.ID)
+		return false
+	}
+	r.points[src.ID] = p
+	public := spec.RecoveryPoint{SourceID: src.ID, PointID: p.ID, RecoveredAt: p.RecoveredAt, Provenance: p.Provenance, SizeBytes: p.SizeBytes}
+	if p.SHA256 != "" {
+		public.SHA256 = &p.SHA256
+	}
+	if p.ConsistencyGroup != "" {
+		public.ConsistencyGroup = &p.ConsistencyGroup
+	}
+	r.evidence.Points = append(r.evidence.Points, public)
+	return r.record(journal.Event{Type: journal.EventPoint, Point: &public})
+}
+
+func (r *run) prepare(ctx context.Context) bool {
+	s := r.plan.Recovery.Spec
+	r.Log.Info("preparing the workspace")
+	res := &journal.Resource{ID: workspaceID, Adapter: s.Environment.Adapter, Token: rand.Text()}
+	if !r.record(journal.Event{Type: journal.EventIntent, Resource: res}) {
+		return false
+	}
+	r.resource = res
+	err := call(func() (err error) {
+		r.space, err = r.env.Prepare(ctx, sdk.PrepareRequest{
+			Identity: sdk.Identity{RunID: r.lock.RunID, Token: res.Token}, Config: s.Environment.Config,
+			MaxBytes: s.Policies.MaxBytes, MaxFiles: s.Policies.MaxFiles,
+		})
+		return err
+	})
+	if err = errors.Join(err, ctx.Err()); err != nil {
+		r.fail(ctx, err, "prepare", "")
+		return false
+	}
+	return r.record(journal.Event{Type: journal.EventCreated, Resource: res})
+}
+
+func (r *run) fetch(ctx context.Context, src spec.Source) bool {
+	r.Log.Info("copying the backup", "source", src.ID)
+	err := call(func() error {
+		dest, err := r.space.CreateArtifact(src.ID)
+		if err != nil {
+			return err
+		}
+		err = r.plan.Adapter(src.Adapter).(sdk.Source).Fetch(ctx, sdk.FetchRequest{Config: src.Config, Open: r.host.Open, Point: r.points[src.ID], Dest: dest})
+		if cerr := dest.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	})
+	if err = errors.Join(err, ctx.Err()); err != nil {
+		r.fail(ctx, err, "fetch", src.ID)
+		return false
+	}
+	return true
+}
+
+func statusOf(code spec.Code) spec.Status {
+	switch code {
+	case spec.CodeAssertionFailed, spec.CodeIntegrityMismatch:
+		return spec.StatusFailed
+	case spec.CodeCancelled:
+		return spec.StatusCancelled
+	case spec.CodeEvidenceUnknown:
+		return spec.StatusUnknown
+	}
+	return spec.StatusError
+}
+
+// task runs one step or check. Success after the deadline does not count.
+func (r *run) task(ctx context.Context, id, adapter string, timeout spec.Duration, f func(context.Context) error) bool {
+	if !r.record(journal.Event{Type: journal.EventStarted, TaskID: id}) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout.Std())
+	defer cancel()
+	start := r.Now()
+	err := errors.Join(call(func() error { return f(ctx) }), ctx.Err())
+	res := spec.TaskResult{ID: id, Adapter: adapter, Status: spec.StatusPassed, Code: spec.CodeOK, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
+	if err != nil {
+		c := r.failure(ctx, err, "", id)
+		res.Status, res.Code, res.Message = statusOf(c.Code), c.Code, c.Message
+		r.Log.Error("did not pass", "id", id, "code", c.Code, "reason", c.Message)
+	} else {
+		r.Log.Info("passed", "id", id)
+	}
+	r.evidence.Results[id] = res
+	return r.record(journal.Event{Type: journal.EventFinished, TaskID: id, Result: &res}) && err == nil
+}
+
+func (r *run) skipRest() {
+	res := spec.TaskResult{Status: spec.StatusSkipped, Code: spec.CodeEvidenceUnknown, Message: "not run because " + r.stopped}
+	if r.user.Err() != nil {
+		c := spec.Error{Code: spec.CodeCancelled, Message: "cancelled by the user", Stage: "run"}
+		r.evidence.Causes = append(r.evidence.Causes, c)
+		r.record(journal.Event{Type: journal.EventCause, Cause: &c})
+		res = spec.TaskResult{Status: spec.StatusCancelled, Code: spec.CodeCancelled, Message: "cancelled by the user"}
+	} else if r.stopped == "" {
+		res = spec.TaskResult{Status: spec.StatusError, Code: spec.CodeTimeout, Message: "the time limit of the run was reached"}
+	}
+	for _, tasks := range [][]journal.Task{r.lock.Steps, r.lock.Checks} {
+		for _, t := range tasks {
+			if _, done := r.evidence.Results[t.ID]; !done {
+				r.evidence.Results[t.ID] = res
+			}
+		}
+	}
+}
+
+// cleanup has its own time limit, so that neither a cancelled nor an expired
+// run leaves anything behind.
+func (r *run) cleanup() {
+	r.evidence.Cleanup = spec.CleanupResult{Status: spec.CleanupNotNeeded}
+	if r.space != nil {
+		r.space.Close()
+	}
+	if r.resource == nil {
+		return
+	}
+	r.Log.Info("cleaning up")
+	start := r.Now()
+	r.journal.Append(journal.Event{Type: journal.EventCleanup})
+	err := destroy(r.user, r.env, r.lock, r.resource)
+	r.evidence.Cleanup = spec.CleanupResult{Status: spec.CleanupCompleted, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
+	if err != nil {
+		r.evidence.Cleanup.Status = spec.CleanupIncomplete
+		r.evidence.Cleanup.RemainingResourceIDs = []string{r.resource.ID}
+		r.Log.Error("cleanup is incomplete", "run", r.lock.RunID)
+		return
+	}
+	r.record(journal.Event{Type: journal.EventDestroyed, Resource: r.resource})
+}
+
+// destroy removes a resource and then checks that it is really gone.
+func destroy(ctx context.Context, env sdk.Environment, lock *journal.Lock, res *journal.Resource) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lock.Plan.Spec.Policies.CleanupTimeout.Std())
+	defer cancel()
+	id := sdk.Identity{RunID: lock.RunID, Token: res.Token}
+	if err := call(func() error { return env.Destroy(ctx, id) }); err != nil {
+		return err
+	}
+	var left sdk.Ownership
+	err := call(func() (err error) { left, err = env.Inspect(ctx, id); return err })
+	if err == nil && left != sdk.OwnershipAbsent {
+		err = spec.NewError(spec.CodeCleanupIncomplete, "the workspace is still there")
+	}
+	return err
+}
+
+func (r *run) finish() (*spec.Report, error) {
+	r.evidence.FinishedAt = r.Now()
+	rep := report.Build(r.evidence)
+	return rep, store(r.journal, rep)
+}
+
+func store(j *journal.Run, rep *spec.Report) error {
+	b, err := report.Encode(rep)
+	if err != nil {
+		return spec.NewError(spec.CodeJournalError, "the report could not be produced")
+	}
+	if err := j.WriteReport(b); err != nil {
+		return err
+	}
+	// The report is already durable, so a failure here loses nothing.
+	j.Append(journal.Event{Type: journal.EventReported})
+	return nil
+}
