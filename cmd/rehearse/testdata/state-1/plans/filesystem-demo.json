@@ -1,0 +1,21 @@
+{
+  "id": "filesystem-demo",
+  "file": "/srv/recovery/rehearse.yaml",
+  "sha256": "b5d33b7f07a4a77c67de8974819132b0b47dae282fb4581df3bee1bfe7e1b995",
+  "plugins": {},
+  "approvals": {
+    "sourceRoots": [
+      "/srv/recovery/fixtures"
+    ],
+    "dedicatedHost": false,
+    "trustedImages": null,
+    "endpoints": null,
+    "credentials": {}
+  },
+  "schedule": {
+    "cron": "30 3 * * *",
+    "timezone": "UTC",
+    "enabled": true
+  },
+  "addedAt": "2026-12-26T16:35:06.971362Z"
+}

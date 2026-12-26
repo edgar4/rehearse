@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Rehearse SourceMetadata v1alpha1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pointId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "recoveredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "pointId"
+  ]
+}

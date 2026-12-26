@@ -1,0 +1,131 @@
+{
+  "schemaVersion": "1alpha1",
+  "runId": "run-yft47chchvudxxop62i3scchig",
+  "planName": "filesystem-demo",
+  "planSha256": "b5d33b7f07a4a77c67de8974819132b0b47dae282fb4581df3bee1bfe7e1b995",
+  "policySha256": "5a5759a1b25f854c9e44b9e4936ba3dedf4ae25d7b371ab06f22364faed8a9b2",
+  "engineVersion": "dev",
+  "platform": "darwin/arm64",
+  "scope": "data",
+  "outcome": "passed",
+  "startedAt": "2026-12-26T16:35:05.336126Z",
+  "finishedAt": "2026-12-26T16:35:05.376729Z",
+  "adapters": [
+    {
+      "name": "archive.extract",
+      "kind": "step",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "data.local",
+      "kind": "environment",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "file.exists",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "file.sha256",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    },
+    {
+      "name": "filesystem",
+      "kind": "source",
+      "version": "0.1.0",
+      "sha256": "7fe044f9ea261b677225334a10f917d1e5774a369e95b1caa0b060362787a015"
+    }
+  ],
+  "recoveryPoints": [
+    {
+      "sourceId": "files",
+      "pointId": "fixture-v1",
+      "recoveredAt": "2026-12-26T16:33:33Z",
+      "provenance": "metadata file supplied by the operator",
+      "sha256": "de2f786a4765c90f07638f01a2881d08682414ff58636b0e3c8ba81ea9f12750",
+      "sizeBytes": 174
+    }
+  ],
+  "steps": [
+    {
+      "id": "extract",
+      "adapter": "archive.extract",
+      "status": "passed",
+      "durationMs": 0,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    }
+  ],
+  "checks": [
+    {
+      "id": "file-present",
+      "adapter": "file.exists",
+      "status": "passed",
+      "durationMs": 0,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    },
+    {
+      "id": "file-integrity",
+      "adapter": "file.sha256",
+      "status": "passed",
+      "durationMs": 0,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    },
+    {
+      "id": "nested-present",
+      "adapter": "file.exists",
+      "status": "passed",
+      "durationMs": 0,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    }
+  ],
+  "objectives": {
+    "rto": {
+      "status": "passed",
+      "targetMs": 30000,
+      "observedMs": 37
+    },
+    "rpo": {
+      "status": "passed",
+      "targetMs": 86400000,
+      "observedMs": 92337
+    }
+  },
+  "recoveryDurationMs": 37,
+  "cleanup": {
+    "status": "completed",
+    "durationMs": 2,
+    "remainingResourceIds": []
+  },
+  "safety": {
+    "status": "satisfied",
+    "capabilities": [
+      "cleanup.ownership",
+      "limits.bytes",
+      "limits.files",
+      "workspace.containment"
+    ]
+  },
+  "limitations": [
+    "Only the checks listed in this report were made; anything else about the backup is unknown.",
+    "Data was restored and checked; no application was started.",
+    "Backup times are taken from the backup source and were not verified independently.",
+    "Steps and checks run one at a time, whatever maxParallel allows.",
+    "The recovery time was measured on this machine and does not predict a real recovery."
+  ],
+  "causes": [],
+  "exitCode": 0
+}

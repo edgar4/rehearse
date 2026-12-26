@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1alpha1",
+  "runId": "example-run-0042",
+  "planName": "filesystem-demo",
+  "planSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "policySha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "engineVersion": "0.1.0",
+  "platform": "linux/amd64",
+  "scope": "data",
+  "outcome": "passed",
+  "startedAt": "2026-12-26T09:00:00Z",
+  "finishedAt": "2026-12-26T09:00:02Z",
+  "adapters": [
+    {
+      "name": "filesystem",
+      "kind": "source",
+      "version": "0.1.0",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "data.local",
+      "kind": "environment",
+      "version": "0.1.0",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "archive.extract",
+      "kind": "step",
+      "version": "0.1.0",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "file.exists",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "file.sha256",
+      "kind": "verify",
+      "version": "0.1.0",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "recoveryPoints": [
+    {
+      "sourceId": "files",
+      "pointId": "fixture-v1",
+      "recoveredAt": "2026-12-26T08:00:00Z",
+      "provenance": "operator-supplied fixture metadata",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "sizeBytes": 512
+    }
+  ],
+  "steps": [
+    {
+      "id": "extract",
+      "adapter": "archive.extract",
+      "status": "passed",
+      "durationMs": 400,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    }
+  ],
+  "checks": [
+    {
+      "id": "file-present",
+      "adapter": "file.exists",
+      "status": "passed",
+      "durationMs": 20,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    },
+    {
+      "id": "file-integrity",
+      "adapter": "file.sha256",
+      "status": "passed",
+      "durationMs": 30,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    },
+    {
+      "id": "nested-present",
+      "adapter": "file.exists",
+      "status": "passed",
+      "durationMs": 20,
+      "code": "OK",
+      "required": true,
+      "category": "data"
+    }
+  ],
+  "objectives": {
+    "rto": {
+      "status": "passed",
+      "targetMs": 30000,
+      "observedMs": 1700
+    },
+    "rpo": {
+      "status": "passed",
+      "targetMs": 86400000,
+      "observedMs": 3600000
+    }
+  },
+  "recoveryDurationMs": 1700,
+  "cleanup": {
+    "status": "completed",
+    "durationMs": 300,
+    "remainingResourceIds": []
+  },
+  "safety": {
+    "status": "satisfied",
+    "capabilities": [
+      "workspace.containment",
+      "cleanup.ownership",
+      "limits.bytes",
+      "limits.files"
+    ]
+  },
+  "limitations": [
+    "Illustrative only; no application, production failover, or external service tested."
+  ],
+  "causes": [],
+  "exitCode": 0
+}

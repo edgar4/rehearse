@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/edgar4/rehearse/internal/fixture"
+	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/rehearse/schemas"
+)
+
+var binary string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "rehearse-e2e-")
+	if err != nil {
+		panic(err)
+	}
+	binary = filepath.Join(dir, "rehearse")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		panic(string(out))
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+type site struct {
+	t   testing.TB
+	dir string
+}
+
+type result struct {
+	exit           int
+	stdout, stderr string
+}
+
+func (s site) exec(args ...string) result {
+	s.t.Helper()
+	cmd := exec.Command(binary, args...)
+	cmd.Dir = s.dir
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		s.t.Fatal(err)
+	}
+	return result{cmd.ProcessState.ExitCode(), out.String(), errs.String()}
+}
+
+func (s site) write(name string, content []byte) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, name), content, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func setup(t testing.TB, files []fixture.File, at time.Time, edits ...string) site {
+	t.Helper()
+	return setupExample(t, "filesystem", "backup", files, at, edits...)
+}
+
+func setupExample(t testing.TB, example, backup string, files []fixture.File, at time.Time, edits ...string) site {
+	t.Helper()
+	s := site{t, t.TempDir()}
+	b, err := fixture.Archive(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.Write(filepath.Join(s.dir, "fixtures"), backup, b, at); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := os.ReadFile("../../examples/" + example + ".yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(plan)
+	for i := 0; i < len(edits); i += 2 {
+		if !strings.Contains(text, edits[i]) {
+			t.Fatalf("the example has no %q", edits[i])
+		}
+		text = strings.Replace(text, edits[i], edits[i+1], 1)
+	}
+	s.write("rehearse.yaml", []byte(text))
+	return s
+}
+
+func (s site) run(flags ...string) (result, spec.Report) {
+	s.t.Helper()
+	r := s.exec(append([]string{"run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json"}, flags...)...)
+	var rep spec.Report
+	if r.stdout != "" {
+		if err := schemas.Validate(schemas.Report, []byte(r.stdout)); err != nil {
+			s.t.Errorf("the report breaks its schema: %v", err)
+		}
+		if err := json.Unmarshal([]byte(r.stdout), &rep); err != nil {
+			s.t.Fatal(err)
+		}
+		stored := s.exec("report", rep.RunID, "--state-dir", "state")
+		if stored.exit != 0 || strings.TrimSpace(stored.stdout) != strings.TrimSpace(r.stdout) {
+			s.t.Error("the stored report differs from the printed one")
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(s.dir, "state", "workspaces")); len(entries) != 0 {
+		s.t.Errorf("workspaces left behind: %v", entries)
+	}
+	return r, rep
+}
+
+func TestRecoveryOfAnArchive(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now())
+	if r := s.exec("validate"); r.exit != 0 || r.stderr != "" {
+		t.Fatalf("validate: %+v", r)
+	}
+	first, second := s.exec("plan", "--format", "json"), s.exec("plan", "--format", "json")
+	if first.exit != 0 || first.stdout != second.stdout {
+		t.Error("the preview is not repeatable")
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "state")); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("validate or plan wrote something")
+	}
+	r, rep := s.run()
+	if r.exit != 0 || rep.Outcome != spec.OutcomePassed || rep.Cleanup.Status != spec.CleanupCompleted {
+		t.Errorf("exit %d, report %+v\n%s", r.exit, rep, r.stderr)
+	}
+	h := s.exec("history", "--state-dir", "state", "--format", "json")
+	if !strings.Contains(h.stdout, rep.RunID) || !strings.Contains(h.stdout, `"leftovers": false`) {
+		t.Errorf("history: %s", h.stdout)
+	}
+	if c := s.exec("cleanup", rep.RunID, "--state-dir", "state"); c.exit != 0 || !strings.Contains(c.stdout, "nothing to clean up") {
+		t.Errorf("cleanup: %+v", c)
+	}
+}
+
+func TestBrokenRecoveries(t *testing.T) {
+	now := time.Now()
+	for name, tt := range map[string]struct {
+		site   site
+		change func(site)
+		exit   int
+		code   spec.Code
+	}{
+		"required file is missing": {setup(t, fixture.Default[:1], now), nil, 1, spec.CodeAssertionFailed},
+		"archive is corrupted": {setup(t, fixture.Default, now), func(s site) {
+			path := filepath.Join("fixtures", "backup.tar.gz")
+			b, _ := os.ReadFile(filepath.Join(s.dir, path))
+			b[len(b)/2] ^= 0xff
+			s.write(path, b)
+		}, 1, spec.CodeIntegrityMismatch},
+		"archive is hostile":    {setup(t, []fixture.File{{Name: "../../../../canary", Content: "x"}}, now), nil, 5, spec.CodeUnsafePath},
+		"backup is old":         {setup(t, fixture.Default, now.Add(-48*time.Hour)), nil, 4, ""},
+		"backup age is unknown": {setup(t, fixture.Default, now, "        metadata: fixtures/backup.metadata.json\n", ""), nil, 6, spec.CodeEvidenceUnknown},
+		"limit is exceeded":     {setup(t, fixture.Default, now, "maxFiles: 100", "maxFiles: 3"), nil, 3, spec.CodeLimitExceeded},
+		"backup is gone": {setup(t, fixture.Default, now), func(s site) {
+			os.Remove(filepath.Join(s.dir, "fixtures", "backup.tar.gz"))
+		}, 3, spec.CodeSourceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tt.site.t = t
+			tt.site.write("canary", []byte("untouched"))
+			if tt.change != nil {
+				tt.change(tt.site)
+			}
+			r, rep := tt.site.run()
+			if r.exit != tt.exit || rep.ExitCode != tt.exit {
+				t.Errorf("exit = %d, want %d\n%s", r.exit, tt.exit, r.stderr)
+			}
+			if tt.code != "" && (len(rep.Causes) == 0 || rep.Causes[0].Code != tt.code) {
+				t.Errorf("causes = %v", rep.Causes)
+			}
+			if b, _ := os.ReadFile(filepath.Join(tt.site.dir, "canary")); string(b) != "untouched" {
+				t.Error("a file outside the workspace was changed")
+			}
+		})
+	}
+}
+
+func TestRefusedPlansStartNothing(t *testing.T) {
+	for name, tt := range map[string]struct {
+		edits []string
+		exit  int
+	}{
+		"duplicate key":   {[]string{"kind: RecoveryPlan", "kind: RecoveryPlan\nkind: RecoveryPlan"}, 2},
+		"wrong version":   {[]string{"v1alpha1", "v2"}, 2},
+		"unknown source":  {[]string{"source: files", "source: nope"}, 2},
+		"wants execution": {[]string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}, 5},
+		"not approved":    {[]string{"path: fixtures/backup.tar.gz", "path: ../backup.tar.gz"}, 5},
+	} {
+		s := setup(t, fixture.Default, time.Now(), tt.edits...)
+		r, _ := s.run()
+		if r.exit != tt.exit || r.stdout != "" || !strings.HasPrefix(r.stderr, "error ") {
+			t.Errorf("%s: %+v", name, r)
+		}
+		if runs, _ := os.ReadDir(filepath.Join(s.dir, "state", "runs")); len(runs) != 0 {
+			t.Errorf("%s: a run was recorded", name)
+		}
+	}
+}
+
+// Backup content, file names and unexpected metadata may all be sensitive.
+func TestNothingSensitiveIsRecorded(t *testing.T) {
+	const canary = "canary-4f1c"
+	files := append([]fixture.File{{Name: canary + ".txt", Content: canary}}, fixture.Default...)
+	good := setup(t, files, time.Now())
+	bad := setup(t, files, time.Now())
+	bad.write("fixtures/backup.metadata.json", []byte(`{"pointId":"x","note":"`+canary+`"}`))
+	link := setup(t, []fixture.File{{Name: canary + "/../x", Content: canary}}, time.Now())
+	for i, s := range []site{good, bad, link} {
+		r := s.exec("run", "--allow-source-root", "fixtures", "--state-dir", "state")
+		all := r.stdout + r.stderr
+		filepath.WalkDir(filepath.Join(s.dir, "state"), func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				b, _ := os.ReadFile(path)
+				all += path + string(b)
+			}
+			return nil
+		})
+		if strings.Contains(all, canary) {
+			t.Errorf("site %d: the canary was printed or stored", i)
+		}
+		if !strings.Contains(r.stdout, "Report: ") {
+			t.Errorf("site %d did not run: %+v", i, r)
+		}
+		if strings.Contains(r.stdout+r.stderr, s.dir) {
+			t.Errorf("site %d: an absolute path was printed", i)
+		}
+	}
+}
+
+func TestInitCreatesAValidPlanOnce(t *testing.T) {
+	s := site{t, t.TempDir()}
+	if r := s.exec("init"); r.exit != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if r := s.exec("validate"); r.exit != 0 || r.stderr != "" {
+		t.Errorf("%+v", r)
+	}
+	if r := s.exec("init"); r.exit != 2 {
+		t.Errorf("init replaced a file: %+v", r)
+	}
+	if r := s.exec("init", "--force"); r.exit != 0 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	s := site{t, t.TempDir()}
+	for _, tt := range []struct {
+		args []string
+		exit int
+	}{
+		{[]string{"adapters", "list"}, 0}, {[]string{"adapters", "remove"}, 2}, {[]string{"adapters"}, 2},
+		{[]string{"plan", "--format", "xml"}, 2}, {[]string{"run", "--nope"}, 2}, {[]string{"run", "--help"}, 0},
+		{[]string{"report", "--state-dir", "s", "../../etc"}, 2}, {[]string{"history", "--limit", "0"}, 2},
+		{[]string{"cleanup", "--state-dir", "s", "run-aaaaaaaaaaaaaaaaaaaaaaaaaa"}, 2},
+	} {
+		if r := s.exec(tt.args...); r.exit != tt.exit {
+			t.Errorf("%v: exit %d, want %d\n%s", tt.args, r.exit, tt.exit, r.stderr)
+		}
+	}
+}
+
+func TestInterruptCancelsAndCleansUp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a test cannot send Ctrl-C to one process on Windows")
+	}
+	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
+	if err := os.Truncate(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
+		t.Skip("no sparse files here:", err)
+	}
+	cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json")
+	cmd.Dir = s.dir
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	errs, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(errs)
+	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), "run ") {
+			cmd.Process.Signal(os.Interrupt)
+		}
+	}
+	cmd.Wait()
+	if got := cmd.ProcessState.ExitCode(); got != 130 || !strings.Contains(out.String(), `"outcome": "cancelled"`) {
+		t.Errorf("exit = %d\n%s", got, out.String())
+	}
+}

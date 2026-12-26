@@ -1,0 +1,33 @@
+{{template "head" .}}
+{{$csrf := .CSRF}}{{$run := .Data}}{{with .Data}}
+<p><strong>{{.Plan}}</strong> <code>{{.RunID}}</code></p>
+{{if .Active}}<p>{{template "badge" "active"}}</p>
+<form method="post" action="/runs/{{.RunID}}/cancel"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Cancel run</button></form>{{end}}
+{{if .Leftovers}}<section class="problem"><h2>Restored data was left behind</h2>
+<form method="post" action="/runs/{{.RunID}}/cleanup"><input type="hidden" name="csrf" value="{{$csrf}}">
+<label class="check"><input type="checkbox" name="confirm" required> Delete the restored data of this run</label>
+<button class="danger">Clean up</button></form></section>{{end}}
+{{with .Report}}
+<p class="result">{{template "badge" .Outcome}} <span class="dim">exit {{.ExitCode}}, covers {{.Scope}} only</span></p>
+{{if .Causes}}<section><h2>Why</h2><ul>{{range .Causes}}<li><code>{{.Code}}</code> {{.Message}}{{with .TaskID}} <span class="dim">({{.}})</span>{{end}}</li>{{end}}</ul></section>{{end}}
+<section><h2>Checks</h2><div class="scroll"><table>
+<thead><tr><th>Check</th><th>About</th><th>Result</th><th>Detail</th></tr></thead>
+<tbody>{{range .Checks}}<tr><td>{{.ID}}{{if not .Required}} <span class="dim">optional</span>{{end}}</td><td>{{.Category}}</td><td>{{template "badge" .Status}}</td><td>{{.Message}}</td></tr>{{end}}</tbody>
+</table></div></section>
+<section><h2>Steps</h2><div class="scroll"><table>
+<thead><tr><th>Step</th><th>Adapter</th><th>Result</th><th>Detail</th></tr></thead>
+<tbody>{{range .Steps}}<tr><td>{{.ID}}</td><td>{{.Adapter}}</td><td>{{template "badge" .Status}}</td><td>{{.Message}}</td></tr>{{end}}</tbody>
+</table></div></section>
+<section><h2>Objectives and cleanup</h2><dl>
+<dt>Recovery time</dt><dd>{{template "badge" .Objectives.RTO.Status}} {{ms .Objectives.RTO.ObservedMs}}{{with .Objectives.RTO.TargetMs}}, at most {{ms .}}{{end}}</dd>
+<dt>Backup age</dt><dd>{{template "badge" .Objectives.RPO.Status}} {{ms .Objectives.RPO.ObservedMs}}{{with .Objectives.RPO.TargetMs}}, at most {{ms .}}{{end}}</dd>
+<dt>Cleanup</dt><dd>{{template "badge" .Cleanup.Status}}{{if and (not $run.Leftovers) (eq (print .Cleanup.Status) "incomplete")}} <span class="dim">removed later</span>{{end}}</dd>
+<dt>Safety</dt><dd>{{template "badge" .Safety.Status}}</dd>
+</dl></section>
+{{if .RecoveryPoints}}<section><h2>Backups</h2><dl>{{range .RecoveryPoints}}
+<dt>{{.SourceID}}</dt><dd>{{.PointID}}<br>{{with .RecoveredAt}}from {{time .}}{{else}}time unknown{{end}}, {{.SizeBytes}} bytes<br><span class="dim">{{.Provenance}}</span></dd>{{end}}</dl></section>{{end}}
+<section><h2>What this run does not show</h2><ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul></section>
+{{end}}
+<section><h2>Timeline</h2><ol class="timeline">{{range .Events}}<li><time>{{time .Time}}</time> {{.Type}}{{with .TaskID}} <strong>{{.}}</strong>{{end}}{{with .Result}} {{template "badge" .Status}}{{end}}{{with .Cause}} <code>{{.Code}}</code>{{end}}</li>{{end}}</ol></section>
+{{end}}
+{{template "foot" .}}

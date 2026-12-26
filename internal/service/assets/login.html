@@ -1,0 +1,8 @@
+{{template "head" .}}
+<form method="post" action="/login" class="narrow">
+<label for="token">Access token</label>
+<input id="token" name="token" type="password" autocomplete="off" required autofocus>
+<p class="dim">It is in the file <code>service-token</code> in the state folder, which only you can read.</p>
+<button>Sign in</button>
+</form>
+{{template "foot" .}}

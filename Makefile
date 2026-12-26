@@ -1,6 +1,8 @@
 VERSION ?= dev
 
-.PHONY: check fmt vet test race build
+FUZZTIME ?= 10s
+
+.PHONY: check fmt vet test race fuzz bench build
 
 check: fmt vet test build
 
@@ -15,6 +17,16 @@ test:
 
 race:
 	go test -race ./...
+
+fuzz:
+	go test -run '^$$' -fuzz '^FuzzDecode$$' -fuzztime $(FUZZTIME) ./internal/config
+	go test -run '^$$' -fuzz '^FuzzExtract$$' -fuzztime $(FUZZTIME) ./internal/adapters
+	go test -run '^$$' -fuzz '^FuzzParseEvents$$' -fuzztime $(FUZZTIME) ./internal/journal
+	go test -run '^$$' -fuzz '^FuzzCron$$' -fuzztime $(FUZZTIME) ./internal/service
+	go test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./pkg/plugin
+
+bench:
+	go test -run '^$$' -bench . -benchtime 1x ./cmd/rehearse
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/rehearse

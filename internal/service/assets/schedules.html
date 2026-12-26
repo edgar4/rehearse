@@ -1,0 +1,13 @@
+{{template "head" .}}
+{{if .Data}}<div class="scroll"><table>
+<thead><tr><th>Plan</th><th>Schedule</th><th>Next run</th><th>Last time due</th></tr></thead>
+<tbody>{{range .Data}}<tr>
+<td><a href="/plans/{{.Plan}}">{{.Plan}}</a></td>
+<td><code>{{.Cron}}</code> {{.Timezone}}</td>
+<td>{{if .Enabled}}{{if .Next}}{{zoned .Next .Timezone}}{{end}}{{else}}<span class="dim">off</span>{{end}}</td>
+<td>{{if .Last}}{{zoned .Last.At .Last.Timezone}} {{template "badge" .Last.Result}} <span class="dim">{{.Last.Detail}}</span>{{else}}<span class="dim">never</span>{{end}}</td>
+</tr>{{end}}</tbody>
+</table></div>
+{{else}}<p>No plan has a schedule. Open a plan to add one.</p>{{end}}
+<p class="dim">Schedules only run while <code>rehearse daemon</code> is running. A plan never runs twice at the same time, and missed times are not made up for.</p>
+{{template "foot" .}}

@@ -1,0 +1,6 @@
+{{template "head" .}}
+<div class="scroll"><table>
+<thead><tr><th>Adapter</th><th>Kind</th><th>Version</th><th>From</th><th>Provides</th><th>Needs</th></tr></thead>
+<tbody>{{range .Data}}<tr><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{.Version}}</td><td>{{if .Plugin}}plugin{{else}}built-in{{end}}</td><td>{{join .Provides}}</td><td>{{join .Requires}}</td></tr>{{end}}</tbody>
+</table></div>
+{{template "foot" .}}

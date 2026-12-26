@@ -1,0 +1,27 @@
+# Contributing
+
+Run `make check` before you open a pull request. It checks the format, runs `go vet` and all tests, and builds the program.
+
+- Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.
+- Use only synthetic data in tests and examples.
+- Prefer the standard library. Explain every new dependency.
+- Never weaken a check to make a run pass. A result that cannot be proven is not a pass.
+- Describe changes that users notice in [CHANGELOG.md](CHANGELOG.md).
+- Error messages must not contain restored data, secrets or absolute paths.
+
+Some tests need more than Go:
+
+```sh
+make race                                                 # the race detector
+make fuzz                                                 # every fuzz test for 10 seconds; set FUZZTIME for longer
+make bench                                                # restores 100 MB and 1 GB; needs 3 GB of free disk space
+REHEARSE_TEST_DOCKER=1 go test -run Application ./cmd/rehearse   # needs Docker
+```
+
+The container tests use the images named in `examples/application.yaml`. Pull them first. The tests create only resources with the label of their own run and remove them again.
+
+If you change the config of a built-in adapter, update its published schema with `go test ./internal/builtin -update`.
+
+## Building a release
+
+`go run ./scripts/release v0.1.0` builds the archives for all platforms, a bill of materials and checksums into `dist`. It publishes and signs nothing.

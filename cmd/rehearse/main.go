@@ -4,10 +4,16 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
+
+	"github.com/edgar4/rehearse/internal/planner"
+	"github.com/edgar4/rehearse/pkg/plugin"
+	"github.com/edgar4/rehearse/pkg/spec"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -16,15 +22,44 @@ var version = "dev"
 const (
 	exitOK    = 0
 	exitUsage = 2
-
-	specVersion = "rehearse/v1alpha1"
 )
 
-const usage = `Usage: rehearse <command>
+type command struct {
+	name, args, help string
+	run              func(c *cli, args []string) error
+}
 
-Commands:
-  version   print the binary and specification versions
-`
+var commands = []command{
+	{"init", "[-f FILE] [--force]", "write a plan to start from", (*cli).init},
+	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
+	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
+	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "rehearse the recovery and clean up", (*cli).run},
+	{"report", "RUN_ID [--format json|junit] [--state-dir DIR]", "print the report of a run", (*cli).report},
+	{"history", "[--limit N] [--state-dir DIR] [--format text|json]", "list earlier runs", (*cli).history},
+	{"cleanup", "RUN_ID [--dry-run] [--state-dir DIR]", "remove what an interrupted run left behind", (*cli).cleanup},
+	{"prune", "--older-than-days N [--dry-run] [--state-dir DIR]", "delete the records of old runs", (*cli).prune},
+	{"plans", "add [-f FILE] [--schedule CRON --timezone ZONE] [approvals as for run] | list | remove NAME", "register plans for the dashboard and schedules", (*cli).plans},
+	{"serve", "[--listen 127.0.0.1:7331] [--metrics] [--notify URL] [--state-dir DIR]", "show the dashboard and API on this machine", (*cli).serve},
+	{"daemon", "[--listen 127.0.0.1:7331] [--metrics] [--notify URL] [--state-dir DIR]", "run registered plans on their schedules", (*cli).daemon},
+	{"cancel", "RUN_ID [--state-dir DIR]", "stop a run of serve or daemon", (*cli).cancel},
+	{"adapters", "list [--state-dir DIR] [--format text|json]", "list the installed adapters", (*cli).adapters},
+	{"plugin", "install MANIFEST --approve | remove NAME | test MANIFEST --approve", "manage adapters that are separate programs", (*cli).plugin},
+	{"doctor", "[--state-dir DIR] [--format text|json]", "check what this machine can do", (*cli).doctor},
+	{"version", "", "print the binary and specification versions", (*cli).version},
+}
+
+type cli struct {
+	stdout, stderr io.Writer
+}
+
+// exitError carries an exit code for a result that was already printed.
+type exitError int
+
+func (e exitError) Error() string { return fmt.Sprintf("exit %d", int(e)) }
+
+type usageError string
+
+func (e usageError) Error() string { return string(e) }
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -32,22 +67,87 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
+		usage(stderr)
 		return exitUsage
 	}
 	switch args[0] {
-	case "version":
-		if len(args) > 1 {
-			fmt.Fprintln(stderr, "rehearse version takes no arguments")
-			return exitUsage
-		}
-		fmt.Fprintf(stdout, "rehearse %s (%s/%s)\nspec %s\n", version, runtime.GOOS, runtime.GOARCH, specVersion)
-		return exitOK
 	case "help", "-h", "--help":
-		fmt.Fprint(stdout, usage)
+		usage(stdout)
 		return exitOK
-	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
+	}
+	for _, cmd := range commands {
+		if cmd.name == args[0] {
+			return finish(stderr, cmd, cmd.run(&cli{stdout, stderr}, args[1:]))
+		}
+	}
+	fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
+	usage(stderr)
+	return exitUsage
+}
+
+func finish(stderr io.Writer, cmd command, err error) int {
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	}
+	if e, ok := errors.AsType[exitError](err); ok {
+		return int(e)
+	}
+	if e, ok := errors.AsType[usageError](err); ok {
+		fmt.Fprintf(stderr, "%s\nusage: rehearse %s %s\n", e, cmd.name, cmd.args)
 		return exitUsage
 	}
+	if e, ok := errors.AsType[*spec.Error](err); ok {
+		fmt.Fprintf(stderr, "error %s: %s\n", e.Code, e.Message)
+	} else {
+		fmt.Fprintf(stderr, "error: %s\n", err)
+	}
+	return planner.RefusalExit(err)
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, "Usage: rehearse <command>\n\nCommands:\n")
+	for _, c := range commands {
+		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.help)
+	}
+}
+
+// parse reads flags and exactly want positional arguments, in any order.
+func (c *cli) parse(name string, args []string, want int, define func(*flag.FlagSet)) ([]string, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if define != nil {
+		define(fs)
+	}
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Fprintf(c.stdout, "Flags of rehearse %s:\n", name)
+				fs.SetOutput(c.stdout)
+				fs.PrintDefaults()
+				return nil, err
+			}
+			return nil, usageError(err.Error())
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		positional = append(positional, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(positional) != want {
+		if want == 0 {
+			return nil, usageError("rehearse " + name + " takes no arguments")
+		}
+		return nil, usageError(fmt.Sprintf("rehearse %s takes %d argument(s)", name, want))
+	}
+	return positional, nil
+}
+
+func (c *cli) version(args []string) error {
+	if _, err := c.parse("version", args, 0, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.stdout, "rehearse %s (%s/%s)\nspec %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion, plugin.ProtocolVersion)
+	return nil
 }

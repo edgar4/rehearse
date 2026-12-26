@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/edgar4/rehearse/pkg/plugin"
+	"github.com/edgar4/rehearse/pkg/sdk"
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+// Trial is what an adapter author wants to try out.
+type Trial struct {
+	Manifest  string
+	Config    json.RawMessage // nil limits the test to the protocol itself
+	Workspace string          // folder with sample files for a step or check
+	Artifact  string          // sample backup for a step
+}
+
+// Outcome is the result of one conformance case.
+type Outcome struct {
+	Case   string `json:"case"`
+	Passed bool   `json:"passed"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Conform starts a plugin that is not installed and tests how it behaves. It
+// returns the diagnostics of the plugin as well.
+func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error) {
+	m, _, err := ReadManifest(t.Manifest)
+	if err != nil {
+		return nil, "", err
+	}
+	d, err := describe(m)
+	if err != nil {
+		return nil, "", err
+	}
+	if sdk.CheckPath(m.Executable) != nil {
+		return nil, "", spec.NewError(spec.CodeUnsafePath, "the executable must be a relative path below the folder of the manifest")
+	}
+	program, err := filepath.Abs(filepath.Join(filepath.Dir(t.Manifest), filepath.FromSlash(m.Executable)))
+	if err != nil {
+		return nil, "", err
+	}
+	tmp, err := os.MkdirTemp("", "rehearse-conformance-")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(tmp)
+	own := *s
+	own.Dir = filepath.Join(tmp, "plugins")
+	p := &installed{store: &own, manifest: m, desc: d, program: program, digest: m.ExecutableSHA256}
+	if err := p.check(); err != nil {
+		return nil, "", err
+	}
+
+	var out []Outcome
+	var diagnostics strings.Builder
+	try := func(name string, f func(*session) error) {
+		c, cancel := context.WithTimeout(ctx, 3*startTimeout)
+		defer cancel()
+		x, err := p.launch("run-conformance")
+		if err == nil {
+			err = x.converse(c, f)
+			diagnostics.Write(x.diagnostics.b)
+		}
+		o := Outcome{Case: name, Passed: err == nil}
+		if err != nil {
+			o.Detail = err.Error()
+		}
+		out = append(out, o)
+	}
+	hello := func(x *session) error { return x.handshake(ctx) }
+	try("describes itself like the manifest", hello)
+	try("refuses unknown protocol versions", func(x *session) error {
+		return refused(x.request(ctx, plugin.MethodInitialize, "", plugin.InitializeParams{ProtocolVersions: []string{"0"}, RunID: x.runID}, &plugin.InitializeResult{}))
+	})
+	try("refuses unknown methods and goes on", func(x *session) error {
+		if err := hello(x); err != nil {
+			return err
+		}
+		if err := refused(x.request(ctx, "unknown.method", "op", plugin.Params{OperationID: "op", RunID: x.runID, Deadline: time.Now().Add(time.Minute)}, &struct{}{})); err != nil {
+			return err
+		}
+		return x.request(ctx, plugin.MethodShutdown, "", struct{}{}, &struct{}{})
+	})
+	for _, bad := range [][2]string{
+		{"ends or complains after a malformed line", `{"jsonrpc":`},
+		{"ends or complains after a repeated key", `{"jsonrpc":"2.0","jsonrpc":"2.0","id":"x","method":"shutdown"}`},
+	} {
+		try(bad[0], func(x *session) error {
+			if err := hello(x); err != nil {
+				return err
+			}
+			io.WriteString(x.in, bad[1]+"\n")
+			x.in.Close()
+			select {
+			case f := <-x.frames:
+				if f.err != nil && f.err != io.EOF || f.m != nil && f.m.Error == nil {
+					return errors.New("it answered as if the message were valid")
+				}
+				return nil
+			case <-time.After(startTimeout):
+				return errors.New("it did nothing")
+			}
+		})
+	}
+	try("ends when its input ends", hello)
+
+	if t.Config == nil {
+		return out, diagnostics.String(), nil
+	}
+	record := func(name string, err error) bool {
+		o := Outcome{Case: name, Passed: err == nil}
+		if err != nil {
+			o.Detail = err.Error()
+		}
+		out = append(out, o)
+		return err == nil
+	}
+	c, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	switch d.Kind {
+	case sdk.KindEnvironment:
+		conformEnvironment(c, location{p}, t.Config, record)
+	case sdk.KindSource:
+		conformSource(c, source{p}, t, tmp, record)
+	default:
+		conformTask(c, p, t, tmp, record)
+	}
+	return out, diagnostics.String(), nil
+}
+
+// converse also checks that the process ends by itself and leaves no other.
+func (s *session) converse(ctx context.Context, f func(*session) error) error {
+	err := f(s)
+	s.in.Close()
+	quick := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case x := <-s.frames:
+				if x.err != nil {
+					close(quick)
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	select {
+	case <-quick:
+	case <-time.After(grace):
+		err = errors.Join(err, errors.New("it did not end after its input was closed"))
+	}
+	s.group.wait(grace)
+	s.cmd.Wait()
+	if !s.group.alone() {
+		err = errors.Join(err, errors.New("it left other processes behind"))
+	}
+	s.close()
+	return err
+}
+
+func refused(err error) error {
+	if err == nil {
+		return errors.New("the request was accepted")
+	}
+	if spec.CodeOf(err) == spec.CodePluginProtocolError {
+		return err
+	}
+	return nil
+}
+
+func conformEnvironment(ctx context.Context, e location, config json.RawMessage, record func(string, error) bool) {
+	id := sdk.Identity{RunID: "run-conformance", Token: "token-one", Config: config}
+	other := id
+	other.Token = "token-two"
+	expect := func(id sdk.Identity, want sdk.Ownership) error {
+		got, err := e.Inspect(ctx, id)
+		if err == nil && got != want {
+			err = errors.New("ownership is " + string(got) + " instead of " + string(want))
+		}
+		return err
+	}
+	record("reports a missing environment as absent", expect(id, sdk.OwnershipAbsent))
+	w, err := e.Prepare(ctx, sdk.PrepareRequest{Identity: id, MaxBytes: 1 << 20, MaxFiles: 100})
+	if err == nil {
+		var f io.WriteCloser
+		if f, err = w.Create("folder/file"); err == nil {
+			f.Close()
+		}
+		w.Close()
+	}
+	if !record("creates a usable private folder", err) {
+		return
+	}
+	record("proves its own environment", expect(id, sdk.OwnershipProven))
+	record("does not prove an environment with another token", expect(other, sdk.OwnershipUnproven))
+	params, err := e.params(other)
+	if err == nil {
+		// Whether this is an error or not, nothing may be deleted.
+		e.operation(ctx, plugin.MethodDestroy, params, &struct{}{})
+		err = expect(id, sdk.OwnershipProven)
+	}
+	record("keeps an environment that belongs to another run", err)
+	record("removes its environment", errors.Join(e.Destroy(ctx, id), expect(id, sdk.OwnershipAbsent)))
+	if params, err = e.params(id); err == nil {
+		err = e.operation(ctx, plugin.MethodDestroy, params, &struct{}{})
+	}
+	record("accepts removing it twice", err)
+}
+
+func openHost(path string) (*os.File, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(abs)
+}
+
+func conformSource(ctx context.Context, s source, t Trial, tmp string, record func(string, error) bool) {
+	const limit = 1 << 30
+	req := sdk.DiscoverRequest{RunID: "run-conformance", Config: t.Config, Open: openHost, MaxBytes: limit}
+	first, err := s.Discover(ctx, req)
+	if !record("finds a backup", err) {
+		return
+	}
+	second, err := s.Discover(ctx, req)
+	if err == nil && (first.ID != second.ID || first.Locator != second.Locator || first.SHA256 != second.SHA256) {
+		err = errors.New("two searches found different backups")
+	}
+	record("finds the same backup again", err)
+	scratch := func() (string, error) { return os.MkdirTemp(tmp, "fetch-") }
+	record("copies the backup that it announced", s.Fetch(ctx, sdk.FetchRequest{RunID: req.RunID, Config: t.Config, Open: openHost, Point: first, Dest: io.Discard, Scratch: scratch}))
+}
+
+func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record func(string, error) bool) {
+	params := plugin.Params{RunID: "run-conformance", Config: config(t.Config), MaxBytes: 1 << 30, MaxFiles: 10_000, Artifacts: map[string]string{}}
+	var err error
+	if p.manifest.Permissions.ReadWorkspace {
+		if params.Workspace, err = filepath.Abs(t.Workspace); err != nil || t.Workspace == "" {
+			record("runs with the sample", errors.New("a sample workspace is needed"))
+			return
+		}
+	}
+	if p.desc.Kind == sdk.KindCheck {
+		var r plugin.VerifyResult
+		err := p.operation(ctx, plugin.MethodVerify, params, &r)
+		if err == nil && r.Status != "passed" {
+			err = errors.New("the check did not pass with the sample")
+		}
+		record("passes with the sample", err)
+		return
+	}
+	for _, key := range p.desc.SourceRefs {
+		if id := p.property(t.Config, key); id != "" {
+			params.Artifacts[id] = t.Artifact
+		}
+	}
+	if p.manifest.Permissions.WriteWorkspace {
+		if params.Output, err = os.MkdirTemp(tmp, "output-"); err != nil {
+			record("runs with the sample", err)
+			return
+		}
+	}
+	record("runs with the sample", p.operation(ctx, plugin.MethodRun, params, &struct{}{}))
+}

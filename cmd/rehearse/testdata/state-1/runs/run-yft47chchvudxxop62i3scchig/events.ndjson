@@ -1,0 +1,15 @@
+{"seq":1,"time":"2026-12-26T16:35:05.344886Z","type":"accepted"}
+{"seq":2,"time":"2026-12-26T16:35:05.348283Z","type":"recovery-point","point":{"sourceId":"files","pointId":"fixture-v1","recoveredAt":"2026-12-26T16:33:33Z","provenance":"metadata file supplied by the operator","sha256":"de2f786a4765c90f07638f01a2881d08682414ff58636b0e3c8ba81ea9f12750","sizeBytes":174}}
+{"seq":3,"time":"2026-12-26T16:35:05.349134Z","type":"resource-intent","resource":{"id":"workspace","adapter":"data.local","token":"3Q4PL2BKZ662CTNJDV6PHUOLO6"}}
+{"seq":4,"time":"2026-12-26T16:35:05.355083Z","type":"resource-created","resource":{"id":"workspace","adapter":"data.local","token":"3Q4PL2BKZ662CTNJDV6PHUOLO6"}}
+{"seq":5,"time":"2026-12-26T16:35:05.358153Z","type":"task-started","taskId":"extract"}
+{"seq":6,"time":"2026-12-26T16:35:05.359932Z","type":"task-finished","taskId":"extract","result":{"id":"extract","adapter":"archive.extract","status":"passed","durationMs":0,"code":"OK","required":false,"category":""}}
+{"seq":7,"time":"2026-12-26T16:35:05.362752Z","type":"task-started","taskId":"file-present"}
+{"seq":8,"time":"2026-12-26T16:35:05.363609Z","type":"task-finished","taskId":"file-present","result":{"id":"file-present","adapter":"file.exists","status":"passed","durationMs":0,"code":"OK","required":false,"category":""}}
+{"seq":9,"time":"2026-12-26T16:35:05.365759Z","type":"task-started","taskId":"file-integrity"}
+{"seq":10,"time":"2026-12-26T16:35:05.368101Z","type":"task-finished","taskId":"file-integrity","result":{"id":"file-integrity","adapter":"file.sha256","status":"passed","durationMs":0,"code":"OK","required":false,"category":""}}
+{"seq":11,"time":"2026-12-26T16:35:05.370773Z","type":"task-started","taskId":"nested-present"}
+{"seq":12,"time":"2026-12-26T16:35:05.371704Z","type":"task-finished","taskId":"nested-present","result":{"id":"nested-present","adapter":"file.exists","status":"passed","durationMs":0,"code":"OK","required":false,"category":""}}
+{"seq":13,"time":"2026-12-26T16:35:05.372493Z","type":"cleanup-started"}
+{"seq":14,"time":"2026-12-26T16:35:05.374578Z","type":"resource-destroyed","resource":{"id":"workspace","adapter":"data.local","token":"3Q4PL2BKZ662CTNJDV6PHUOLO6"}}
+{"seq":15,"time":"2026-12-26T16:35:05.382676Z","type":"reported"}

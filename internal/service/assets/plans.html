@@ -1,0 +1,13 @@
+{{template "head" .}}
+{{if .Data}}<div class="scroll"><table>
+<thead><tr><th>Plan</th><th>State</th><th>Covers</th><th>Last result</th></tr></thead>
+<tbody>{{range .Data}}<tr>
+<td><a href="/plans/{{.ID}}">{{.ID}}</a></td>
+<td>{{if eq .Status "ready"}}{{template "badge" "ready"}}{{else}}{{template "badge" "blocked"}} {{.Status}}{{end}}</td>
+<td>{{with .Scope}}{{.}} only{{end}}</td>
+<td>{{if .Last}}{{template "badge" .Last.State}}{{else}}<span class="dim">never run</span>{{end}}</td>
+</tr>{{end}}</tbody>
+</table></div>
+{{else}}<p>No plans are registered yet. Register one in a terminal:</p>
+<pre>rehearse plans add -f rehearse.yaml --allow-source-root FOLDER</pre>{{end}}
+{{template "foot" .}}
