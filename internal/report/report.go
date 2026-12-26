@@ -43,6 +43,8 @@ type Evidence struct {
 	VerifiedAt time.Time    // when the last required check passed, or zero
 	FinishedAt time.Time
 	Cleanup    spec.CleanupResult
+	// Interrupted means that nobody saw how the run ended.
+	Interrupted bool
 }
 
 // exitOf gives the exit code that a single failure leads to.
@@ -149,8 +151,11 @@ func Build(e Evidence) *spec.Report {
 	}
 	slices.SortStableFunc(r.Causes, func(a, b spec.Error) int { return rank(exitOf(a.Code)) - rank(exitOf(b.Code)) })
 	r.Causes = r.Causes[:min(len(r.Causes), maxCauses)]
-	if exit == ExitSafety {
+	switch {
+	case exit == ExitSafety:
 		r.Safety.Status = spec.SafetyViolation
+	case e.Interrupted:
+		r.Safety.Status = spec.SafetyUnknown
 	}
 	r.ExitCode, r.Outcome = exit, outcomes[exit]
 	return r

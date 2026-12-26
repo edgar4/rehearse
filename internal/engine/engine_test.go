@@ -403,6 +403,9 @@ func TestCrashes(t *testing.T) {
 			if where == "after acceptance" {
 				wantCleanup = spec.CleanupNotNeeded
 			}
+			if st.Report.Safety.Status != spec.SafetyUnknown {
+				t.Errorf("safety = %s after an interruption", st.Report.Safety.Status)
+			}
 			if st.Report.ExitCode != 3 || st.Report.Cleanup.Status != wantCleanup {
 				t.Errorf("exit %d, cleanup %s, want %s", st.Report.ExitCode, st.Report.Cleanup.Status, wantCleanup)
 			}
