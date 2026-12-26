@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package service
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/edgar4/rehearse/internal/engine"
+	"github.com/edgar4/rehearse/internal/planner"
+	"github.com/edgar4/rehearse/internal/policy"
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+// Service runs one plan at a time.
+type Service struct {
+	Engine *engine.Engine
+	Plans  Plans
+	// Load reads a plan file and checks it against the installed adapters.
+	Load   func(file string) (*planner.Plan, error)
+	Notify *Notifier // nil if off
+	Now    func() time.Time
+	Log    *slog.Logger
+
+	mu     sync.Mutex
+	active *activeRun
+	closed bool
+	notes  sync.WaitGroup
+	keys   []idempotencyKey
+}
+
+type activeRun struct {
+	plan, runID string
+	cancel      context.CancelFunc
+	done        chan struct{}
+}
+
+type idempotencyKey struct{ plan, key, runID string }
+
+const maxKeys = 1000
+
+var (
+	errBusy    = spec.NewError(spec.CodePolicyDenied, "another run is active; only one can run at a time")
+	errStopped = spec.NewError(spec.CodeCancelled, "the service is stopping")
+	errChanged = spec.NewError(spec.CodePolicyDenied, "the plan file or an adapter changed after the plan was registered; review it and register it again")
+)
+
+// ready checks everything about a registered plan that can change.
+func (s *Service) ready(id string) (*planner.Plan, *policy.Host, error) {
+	r, err := s.Plans.Get(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := s.Load(r.File)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.Digest != r.SHA256 || !maps.Equal(pluginsOf(p), r.Plugins) {
+		return nil, nil, errChanged
+	}
+	h, err := policy.New(r.File, r.Approvals)
+	return p, h, err
+}
+
+// pluginsOf maps the plugins that a plan uses to their digests.
+func pluginsOf(p *planner.Plan) map[string]string {
+	out := map[string]string{}
+	for _, a := range p.Adapters {
+		if a.SHA256 != "" {
+			out[a.Name] = a.SHA256
+		}
+	}
+	return out
+}
+
+// Start begins a run and returns once it is accepted or refused. The same key
+// returns the same run.
+func (s *Service) Start(id, key string) (string, error) {
+	s.mu.Lock()
+	if key != "" {
+		for _, k := range s.keys {
+			if k.key == key {
+				s.mu.Unlock()
+				if k.plan != id {
+					return "", spec.NewError(spec.CodeConfigInvalid, "the idempotency key was already used for another plan")
+				}
+				return k.runID, nil
+			}
+		}
+	}
+	if s.closed {
+		s.mu.Unlock()
+		return "", errStopped
+	}
+	if s.active != nil {
+		s.mu.Unlock()
+		return "", errBusy
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &activeRun{plan: id, cancel: cancel, done: make(chan struct{})}
+	s.active = a
+	s.mu.Unlock()
+
+	accepted := make(chan string, 1)
+	refused := make(chan error, 1)
+	go func() {
+		defer close(a.done)
+		defer cancel()
+		p, h, err := s.ready(id)
+		var r *spec.Report
+		if err == nil {
+			r, err = s.Engine.Run(ctx, p, h, func(runID string) { accepted <- runID })
+		}
+		s.mu.Lock()
+		s.active = nil
+		s.mu.Unlock()
+		if err != nil {
+			refused <- err
+			s.Log.Error("the run did not produce a report", "plan", id, "reason", safe(err))
+		}
+		if r != nil && s.Notify != nil {
+			s.notes.Go(func() { s.Notify.send(r) })
+		}
+	}()
+	select {
+	case runID := <-accepted:
+		s.mu.Lock()
+		a.runID = runID
+		if key != "" {
+			s.keys = append(s.keys, idempotencyKey{id, key, runID})
+			s.keys = s.keys[max(0, len(s.keys)-maxKeys):]
+		}
+		s.mu.Unlock()
+		return runID, nil
+	case err := <-refused:
+		return "", err
+	}
+}
+
+func safe(err error) string {
+	if e, ok := errors.AsType[*spec.Error](err); ok {
+		return e.Error()
+	}
+	return "an internal error"
+}
+
+// Cancel asks an active run to stop. Asking twice, or after its end, is fine.
+func (s *Service) Cancel(runID string) error {
+	s.mu.Lock()
+	if a := s.active; a != nil && a.runID == runID {
+		a.cancel()
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	st, err := s.Engine.Store.Load(runID)
+	if err != nil {
+		return err
+	}
+	if st.Report == nil {
+		return spec.NewError(spec.CodePolicyDenied, "the run belongs to another process; stop it there")
+	}
+	return nil
+}
+
+func (s *Service) current() (plan, runID string, done <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == nil {
+		return "", "", nil
+	}
+	return s.active.plan, s.active.runID, s.active.done
+}
+
+// Close refuses new runs, cancels the active one and waits for its cleanup.
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	a := s.active
+	s.mu.Unlock()
+	if a != nil {
+		a.cancel()
+		<-a.done
+	}
+	s.notes.Wait()
+}
+
+// Schedule starts plans when they come due until ctx ends. Occurrences that
+// pass while the program or the machine is not running are not made up for.
+func (s *Service) Schedule(ctx context.Context) {
+	from := s.Now().UTC().Truncate(time.Minute)
+	var waiting []string
+	for {
+		now := s.Now().UTC().Truncate(time.Minute)
+		if now.Sub(from) > 2*time.Minute || now.Before(from) {
+			s.Log.Warn("the clock jumped, so schedules in between were skipped")
+			from = now
+		}
+		for ; !from.After(now); from = from.Add(time.Minute) {
+			waiting = s.collect(from, waiting)
+		}
+		var done <-chan struct{}
+		for len(waiting) > 0 {
+			if _, _, done = s.current(); done != nil {
+				break
+			}
+			id := waiting[0]
+			waiting = waiting[1:]
+			s.scheduled(id)
+		}
+		wait := time.NewTimer(from.Sub(s.Now()))
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return
+		case <-done:
+			wait.Stop()
+		case <-wait.C:
+		}
+	}
+}
+
+// collect records every plan that is due in this minute before it starts.
+func (s *Service) collect(minute time.Time, waiting []string) []string {
+	plans, err := s.Plans.List()
+	if err != nil {
+		s.Log.Error("schedules cannot be read", "reason", safe(err))
+		return waiting
+	}
+	running, _, _ := s.current()
+	for _, p := range plans {
+		if p.Schedule == nil || !p.Schedule.Enabled {
+			continue
+		}
+		c, err := parseCron(p.Schedule.Cron, p.Schedule.Timezone)
+		if err != nil {
+			continue
+		}
+		key, due := c.due(minute)
+		if !due {
+			continue
+		}
+		last, err := s.Plans.last(p.ID)
+		if err != nil {
+			s.Log.Error("a schedule is not run", "plan", p.ID, "reason", safe(err))
+			continue
+		}
+		if !minute.After(last.At) || last.Timezone == p.Schedule.Timezone && key <= last.Key {
+			continue
+		}
+		o := occurrence{Key: key, Timezone: p.Schedule.Timezone, At: minute, Result: "started"}
+		if running == p.ID || slices.Contains(waiting, p.ID) {
+			o.Result, o.Detail = "skipped", "the previous run was still active"
+		}
+		if err := s.Plans.write(occurrenceFile(p.ID), o); err != nil {
+			s.Log.Error("a schedule is not run", "plan", p.ID, "reason", safe(err))
+			continue
+		}
+		if o.Result == "skipped" {
+			s.Log.Warn("a scheduled run was skipped", "plan", p.ID, "reason", o.Detail)
+			continue
+		}
+		waiting = append(waiting, p.ID)
+	}
+	return waiting
+}
+
+func (s *Service) scheduled(id string) {
+	runID, err := s.Start(id, "")
+	o, lerr := s.Plans.last(id)
+	if lerr != nil {
+		return
+	}
+	o.Detail = runID
+	if err != nil {
+		o.Result, o.Detail = "refused", safe(err)
+		s.Log.Error("a scheduled run was refused", "plan", id, "reason", o.Detail)
+	}
+	s.Plans.write(occurrenceFile(id), o)
+}

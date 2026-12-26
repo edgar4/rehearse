@@ -1,0 +1,29 @@
+{{template "head" .}}
+{{$csrf := .CSRF}}{{with .Data}}
+{{if eq .Status "ready"}}<form method="post" action="/plans/{{.ID}}/run"><input type="hidden" name="csrf" value="{{$csrf}}"><button>Run now</button></form>
+<dl>
+<dt>Covers</dt><dd>{{.Scope}} only</dd>
+<dt>Environment</dt><dd>{{.Environment}}</dd>
+{{with .Objectives}}{{if .RTO}}<dt>Recovery time</dt><dd>at most {{duration .RTO}}</dd>{{end}}{{if .RPO}}<dt>Backup age</dt><dd>at most {{duration .RPO}}</dd>{{end}}{{end}}
+<dt>Needs</dt><dd>{{join .Capabilities}}</dd>
+<dt>Digest</dt><dd><code>{{.SHA256}}</code></dd>
+</dl>
+<div class="columns">
+<section><h2>Sources</h2>{{template "tasks" .Sources}}</section>
+<section><h2>Steps</h2>{{template "tasks" .Steps}}</section>
+<section><h2>Checks</h2>{{template "tasks" .Checks}}</section>
+</div>
+{{else}}<p class="problem">This plan cannot run: {{.Status}}</p>{{end}}
+{{if .Last}}<p>Last run: {{template "badge" .Last.State}} <a href="/runs/{{.Last.RunID}}">{{time .Last.StartedAt}}</a></p>{{end}}
+<section><h2>Schedule</h2>
+<form method="post" action="/plans/{{.ID}}/schedule" class="narrow">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<label for="cron">Minute, hour, day, month, weekday</label>
+<input id="cron" name="cron" required maxlength="200" placeholder="30 3 * * *" value="{{with .Schedule}}{{.Cron}}{{end}}">
+<label for="timezone">Time zone</label>
+<input id="timezone" name="timezone" maxlength="64" placeholder="UTC" value="{{with .Schedule}}{{.Timezone}}{{end}}">
+<label class="check"><input type="checkbox" name="enabled"{{if .Schedule}}{{if .Schedule.Enabled}} checked{{end}}{{end}}> Run on this schedule</label>
+<button>Save schedule</button>
+</form></section>
+{{end}}
+{{template "foot" .}}

@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -386,6 +387,88 @@ func (s *Store) List() ([]string, error) {
 	}
 	return slices.Clip(ids), nil
 }
+
+// Stamp changes whenever the record of a run does.
+func (s *Store) Stamp(id string) string {
+	events, err := s.root.Stat("runs/" + id + "/" + eventFile)
+	if err != nil {
+		return ""
+	}
+	_, err = s.root.Lstat("runs/" + id + "/" + reportFile)
+	return fmt.Sprintf("%d-%d-%t", events.Size(), events.ModTime().UnixNano(), err == nil)
+}
+
+// Delete removes the record of a finished run that left nothing behind.
+func (s *Store) Delete(id string) error {
+	st, err := s.Load(id)
+	if err != nil {
+		return err
+	}
+	f, err := s.acquire(id)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st.Report == nil || st.Resource() != nil {
+		return broken("the run is not finished or not cleaned up, so its record is kept")
+	}
+	// Without its lock file a run no longer counts, even if this is interrupted.
+	if err := errors.Join(s.root.Remove("runs/"+id+"/"+lockFile), s.root.RemoveAll("runs/"+id)); err != nil {
+		return broken("the record of the run cannot be deleted completely")
+	}
+	s.root.Remove("locks/" + id)
+	return nil
+}
+
+// ReadFile reads a small file of the state folder.
+func (s *Store) ReadFile(name string) ([]byte, error) {
+	f, err := s.root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxFileBytes))
+}
+
+// WriteFile replaces a file of the state folder as a whole.
+func (s *Store) WriteFile(name string, b []byte) error {
+	dir, base := path.Split(name)
+	if dir != "" {
+		if err := s.root.MkdirAll(path.Clean(dir), 0o700); err != nil {
+			return err
+		}
+	}
+	sub, err := s.root.OpenRoot(path.Clean(dir))
+	if err != nil {
+		return err
+	}
+	defer sub.Close()
+	return writeAtomic(sub, base, b)
+}
+
+// RemoveFile deletes a file of the state folder. A missing one is fine.
+func (s *Store) RemoveFile(name string) error {
+	if err := s.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// FileNames lists the files in a subfolder of the state folder.
+func (s *Store) FileNames(dir string) ([]string, error) {
+	entries, err := fs.ReadDir(s.root.FS(), dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out, err
+}
+
+// Exclusive takes a named lock until the returned file is closed.
+func (s *Store) Exclusive(name string) (io.Closer, error) { return s.acquire(name) }
 
 func writeAtomic(dir *os.Root, name string, b []byte) error {
 	tmp := name + ".tmp"

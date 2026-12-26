@@ -18,13 +18,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/edgar4/rehearse/internal/engine"
+	"github.com/edgar4/rehearse/internal/history"
 	"github.com/edgar4/rehearse/internal/journal"
 	"github.com/edgar4/rehearse/internal/planner"
 	"github.com/edgar4/rehearse/internal/policy"
@@ -40,6 +40,52 @@ type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ", ") }
 func (l *list) Set(s string) error { *l = append(*l, s); return nil }
+
+// approvals are the decisions that an operator makes with flags.
+type approvals struct {
+	roots, images, endpoints, credentials list
+	dedicated                             bool
+}
+
+func (a *approvals) flags(fs *flag.FlagSet) {
+	fs.Var(&a.roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
+	fs.Var(&a.images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
+	fs.Var(&a.endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
+	fs.Var(&a.credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
+	fs.BoolVar(&a.dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
+}
+
+func (a *approvals) host(planFile string) (*policy.Host, error) {
+	p := policy.Approvals{DedicatedHost: a.dedicated, TrustedImages: a.images, Endpoints: a.endpoints, Credentials: map[string]string{}}
+	for _, root := range a.roots {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			return nil, usageError("the approved folder cannot be resolved")
+		}
+		p.SourceRoots = append(p.SourceRoots, abs)
+	}
+	for _, c := range a.credentials {
+		name, path, ok := strings.Cut(c, "=")
+		if !ok || name == "" || path == "" {
+			return nil, usageError("--credential must look like NAME=FILE")
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, usageError("the credential file cannot be resolved")
+		}
+		p.Credentials[name] = abs
+	}
+	return policy.New(planFile, p)
+}
+
+// interruptible ends at the first interrupt, so that cleanup can follow. A
+// second one ends the program at once and leaves the rest to the cleanup
+// command.
+func interruptible() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
+}
 
 func stateFlag(fs *flag.FlagSet, dir *string) {
 	fs.StringVar(dir, "state-dir", "", "`folder` for run records (default: rehearse in the user data folder)")
@@ -151,17 +197,12 @@ func (c *cli) init(args []string) error {
 
 func (c *cli) run(args []string) error {
 	var file, format, stateDir string
-	var roots, images, endpoints, credentials list
-	dedicated := false
+	var a approvals
 	if _, err := c.parse("run", args, 0, func(fs *flag.FlagSet) {
 		fileFlag(fs, &file)
 		formatFlag(fs, &format)
 		stateFlag(fs, &stateDir)
-		fs.Var(&roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
-		fs.Var(&images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
-		fs.Var(&endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
-		fs.Var(&credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
-		fs.BoolVar(&dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
+		a.flags(fs)
 	}); err != nil {
 		return err
 	}
@@ -172,17 +213,9 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	host, err := policy.New(file, roots)
+	host, err := a.host(file)
 	if err != nil {
 		return err
-	}
-	host.Dedicated, host.TrustedImages, host.Endpoints, host.Credentials = dedicated, images, endpoints, map[string]string{}
-	for _, c := range credentials {
-		name, path, ok := strings.Cut(c, "=")
-		if !ok || name == "" || path == "" {
-			return usageError("--credential must look like NAME=FILE")
-		}
-		host.Credentials[name] = path
 	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {
@@ -202,11 +235,8 @@ func (c *cli) run(args []string) error {
 	}
 	c.warn(p)
 
-	// The first interrupt cancels the run and cleans up; a second one ends the
-	// program at once and leaves the rest to the cleanup command.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := interruptible()
 	defer stop()
-	context.AfterFunc(ctx, stop)
 
 	r, err := e.Run(ctx, p, host, func(id string) { fmt.Fprintln(c.stderr, "run", id) })
 	if err != nil {
@@ -300,15 +330,6 @@ func (c *cli) report(args []string) error {
 	return err
 }
 
-type historyEntry struct {
-	RunID     string    `json:"runId"`
-	Plan      string    `json:"plan"`
-	StartedAt time.Time `json:"startedAt"`
-	State     string    `json:"state"` // an outcome, active or damaged
-	ExitCode  *int      `json:"exitCode"`
-	Leftovers bool      `json:"leftovers"`
-}
-
 func (c *cli) history(args []string) error {
 	var stateDir, format string
 	limit := 20
@@ -330,22 +351,10 @@ func (c *cli) history(args []string) error {
 		return err
 	}
 	defer e.Store.Close()
-	ids, err := e.Store.List()
+	entries, err := history.List(e.Store)
 	if err != nil {
 		return err
 	}
-	entries := []historyEntry{}
-	for _, id := range ids {
-		h := historyEntry{RunID: id, State: "damaged"}
-		if st, err := e.Store.Load(id); err == nil {
-			h.Plan, h.StartedAt, h.State = st.Lock.Plan.Metadata.Name, st.Lock.AcceptedAt, "active"
-			if st.Report != nil {
-				h.State, h.ExitCode, h.Leftovers = string(st.Report.Outcome), &st.Report.ExitCode, st.Resource() != nil
-			}
-		}
-		entries = append(entries, h)
-	}
-	slices.SortFunc(entries, func(a, b historyEntry) int { return b.StartedAt.Compare(a.StartedAt) })
 	entries = entries[:min(limit, len(entries))]
 	if format == "json" {
 		return writeJSON(c.stdout, entries)
@@ -364,7 +373,7 @@ func (c *cli) history(args []string) error {
 		if h.Leftovers {
 			left = "yes, run cleanup"
 		}
-		if h.State == "active" || h.State == "damaged" {
+		if h.State == history.StateActive || h.State == history.StateDamaged {
 			left = "unknown"
 		}
 		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", h.RunID, h.Plan, started, h.State, left)

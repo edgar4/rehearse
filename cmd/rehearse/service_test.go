@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/edgar4/rehearse/internal/fixture"
+)
+
+// background starts serve or daemon and waits until it is ready.
+func (s site) background(ready string, args ...string) (stop func() int, seen string) {
+	s.t.Helper()
+	cmd := exec.Command(binary, append(args, "--state-dir", "state")...)
+	cmd.Dir = s.dir
+	errs, err := cmd.StderrPipe()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		s.t.Fatal(err)
+	}
+	stopped := false
+	stop = func() int {
+		if !stopped {
+			stopped = true
+			cmd.Process.Signal(os.Interrupt)
+			io.Copy(io.Discard, errs)
+			cmd.Wait()
+		}
+		return cmd.ProcessState.ExitCode()
+	}
+	s.t.Cleanup(func() { stop() })
+	for lines := bufio.NewScanner(errs); lines.Scan(); {
+		seen += lines.Text() + "\n"
+		if strings.Contains(lines.Text(), ready) {
+			return stop, seen
+		}
+	}
+	s.t.Fatalf("not ready: %s", seen)
+	return nil, ""
+}
+
+func TestServeAndCancel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a test cannot send Ctrl-C to one process on Windows")
+	}
+	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
+	if err := os.Truncate(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
+		t.Skip("no sparse files here:", err)
+	}
+	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--state-dir", "state"); r.exit != 0 {
+		t.Fatalf("%+v", r)
+	}
+	stop, seen := s.background("Access token", "serve", "--listen", "127.0.0.1:0")
+	if r := s.exec("daemon", "--state-dir", "state"); r.exit != 5 {
+		t.Errorf("second service: %+v", r)
+	}
+	address, _, _ := strings.Cut(seen[strings.Index(seen, "http://"):], "\n")
+	token, err := os.ReadFile(filepath.Join(s.dir, "state", "service-token"))
+	if err != nil || strings.Contains(seen, string(token)) {
+		t.Fatal("the token is missing or was printed")
+	}
+	call := func(method, path string) string {
+		req, _ := http.NewRequest(method, address+"/api/v1alpha1"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+string(token))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
+	}
+	var plans struct{ Plans []struct{ ID string } }
+	if err := json.Unmarshal([]byte(call("GET", "/plans")), &plans); err != nil || len(plans.Plans) != 1 {
+		t.Fatal(plans, err)
+	}
+	var run struct{ RunID string }
+	if err := json.Unmarshal([]byte(call("POST", "/plans/"+plans.Plans[0].ID+"/runs")), &run); err != nil || run.RunID == "" {
+		t.Fatal(run, err)
+	}
+	if r := s.exec("cancel", run.RunID, "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("cancel: %+v", r)
+	}
+	// The stream ends with the run.
+	call("GET", "/runs/"+run.RunID+"/events")
+	if got := call("GET", "/runs/"+run.RunID); !strings.Contains(got, `"outcome":"cancelled"`) || !strings.Contains(got, `"leftovers":false`) {
+		t.Error(got)
+	}
+	if code := stop(); code != 0 {
+		t.Errorf("serve ended with %d", code)
+	}
+	if r := s.exec("cancel", run.RunID, "--state-dir", "state"); r.exit != 2 {
+		t.Errorf("cancel without a service: %+v", r)
+	}
+}
+
+func TestDaemonAndPlans(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a test cannot send Ctrl-C to one process on Windows")
+	}
+	s := setup(t, fixture.Default, time.Now())
+	for _, bad := range [][]string{{"--schedule", "often"}, {"--schedule", "0 3 * * *", "--timezone", "Mars/Base"}, {"--allow-source-root", "missing"}} {
+		if r := s.exec(append([]string{"plans", "add", "--state-dir", "state"}, bad...)...); r.exit != 2 {
+			t.Errorf("%v: %+v", bad, r)
+		}
+	}
+	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--schedule", "0 3 * * *", "--timezone", "Europe/Berlin", "--state-dir", "state"); r.exit != 0 {
+		t.Fatalf("%+v", r)
+	}
+	stop, seen := s.background("Schedules are running", "daemon")
+	if strings.Contains(seen, "http") {
+		t.Errorf("the daemon listens without being asked: %s", seen)
+	}
+	if code := stop(); code != 0 {
+		t.Errorf("daemon ended with %d", code)
+	}
+	if r := s.exec("plans", "list", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, "0 3 * * * Europe/Berlin") {
+		t.Errorf("%+v", r)
+	}
+	name := strings.Fields(strings.Split(s.exec("plans", "list", "--state-dir", "state").stdout, "\n")[1])[0]
+	if r := s.exec("plans", "remove", name, "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("remove: %+v", r)
+	}
+	if r := s.exec("plans", "remove", name, "--state-dir", "state"); r.exit != 2 {
+		t.Errorf("removed twice: %+v", r)
+	}
+	if r := s.exec("daemon", "--listen", "0.0.0.0:7331", "--state-dir", "state"); r.exit != 5 {
+		t.Errorf("open to the network: %+v", r)
+	}
+	s.run()
+	if r := s.exec("prune", "--older-than-days", "1", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, "0 run(s)") {
+		t.Errorf("prune: %+v", r)
+	}
+}

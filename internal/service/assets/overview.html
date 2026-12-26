@@ -1,0 +1,29 @@
+{{template "head" .}}
+{{with .Data.Active}}<p class="notice" role="status">A run is active. <a href="/runs/{{.}}">Watch it</a></p>{{end}}
+{{if .Data.Leftovers}}<section class="problem">
+<h2>Restored data was left behind</h2>
+<ul>{{range .Data.Leftovers}}<li><a href="/runs/{{.RunID}}">{{.Plan}}, {{time .StartedAt}}</a></li>{{end}}</ul>
+</section>{{end}}
+{{if .Data.Plans}}<section>
+<h2>Plans</h2>
+<div class="scroll"><table>
+<thead><tr><th>Plan</th><th>Covers</th><th>Last result</th><th>Last run</th><th>Next run</th></tr></thead>
+<tbody>{{range .Data.Plans}}<tr>
+<td><a href="/plans/{{.ID}}">{{.ID}}</a>{{if ne .Status "ready"}} {{template "badge" "blocked"}}{{end}}</td>
+<td>{{if .Scope}}{{.Scope}} only{{else}}unknown{{end}}</td>
+<td>{{if .Last}}{{template "badge" .Last.State}}{{else}}<span class="dim">never run</span>{{end}}{{if .Overdue}} {{template "badge" "overdue"}} <span class="dim">no passed run since it was last due</span>{{end}}</td>
+<td>{{if .Last}}<a href="/runs/{{.Last.RunID}}">{{time .Last.StartedAt}}</a>{{end}}</td>
+<td>{{if and .Schedule .Schedule.Next}}{{zoned .Schedule.Next .Schedule.Timezone}}{{else}}<span class="dim">not scheduled</span>{{end}}</td>
+</tr>{{end}}</tbody>
+</table></div>
+</section>
+{{range .Data.Recent}}<section>
+<h2>Recovery time of {{.Plan}}{{with .Target}} <span class="dim">at most {{duration .}}</span>{{end}}</h2>
+<div class="scroll"><table>
+<thead><tr><th>Run</th><th>Result</th><th>Recovery time</th><th>Backup age</th></tr></thead>
+<tbody>{{range .Runs}}<tr><td><a href="/runs/{{.RunID}}">{{time .StartedAt}}</a></td><td>{{template "badge" .State}}</td><td>{{ms .DurationMs}}</td><td>{{ms .BackupAgeMs}}</td></tr>{{end}}</tbody>
+</table></div>
+</section>{{end}}
+{{else}}<p>No plans are registered yet. Register one in a terminal:</p>
+<pre>rehearse plans add -f rehearse.yaml --allow-source-root FOLDER</pre>{{end}}
+{{template "foot" .}}

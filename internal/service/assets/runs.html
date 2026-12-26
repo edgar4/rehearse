@@ -1,0 +1,16 @@
+{{template "head" .}}
+{{$d := .Data}}<form method="get" action="/runs" class="filter">
+<label>Plan <select name="plan"><option value="">all</option>{{range .Data.Plans}}<option{{if eq .ID $d.Plan}} selected{{end}}>{{.ID}}</option>{{end}}</select></label>
+<label>Result <select name="outcome"><option value="">all</option>{{range .Data.Outcomes}}<option{{if eq . $d.Outcome}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button class="quiet">Filter</button>
+</form>
+{{if .Data.Runs}}<div class="scroll"><table>
+<thead><tr><th>Started</th><th>Plan</th><th>Result</th><th>Recovery time</th><th>Left behind</th></tr></thead>
+<tbody>{{range .Data.Runs}}<tr>
+<td><a href="/runs/{{.RunID}}">{{if .StartedAt.IsZero}}{{.RunID}}{{else}}{{time .StartedAt}}{{end}}</a></td>
+<td>{{.Plan}}</td><td>{{template "badge" .State}}</td><td>{{ms .DurationMs}}</td><td>{{if .Leftovers}}{{template "badge" "incomplete"}}{{else}}nothing{{end}}</td>
+</tr>{{end}}</tbody>
+</table></div>
+{{with .Data.Next}}<p><a href="{{.}}">Older runs</a></p>{{end}}
+{{else}}<p>There are no runs that match.</p>{{end}}
+{{template "foot" .}}

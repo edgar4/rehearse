@@ -22,7 +22,7 @@ func TestOnlyApprovedFilesCanBeOpened(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h, err := New(filepath.Join(base, "plans", "p.yaml"), []string{filepath.Join(base, "backups")})
+	h, err := New(filepath.Join(base, "plans", "p.yaml"), Approvals{SourceRoots: []string{filepath.Join(base, "backups")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +62,14 @@ func TestOnlyApprovedFilesCanBeOpened(t *testing.T) {
 
 func TestNothingIsApprovedByDefault(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "p.yaml")
-	h, err := New(file, nil)
+	h, err := New(file, Approvals{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Check("backup.tar.gz"); spec.CodeOf(err) != spec.CodePolicyDenied {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := New(file, []string{filepath.Join(t.TempDir(), "missing")}); spec.CodeOf(err) != spec.CodeConfigInvalid {
+	if _, err := New(file, Approvals{SourceRoots: []string{filepath.Join(t.TempDir(), "missing")}}); spec.CodeOf(err) != spec.CodeConfigInvalid {
 		t.Errorf("missing root: err = %v", err)
 	}
 }

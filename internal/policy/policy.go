@@ -21,16 +21,24 @@ import (
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
-type Host struct {
-	// Dedicated is the operator's confirmation that nothing else of value runs
-	// on this machine, because containers share its kernel.
-	Dedicated bool
+// Approvals are the decisions of the operator. They can be stored together
+// with a plan that is started later without the operator.
+type Approvals struct {
+	// SourceRoots are the folders below which backups may be read.
+	SourceRoots []string `json:"sourceRoots"`
+	// DedicatedHost is the confirmation that nothing else of value runs on
+	// this machine, because containers share its kernel.
+	DedicatedHost bool `json:"dedicatedHost"`
 	// TrustedImages may be started, each named exactly as in the plan.
-	TrustedImages []string
+	TrustedImages []string `json:"trustedImages"`
 	// Endpoints are the only servers that a source may contact.
-	Endpoints []string
+	Endpoints []string `json:"endpoints"`
 	// Credentials maps names in the plan to files with secrets.
-	Credentials map[string]string
+	Credentials map[string]string `json:"credentials"`
+}
+
+type Host struct {
+	Approvals
 
 	planDir string
 	roots   []root
@@ -38,15 +46,15 @@ type Host struct {
 
 type root struct{ given, real string }
 
-// New approves reading below sourceRoots. Relative roots start at the current
+// New applies the approvals to a plan. Relative folders start at the current
 // folder, while relative paths in the plan start at the folder of the plan.
-func New(planFile string, sourceRoots []string) (*Host, error) {
+func New(planFile string, a Approvals) (*Host, error) {
 	planDir, err := real(filepath.Dir(planFile))
 	if err != nil {
 		return nil, spec.NewError(spec.CodeConfigInvalid, "the folder of the plan file cannot be resolved")
 	}
-	h := &Host{planDir: planDir}
-	for _, r := range sourceRoots {
+	h := &Host{planDir: planDir, Approvals: a}
+	for _, r := range a.SourceRoots {
 		given, err := filepath.Abs(r)
 		if err != nil {
 			return nil, spec.NewError(spec.CodeConfigInvalid, "an approved source folder cannot be resolved")
@@ -80,13 +88,13 @@ func (h *Host) Digest() (string, error) {
 	for _, r := range h.roots {
 		roots = append(roots, r.real)
 	}
-	return config.Digest(map[string]any{"sourceRoots": sorted(slices.Values(roots)), "trustedImages": sorted(slices.Values(h.TrustedImages)), "dedicatedHost": h.Dedicated,
+	return config.Digest(map[string]any{"sourceRoots": sorted(slices.Values(roots)), "trustedImages": sorted(slices.Values(h.TrustedImages)), "dedicatedHost": h.DedicatedHost,
 		"endpoints": sorted(slices.Values(h.Endpoints)), "credentials": sorted(maps.Keys(h.Credentials))})
 }
 
 // Admit decides whether programs from the plan may be started here at all.
 func (h *Host) Admit(images []string, dedicatedHost bool) error {
-	if dedicatedHost && !h.Dedicated {
+	if dedicatedHost && !h.DedicatedHost {
 		return spec.NewError(spec.CodePolicyDenied, "the plan starts containers, which needs a machine set aside for recovery tests; confirm that with --dedicated-host")
 	}
 	for _, image := range images {

@@ -1,0 +1,34 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="3">{{end}}
+<title>{{.Title}} · Rehearse</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+<a class="brand" href="/">Rehearse</a>
+{{if .CSRF}}<nav aria-label="Main">
+<a href="/"{{if eq .Nav "overview"}} aria-current="page"{{end}}>Overview</a>
+<a href="/plans"{{if eq .Nav "plans"}} aria-current="page"{{end}}>Plans</a>
+<a href="/runs"{{if eq .Nav "runs"}} aria-current="page"{{end}}>Runs</a>
+<a href="/schedules"{{if eq .Nav "schedules"}} aria-current="page"{{end}}>Schedules</a>
+<a href="/adapters"{{if eq .Nav "adapters"}} aria-current="page"{{end}}>Adapters</a>
+</nav>
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="quiet">Sign out</button></form>{{end}}
+</header>
+<main id="main">
+<h1>{{.Title}}</h1>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+{{with .Problem}}<p class="problem" role="alert">{{.}}</p>{{end}}
+{{end}}
+{{define "foot"}}</main>
+<footer>Rehearse {{.Version}}. A passed run only covers the checks that it lists.</footer>
+</body>
+</html>
+{{end}}
+{{define "badge"}}{{$b := badge .}}<span class="badge {{$b.Class}}"><span aria-hidden="true">{{$b.Mark}}</span> {{$b.Text}}</span>{{end}}
+{{define "tasks"}}<ul class="plainlist">{{range .}}<li><strong>{{.ID}}</strong> <span class="dim">{{.Adapter}}{{if .Optional}}, optional{{end}}</span></li>{{end}}</ul>{{end}}

@@ -92,7 +92,7 @@ func (l *lab) run() (*spec.Report, error) {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	host, err := policy.New(filepath.Join(l.dir, "p.yaml"), []string{filepath.Join(l.dir, "fixtures")})
+	host, err := policy.New(filepath.Join(l.dir, "p.yaml"), policy.Approvals{SourceRoots: []string{filepath.Join(l.dir, "fixtures")}})
 	if err != nil {
 		l.t.Fatal(err)
 	}
