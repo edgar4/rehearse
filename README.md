@@ -26,7 +26,7 @@ Rehearse makes that test a file and one command, so you can run it every night.
 
 ## Try it
 
-You need [Go](https://go.dev/dl/) 1.21 or newer.
+[Download it](https://edgar4.github.io/rehearse/start.html#1-install) for Linux, macOS or Windows, or install it with [Go](https://go.dev/dl/) 1.21 or newer:
 
 ```sh
 go install github.com/edgar4/rehearse/cmd/rehearse@latest
@@ -68,7 +68,7 @@ It can also run on a [schedule](docs/schedules.md), with a dashboard on your own
 
 ## Good to know
 
-- **Early development.** There is no release yet, and formats can still change. Use copies of your backups.
+- **Early development.** Only alpha versions exist, and formats can still change. Use copies of your backups.
 - **Passed** means that this backup was restored on this machine and that your checks passed. It says nothing about what no check looked at.
 - Restore only applications that you trust, on a machine set aside for it. [Security](SECURITY.md) explains the limits.
 

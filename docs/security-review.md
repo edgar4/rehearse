@@ -40,7 +40,7 @@ An internal review of the whole code against the [threat model](https://github.c
 | Low | A plan could set any `maxBytes`, and copies for containers did not count. | `--max-bytes` sets a limit for the operator; copies count. CPU, memory and process limits remain up to the plan, per container. |
 | Low | A pipe swapped in for a backup file at the right moment could block a run. | Files are opened without waiting. |
 | Low | With several approved endpoints and credentials, a plan can combine them freely. | Documented: [approve only what one plan needs](plans.md#s3-sources). |
-| Low | No vulnerability scan in CI and no signing of releases. | Both added. The signing workflow has not run yet, because no version was released. |
+| Low | No vulnerability scan in CI and no signing of releases. | Both added. Releases have signed provenance since `v0.1.0-alpha.1`. |
 
 ## Not covered
 
