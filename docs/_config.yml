@@ -1,0 +1,10 @@
+title: Rehearse
+description: Rehearse is a free command-line tool that restores your backups in a private place and checks that they work.
+url: https://edgar4.github.io
+baseurl: /rehearse
+repository_url: https://github.com/edgar4/rehearse
+plugins: [jekyll-relative-links]
+defaults:
+  - scope: {path: ""}
+    values: {layout: default}
+pages_in_order: [start, plans, applications, results, schedules, plugins, design, compatibility]

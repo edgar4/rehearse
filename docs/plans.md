@@ -1,0 +1,124 @@
+---
+title: Plan reference
+description: Schema, adapters, policies, objectives and approvals of a Rehearse recovery plan.
+---
+
+# Plan reference
+
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/recovery-plan.schema.json). `rehearse init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/rehearse/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/rehearse/blob/main/examples/application.yaml).
+
+`rehearse validate` parses and resolves a plan. `rehearse plan` also prints its digest and the execution order. Neither opens a source.
+
+## Parsing
+
+- YAML follows the 1.2 core schema: `no` is a string and `0777` is not octal.
+- Unknown fields, duplicate keys, anchors, aliases, explicit tags and multiple documents are rejected.
+- Relative paths are resolved against the directory of the plan file.
+- Durations are an integer with the unit `ms`, `s`, `m`, `h` or `d`.
+- After defaults are applied, the plan is canonicalized (RFC 8785) and hashed. The SHA-256 is `planSha256` in the report.
+
+## Fields of `spec`
+
+| Field | Meaning |
+|---|---|
+| `scope` | `data` or `application`. An application plan needs at least one required check in the category `application`, such as `http.json`. |
+| `sources[]` | `id`, `adapter`, `config`. Resolved to immutable recovery points before anything is restored. |
+| `environment` | `data.local` (private directory) or `docker.isolated` (containers on an internal bridge network) |
+| `steps[]` | restore tasks; `dependsOn` forms a DAG that is executed in topological order; `timeout` defaults to 10m |
+| `checks[]` | assertions, run after all steps; `required: false` makes a check informational |
+| `objectives.rto` | upper bound for the time from acceptance of the run to the last required check |
+| `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance |
+| `policies` | see below |
+| `cleanup.strategy` | always `always` |
+| `outputs` | `json` (default), `junit` |
+
+Steps and checks run one at a time. `maxParallel` is accepted as an upper limit, but has no effect yet.
+
+### Policies
+
+| Field | Meaning |
+|---|---|
+| `workload` | `data-only` for scope `data`, `trusted-workload` for scope `application` |
+| `productionAccess` | must be `deny` |
+| `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
+| `maxDuration` | deadline for the whole run, at most 24h |
+| `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
+| `maxBytes` | quota for fetched artifacts and restored files together, enforced on every write |
+| `maxFiles` | quota for files and directories, at most 1,000,000 |
+
+| Environment | Capabilities |
+|---|---|
+| `data.local` | `workspace.containment`, `cleanup.ownership`, `limits.bytes`, `limits.files` |
+| `docker.isolated` | the above, and `execution.scoped`, `network.egress-deny`, `limits.cpu`, `limits.memory` |
+
+## Adapters
+
+`rehearse adapters list` prints the installed adapters, including [plugins](plugins.md). The config schemas of the built-in ones are in [builtin-configs.json](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/builtin-configs.json).
+
+| Kind | Adapter | Behaviour |
+|---|---|---|
+| source | `filesystem` | regular file below an approved root; symlinks in the plan's path are refused |
+| | `s3` | one object, by key and optional `versionId` |
+| step | `archive.extract` | unpacks a `tar.gz` into `destination`, which must not exist |
+| | `postgres.restore` | restores a `custom`, `sql` or `sql.gz` dump in a single transaction |
+| | `container.start` | starts an image and waits until `port` accepts connections |
+| check | `file.exists` | path exists with the type `regular` or `directory` |
+| | `file.sha256` | digest of a file |
+| | `http.status` | status code of a GET; redirects are not followed |
+| | `http.json` | value at a JSON Pointer (RFC 6901), compared in canonical form |
+| | `sql.query` | single result of a read-only query, compared as text |
+
+`archive.extract` accepts regular files and directories only. Symlinks, hard links, devices, sparse files, absolute paths, `..` segments, duplicate names, names that collide on a case-insensitive file system, and names that are not portable to Windows end the run with `UNSAFE_PATH`. Ownership and permission bits are not restored.
+
+## Recovery point metadata
+
+The RPO needs the time of the data. Rehearse does not derive it from file timestamps, because copying changes them. With `filesystem`, let the backup job write a sidecar file and name it in `config.metadata`:
+
+```json
+{"pointId": "2026-01-31", "recoveredAt": "2026-01-31T02:00:00Z", "sha256": "…"}
+```
+
+- `recoveredAt` (RFC 3339) is the snapshot time, not the upload time.
+- `sha256` is optional. A mismatch is `INTEGRITY_MISMATCH`.
+- Without `recoveredAt`, a plan with an `rpo` ends as `inconclusive`.
+- With several sources, the RPO is only evaluated if their adapters report the same consistency group. The built-in sources do not report one.
+
+A source that changes between discovery and fetch ends the run with `SOURCE_CHANGED`.
+
+## S3 sources
+
+```yaml
+  sources:
+    - id: files
+      adapter: s3
+      config:
+        endpoint: https://s3.eu-central-1.amazonaws.com
+        region: eu-central-1
+        bucket: my-backups
+        key: daily/backup.tar.gz
+        credential: backup-reader
+```
+
+```sh
+rehearse run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential backup-reader=reader.json
+```
+
+- Requests are path-style and signed with AWS Signature Version 4. HTTPS is required except on loopback. Redirects are not followed and proxy variables are ignored.
+- `reader.json` contains `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. Its mode must be 0600. Use a principal that has only `s3:GetObject` on this object, and `s3:GetObjectVersion` with `versionId`.
+- `HEAD` pins the ETag and version ID; the `GET` sends them as `If-Match` and `versionId`.
+- The recovery time comes from the user metadata `recovered-at` (RFC 3339). The checksum comes from `config.sha256`, the user metadata `sha256` or a full-object SHA-256 checksum. Contradicting values are an error.
+- There is no listing and no selection of the newest object.
+
+## Approvals
+
+The plan is untrusted input to the host policy. What it needs outside its own workspace has to be granted on the command line, or with `rehearse plans add` for scheduled runs:
+
+| Flag | Grants |
+|---|---|
+| `--allow-source-root DIR` | reading sources below this directory |
+| `--allow-endpoint URL` | connecting to this S3 endpoint |
+| `--credential NAME=FILE` | passing this secret to source adapters |
+| `--dedicated-host` | starting containers; asserts that the host is set aside for recovery tests |
+| `--trust-image IMAGE` | starting this image, by the exact digest in the plan |
+
+A missing approval is `POLICY_DENIED` (exit code 5), before a run is created. The digest of the approvals is `policySha256` in the report.

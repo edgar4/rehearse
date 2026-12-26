@@ -1,3 +1,8 @@
+---
+title: Compatibility
+description: Versions of the formats that Rehearse uses, and the platforms it runs on.
+---
+
 # Compatibility
 
 Rehearse uses [semantic versions](https://semver.org). Before version 1.0, a minor version may contain breaking changes, which its release notes name. A patch version never does.

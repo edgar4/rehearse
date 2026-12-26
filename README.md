@@ -1,58 +1,81 @@
-# Rehearse
+<h1 align="center">
+  <a href="https://edgar4.github.io/rehearse/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+      <img src="docs/assets/banner-light.svg" alt="Rehearse. Find out if your backups restore, before you need them." width="100%">
+    </picture>
+  </a>
+</h1>
 
-**Don't assume you can recover. Rehearse it.**
+<div align="center">
 
-Rehearse is an open-source command-line tool, written in Go, that tests whether your backups can really be restored. You describe a recovery in a YAML file and keep it in version control. Rehearse carries it out in a private, temporary place, checks the result, measures how long it took, writes a report and cleans up.
+[![CI](https://github.com/edgar4/rehearse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edgar4/rehearse/actions/workflows/ci.yml?query=branch%3Amain)
+[![License](https://img.shields.io/github/license/edgar4/rehearse)](LICENSE)
 
-- **Files:** restore an archive into a temporary folder and check what is in it.
-- **Applications:** restore a PostgreSQL dump and files into containers without any network access, start the application, and check that it works.
-- **Backups** come from local folders or from a server that speaks the S3 protocol.
-- **Results** have fixed exit codes and JSON or JUnit reports, for people and for CI.
-- **Optional:** schedules, a dashboard on your own machine, and plugins in any language.
+[Documentation](https://edgar4.github.io/rehearse/) · [Get started](https://edgar4.github.io/rehearse/start.html) · [Plans](https://edgar4.github.io/rehearse/plans.html) · [Applications](https://edgar4.github.io/rehearse/applications.html) · [Plugins](https://edgar4.github.io/rehearse/plugins.html)
 
-**Status: early development.** There is no release yet, and formats can still change; see [compatibility](docs/compatibility.md). Try it with copies of your backups.
+</div>
+
+Rehearse is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again. Your backup and your live systems are not changed.
+
+## Why Rehearse?
+
+A finished backup job shows only that a file was written. It does not show that the file is complete, that the database in it loads, that the application starts with it, or that all this is fast enough. Without a test, you find out during an outage.
+
+Rehearse makes that test a file and one command, so you can run it every night.
 
 ## Try it
 
-You need the Go version named in `go.mod`, and `make`.
+You need [Go](https://go.dev/dl/) 1.21 or newer.
 
 ```sh
-make build
-go run ./examples/makefixture
-./bin/rehearse validate -f examples/filesystem.yaml
-./bin/rehearse run -f examples/filesystem.yaml --allow-source-root examples/fixtures
+go install github.com/edgar4/rehearse/cmd/rehearse@latest
+rehearse demo
 ```
 
-The second command creates small synthetic backups. The last one restores one of them, checks it and prints:
+The demo makes a small backup, restores it and checks it:
 
 ```text
 filesystem-demo: PASSED (exit 0)
+
+step       extract         passed
+check      file-present    passed
+check      file-integrity  passed
+check      nested-present  passed
+objective  recovery time   passed     44ms, at most 30s allowed
+objective  backup age      passed     871ms, at most 24h0m0s allowed
+cleanup                    completed
 ```
 
-To write a plan for your own backup, run `./bin/rehearse init` and continue with the [guide](docs/guide.md).
+Now your own backup:
 
-## What a result means
+```sh
+rehearse init --backup /backups/site.tar.gz
+rehearse run --allow-source-root /backups
+```
 
-A passed run shows that this backup could be restored on this machine at this time, and that the listed checks passed. It does not show anything that no check looked at. Every report lists what it does not cover, and a result that cannot be proven is `inconclusive`, never `passed`.
+The first command writes a plan, `rehearse.yaml`. Add the files that matter to you, and keep it with your code. [Get started](docs/start.md) shows how.
 
-## Safety
+## What it can test
 
-- A run reads only backups below folders, or from servers, that you approve on the command line.
-- It writes only to its own state folder, and removes only what it can prove it created.
-- Containers get no route to other machines or to yours. If Rehearse cannot prove that, it refuses to start the application.
-- Containers still share the kernel of the machine. Restore only applications that you trust, on a machine that is set aside for it.
-- Plugins are not confined. They run with the rights of your user.
+- **Files** - unpack a tar.gz archive and check what is in it.
+- **Databases** - load a PostgreSQL dump and run queries on it.
+- **Applications** - start your application with the restored data, in containers without a way out to the network.
+- **Backup storage** - read from a folder or from S3-compatible storage.
+- **Anything else** - add steps and checks with [plugins](docs/plugins.md) in any language.
 
-See [security](SECURITY.md) for the limits of these protections and for reporting a vulnerability.
+It can also run on a [schedule](docs/schedules.md), with a dashboard on your own machine.
 
-## Documentation
+## Good to know
 
-- [Guide](docs/guide.md): plans, results, applications, S3, schedules and the dashboard
-- [Writing plugins](docs/plugins.md)
-- [Compatibility](docs/compatibility.md)
-- [Changes](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
+- **Early development.** There is no release yet, and formats can still change. Use copies of your backups.
+- **Passed** means that this backup was restored on this machine and that your checks passed. It says nothing about what no check looked at.
+- Restore only applications that you trust, on a machine set aside for it. [Security](SECURITY.md) explains the limits.
+
+## Contributing
+
+Bug reports and pull requests are welcome. See the [contributing guide](CONTRIBUTING.md), the [changes](CHANGELOG.md) and the [security policy](SECURITY.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE)

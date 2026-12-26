@@ -1,0 +1,83 @@
+---
+title: find out if your backups restore
+home: true
+---
+<section class="hero">
+  <h1>Find out if your backups restore, before you need them.</h1>
+  <p class="lead">Rehearse is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again.</p>
+  <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a href="{{ site.repository_url }}">See the code on GitHub</a></p>
+  <img class="score" src="{{ '/assets/score.svg' | relative_url }}" alt="" width="1136" height="74">
+</section>
+
+<section class="split">
+  <div>
+    <h2>Try it in one minute</h2>
+    <p>With <a href="https://go.dev/dl/">Go</a> installed, two commands show the whole thing. The demo makes a small backup, restores it, checks it and cleans up.</p>
+    <p>Your own backup takes two more. <a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">Here is how.</a></p>
+  </div>
+  <pre class="terminal" tabindex="0" aria-label="Terminal output of the demo"><code><b>$ go install github.com/edgar4/rehearse/cmd/rehearse@latest</b>
+<b>$ rehearse demo</b>
+
+filesystem-demo: <i>PASSED</i> (exit 0)
+
+step       extract         <i>passed</i>
+check      file-present    <i>passed</i>
+check      file-integrity  <i>passed</i>
+check      nested-present  <i>passed</i>
+objective  recovery time   <i>passed</i>     44ms, at most 30s allowed
+objective  backup age      <i>passed</i>     871ms, at most 24h0m0s allowed
+cleanup                    completed</code></pre>
+</section>
+
+<section>
+  <h2>Why you need it</h2>
+  <p>A finished backup job shows only that a file was written. These questions stay open until someone restores it:</p>
+  <ul class="questions">
+    <li>Is the file complete, and can it be unpacked?</li>
+    <li>Does the database in it load?</li>
+    <li>Does the application start with it?</li>
+    <li>Is the backup recent enough?</li>
+    <li>How long does it take?</li>
+  </ul>
+  <p>Without a test, you find the answers during an outage. Rehearse makes the test a file and one command, so it can run every night.</p>
+</section>
+
+<section class="split">
+  <div>
+    <h2>You write down what must work</h2>
+    <p>A plan is a short YAML file: where the backup is, how to restore it, and what to check. <code>rehearse init</code> writes the first version for you. Keep it with your code, and everyone can repeat the recovery.</p>
+    <p><a href="{{ '/plans.html' | relative_url }}">Plan reference</a></p>
+  </div>
+  <pre tabindex="0" aria-label="Part of a plan"><code>steps:
+  - id: extract
+    adapter: archive.extract
+    config:
+      source: files
+      destination: restored
+      format: tar.gz
+checks:
+  - id: database
+    adapter: file.exists
+    config:
+      path: restored/data/app.db
+objectives:
+  rto: 10m</code></pre>
+</section>
+
+<section>
+  <h2>What it can test</h2>
+  <dl>
+    <dt>Files</dt><dd>Unpacks a tar.gz archive and checks that files are there and unchanged.</dd>
+    <dt>Databases</dt><dd>Loads a PostgreSQL dump into an empty server and runs queries on it.</dd>
+    <dt>Applications</dt><dd>Starts your application with the restored data, in <a href="{{ '/applications.html' | relative_url }}">containers without a way out</a>, and asks it questions.</dd>
+    <dt>Backup storage</dt><dd>Reads from a folder or from S3-compatible storage.</dd>
+    <dt>Anything else</dt><dd>Add your own steps and checks with <a href="{{ '/plugins.html' | relative_url }}">plugins</a> in any language.</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>What it leaves alone</h2>
+  <p>Rehearse only reads your backup, and only from places you approve on the command line. It needs no access to your live systems, and it deletes only what it can prove it created. A result that cannot be proven is <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, never passed.</p>
+  <p>It is in early development: there is no release yet, and formats can still change. Use copies of your backups.</p>
+  <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a></p>
+</section>
