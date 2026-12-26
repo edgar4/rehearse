@@ -159,14 +159,20 @@ func NewRunID() string { return "run-" + strings.ToLower(rand.Text()) }
 type Run struct {
 	id     string
 	dir    *os.Root
-	lock   *os.File
+	lock   *held
 	events *os.File
 	seq    int64
 	now    func() time.Time
 	failed bool
 }
 
-func (s *Store) acquire(id string) (*os.File, error) {
+type held struct{ *os.File }
+
+// Close unlocks first, because a process that is being started can briefly
+// hold a copy of the file.
+func (h *held) Close() error { return errors.Join(unlock(h.File), h.File.Close()) }
+
+func (s *Store) acquire(id string) (*held, error) {
 	f, err := s.root.OpenFile("locks/"+id, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, broken("the run lock cannot be opened")
@@ -175,7 +181,7 @@ func (s *Store) acquire(id string) (*os.File, error) {
 		f.Close()
 		return nil, ErrActive
 	}
-	return f, nil
+	return &held{f}, nil
 }
 
 // Create starts a new run. The run exists once this returns: from then on a

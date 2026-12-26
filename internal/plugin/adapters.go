@@ -211,7 +211,8 @@ func (p *installed) watched(ctx context.Context, dir string, maxBytes, maxFiles 
 					return nil
 				}
 				count++
-				if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
+				// On Windows, d has the old size of a file that is still open.
+				if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
 					size += info.Size()
 				}
 				return nil

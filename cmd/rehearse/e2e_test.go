@@ -3,10 +3,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -295,11 +295,12 @@ func TestInterruptCancelsAndCleansUp(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := errs.Read(make([]byte, 1)); err != nil {
-		t.Fatal(err)
+	lines := bufio.NewScanner(errs)
+	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), "run ") {
+			cmd.Process.Signal(os.Interrupt)
+		}
 	}
-	cmd.Process.Signal(os.Interrupt)
-	io.Copy(io.Discard, errs)
 	cmd.Wait()
 	if got := cmd.ProcessState.ExitCode(); got != 130 || !strings.Contains(out.String(), `"outcome": "cancelled"`) {
 		t.Errorf("exit = %d\n%s", got, out.String())
