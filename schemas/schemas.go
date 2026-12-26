@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package schemas embeds the published JSON Schemas and validates documents
+// against them without any network access.
+package schemas
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+)
+
+//go:embed v1alpha1/*.json
+var files embed.FS
+
+const (
+	Plan           = "recovery-plan.schema.json"
+	Report         = "report.schema.json"
+	Manifest       = "adapter-manifest.schema.json"
+	SourceMetadata = "source-metadata.schema.json"
+)
+
+// Bytes returns one embedded document by file name.
+func Bytes(name string) ([]byte, error) {
+	return fs.ReadFile(files, "v1alpha1/"+name)
+}
+
+var (
+	mu       sync.Mutex
+	compiled = map[string]*jsonschema.Schema{}
+)
+
+// Validate checks a JSON document against a named embedded schema.
+func Validate(name string, document []byte) error {
+	raw, err := Bytes(name)
+	if err != nil {
+		return err
+	}
+	return ValidateWith(raw, document)
+}
+
+// ValidateWith checks a JSON document against the given schema.
+func ValidateWith(schema, document []byte) error {
+	s, err := compile(schema)
+	if err != nil {
+		return err
+	}
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(document))
+	if err != nil {
+		return errors.New("not a JSON document")
+	}
+	if err := s.Validate(value); err != nil {
+		var ve *jsonschema.ValidationError
+		if errors.As(err, &ve) {
+			return errors.New(describe(ve))
+		}
+		return errors.New("does not match the schema")
+	}
+	return nil
+}
+
+func compile(schema []byte) (*jsonschema.Schema, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if s, ok := compiled[string(schema)]; ok {
+		return s, nil
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
+	if err != nil {
+		return nil, fmt.Errorf("schema is not JSON: %w", err)
+	}
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	c.AssertFormat()
+	c.UseLoader(noLoader{})
+	const url = "mem:///schema.json"
+	if err := c.AddResource(url, doc); err != nil {
+		return nil, err
+	}
+	s, err := c.Compile(url)
+	if err != nil {
+		return nil, err
+	}
+	compiled[string(schema)] = s
+	return s, nil
+}
+
+type noLoader struct{}
+
+func (noLoader) Load(string) (any, error) {
+	return nil, errors.New("external schemas are not loaded")
+}
+
+// describe names the failing locations and rules but never the rejected
+// values, because a value may be something the user did not mean to print.
+func describe(ve *jsonschema.ValidationError) string {
+	seen := map[string]bool{}
+	var out []string
+	var walk func(*jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
+			}
+			return
+		}
+		msg := "/" + strings.Join(e.InstanceLocation, "/") + ": "
+		switch k := e.ErrorKind.(type) {
+		case *kind.AdditionalProperties:
+			msg += "unknown field " + quoteAll(k.Properties)
+		case *kind.Required:
+			msg += "missing field " + quoteAll(k.Missing)
+		case *kind.Enum:
+			msg += "must be one of " + jsonText(k.Want)
+		case *kind.Const:
+			msg += "must be " + jsonText(k.Want)
+		case *kind.Type:
+			msg += "must be of type " + strings.Join(k.Want, " or ")
+		default:
+			msg += "breaks the rule " + strings.Join(e.ErrorKind.KeywordPath(), "/")
+		}
+		if !seen[msg] {
+			seen[msg] = true
+			out = append(out, msg)
+		}
+	}
+	walk(ve)
+	sort.Strings(out)
+	const limit = 5
+	if len(out) > limit {
+		out = append(out[:limit], fmt.Sprintf("and %d more", len(out)-limit))
+	}
+	return strings.Join(out, "; ")
+}
+
+func quoteAll(names []string) string {
+	q := make([]string, len(names))
+	for i, n := range names {
+		if len(n) > 64 {
+			n = n[:64]
+		}
+		q[i] = fmt.Sprintf("%q", n)
+	}
+	return strings.Join(q, ", ")
+}
+
+func jsonText(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "an allowed value"
+	}
+	return string(b)
+}
