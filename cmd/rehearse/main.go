@@ -12,6 +12,7 @@ import (
 	"runtime"
 
 	"github.com/edgar4/rehearse/internal/planner"
+	"github.com/edgar4/rehearse/pkg/plugin"
 	"github.com/edgar4/rehearse/pkg/spec"
 )
 
@@ -147,6 +148,6 @@ func (c *cli) version(args []string) error {
 	if _, err := c.parse("version", args, 0, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "rehearse %s (%s/%s)\nspec %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion)
+	fmt.Fprintf(c.stdout, "rehearse %s (%s/%s)\nspec %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion, plugin.ProtocolVersion)
 	return nil
 }

@@ -6,12 +6,15 @@ Run `make check` before you open a pull request. It checks the format, runs `go 
 - Use only synthetic data in tests and examples.
 - Prefer the standard library. Explain every new dependency.
 - Never weaken a check to make a run pass. A result that cannot be proven is not a pass.
+- Describe changes that users notice in [CHANGELOG.md](CHANGELOG.md).
 - Error messages must not contain restored data, secrets or absolute paths.
 
 Some tests need more than Go:
 
 ```sh
 make race                                                 # the race detector
+make fuzz                                                 # every fuzz test for 10 seconds; set FUZZTIME for longer
+make bench                                                # restores 100 MB and 1 GB; needs 3 GB of free disk space
 REHEARSE_TEST_DOCKER=1 go test -run Application ./cmd/rehearse   # needs Docker
 ```
 

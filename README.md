@@ -50,6 +50,7 @@ See [security](SECURITY.md) for the limits of these protections and for reportin
 - [Guide](docs/guide.md): plans, results, applications, S3, schedules and the dashboard
 - [Writing plugins](docs/plugins.md)
 - [Compatibility](docs/compatibility.md)
+- [Changes](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## License

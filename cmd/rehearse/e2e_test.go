@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 }
 
 type site struct {
-	t   *testing.T
+	t   testing.TB
 	dir string
 }
 
@@ -71,12 +71,12 @@ func (s site) write(name string, content []byte) {
 	}
 }
 
-func setup(t *testing.T, files []fixture.File, at time.Time, edits ...string) site {
+func setup(t testing.TB, files []fixture.File, at time.Time, edits ...string) site {
 	t.Helper()
 	return setupExample(t, "filesystem", "backup", files, at, edits...)
 }
 
-func setupExample(t *testing.T, example, backup string, files []fixture.File, at time.Time, edits ...string) site {
+func setupExample(t testing.TB, example, backup string, files []fixture.File, at time.Time, edits ...string) site {
 	t.Helper()
 	s := site{t, t.TempDir()}
 	b, err := fixture.Archive(files)
