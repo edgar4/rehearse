@@ -55,7 +55,7 @@ func (s site) background(ready string, args ...string) (stop func() int, seen st
 func TestServeAndCancel(t *testing.T) {
 	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
 	if err := sparse(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
-		t.Skip("no sparse files here:", err)
+		t.Fatal("no sparse files here:", err)
 	}
 	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--state-dir", "state"); r.exit != 0 {
 		t.Fatalf("%+v", r)

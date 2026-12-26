@@ -363,7 +363,7 @@ func TestUsage(t *testing.T) {
 func TestInterruptCancelsAndCleansUp(t *testing.T) {
 	s := setup(t, fixture.Default, time.Now(), "maxBytes: 10485760", "maxBytes: 109951162777600", "        metadata: fixtures/backup.metadata.json\n", "")
 	if err := sparse(filepath.Join(s.dir, "fixtures", "backup.tar.gz"), 64<<30); err != nil {
-		t.Skip("no sparse files here:", err)
+		t.Fatal("no sparse files here:", err)
 	}
 	cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state", "--format", "json")
 	cmd.Dir = s.dir
