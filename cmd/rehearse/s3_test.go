@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,9 +24,9 @@ func TestBackupFromAnObjectStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(b)
-	requests := 0
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
+		requests.Add(1)
 		w.Header().Set("ETag", `"one"`)
 		w.Header().Set("X-Amz-Meta-Sha256", hex.EncodeToString(sum[:]))
 		w.Header().Set("X-Amz-Meta-Recovered-At", time.Now().UTC().Format(time.RFC3339))
@@ -41,7 +42,7 @@ func TestBackupFromAnObjectStore(t *testing.T) {
 			t.Errorf("%v: %+v", flags, r)
 		}
 	}
-	if requests != 0 {
+	if requests.Load() != 0 {
 		t.Error("an unapproved run contacted the server")
 	}
 	approved := []string{"--credential", "reader=key.json", "--allow-endpoint", srv.URL}

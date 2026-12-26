@@ -18,7 +18,7 @@ What Rehearse does ensure:
 
 The manifest is a JSON file next to the program. The [schema](../schemas/v1alpha1/adapter-manifest.schema.json) describes all fields.
 
-- `name` has at least two parts, such as `example.text-contains`.
+- `name` should start with a prefix of your own, as in `example.text-contains`. Names of built-in adapters are refused.
 - `executable` is one file in the same folder. Compute `executableSha256` after every build.
 - `configSchema` describes the settings in a plan. Mark settings that name something with `x-rehearse-role`:
 

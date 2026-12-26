@@ -57,3 +57,20 @@ func TestRefusedSchedules(t *testing.T) {
 		}
 	}
 }
+
+func FuzzCron(f *testing.F) {
+	f.Add("*/5 1-3 * * 1,3", int64(1774742400))
+	f.Add("30 2 29 2 7", int64(0))
+	f.Fuzz(func(t *testing.T, s string, at int64) {
+		c, err := parseCron(s, "Europe/Berlin")
+		if err != nil {
+			return
+		}
+		from := time.Unix(at%(1<<33), 0)
+		if next := c.next(from); !next.IsZero() {
+			if _, ok := c.due(next); !ok || !next.After(from) {
+				t.Errorf("%q after %s: %s", s, from, next)
+			}
+		}
+	})
+}
