@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+
+	"github.com/edgar4/rehearse/internal/adapters"
+	"github.com/edgar4/rehearse/internal/config"
+	"github.com/edgar4/rehearse/internal/planner"
+	"github.com/edgar4/rehearse/internal/registry"
+	"github.com/edgar4/rehearse/pkg/spec"
+)
+
+const defaultPlanFile = "rehearse.yaml"
+
+func fileFlag(fs *flag.FlagSet, file *string) {
+	fs.StringVar(file, "f", defaultPlanFile, "plan `file`")
+	fs.StringVar(file, "file", defaultPlanFile, "plan `file`")
+}
+
+func formatFlag(fs *flag.FlagSet, format *string) {
+	fs.StringVar(format, "format", "text", "output format: text or json")
+}
+
+func checkFormat(format string) error {
+	if format != "text" && format != "json" {
+		return usageError("--format must be text or json")
+	}
+	return nil
+}
+
+func writeJSON(w io.Writer, v any) error {
+	e := json.NewEncoder(w)
+	e.SetIndent("", "  ")
+	return e.Encode(v)
+}
+
+func loadPlan(file, workspaceDir string) (*planner.Plan, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		reason := "it cannot be opened"
+		if errors.Is(err, fs.ErrNotExist) {
+			reason = "it does not exist"
+		}
+		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q: %s", file, reason))
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, config.MaxPlanBytes+1))
+	if err != nil {
+		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q", file))
+	}
+	r, err := config.Decode(file, data)
+	if err != nil {
+		return nil, err
+	}
+	reg, err := registry.New(adapters.Builtin(workspaceDir)...)
+	if err != nil {
+		return nil, err
+	}
+	return planner.Build(r, reg)
+}
+
+func (c *cli) warn(p *planner.Plan) {
+	for _, w := range p.Warnings {
+		fmt.Fprintln(c.stderr, "warning:", w)
+	}
+}
+
+func (c *cli) validate(args []string) error {
+	var file string
+	if _, err := c.parse("validate", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file) }); err != nil {
+		return err
+	}
+	p, err := loadPlan(file, "")
+	if err != nil {
+		return err
+	}
+	c.warn(p)
+	fmt.Fprintf(c.stdout, "%s is a valid plan. Nothing was restored or checked.\n", p.Recovery.Metadata.Name)
+	return nil
+}
+
+type preview struct {
+	Plan         string           `json:"plan"`
+	SHA256       string           `json:"sha256"`
+	Scope        string           `json:"scope"`
+	Sources      []previewTask    `json:"sources"`
+	Environment  string           `json:"environment"`
+	Steps        []previewTask    `json:"steps"`
+	Checks       []previewTask    `json:"checks"`
+	Capabilities []string         `json:"requiredCapabilities"`
+	Limits       spec.Policies    `json:"policies"`
+	Objectives   *spec.Objectives `json:"objectives,omitempty"`
+	Pending      []string         `json:"pending"`
+	Warnings     []string         `json:"warnings"`
+}
+
+type previewTask struct {
+	ID        string   `json:"id"`
+	Adapter   string   `json:"adapter"`
+	DependsOn []string `json:"dependsOn,omitempty"`
+	Required  *bool    `json:"required,omitempty"`
+}
+
+func (c *cli) plan(args []string) error {
+	var file, format string
+	if _, err := c.parse("plan", args, 0, func(fs *flag.FlagSet) { fileFlag(fs, &file); formatFlag(fs, &format) }); err != nil {
+		return err
+	}
+	if err := checkFormat(format); err != nil {
+		return err
+	}
+	p, err := loadPlan(file, "")
+	if err != nil {
+		return err
+	}
+	s := p.Recovery.Spec
+	v := preview{
+		Plan: p.Recovery.Metadata.Name, SHA256: p.Digest, Scope: s.Scope, Environment: s.Environment.Adapter,
+		Capabilities: p.Capabilities, Limits: s.Policies, Objectives: s.Objectives,
+		Pending:  []string{"approval to read each source folder", "backup availability and checksum", "workspace creation"},
+		Warnings: append([]string{}, p.Warnings...),
+	}
+	for _, x := range s.Sources {
+		v.Sources = append(v.Sources, previewTask{ID: x.ID, Adapter: x.Adapter})
+	}
+	for _, x := range p.Steps {
+		v.Steps = append(v.Steps, previewTask{ID: x.ID, Adapter: x.Adapter, DependsOn: x.DependsOn})
+	}
+	for _, x := range s.Checks {
+		v.Checks = append(v.Checks, previewTask{ID: x.ID, Adapter: x.Adapter, Required: x.Required})
+	}
+	if format == "json" {
+		return writeJSON(c.stdout, v)
+	}
+	c.warn(p)
+	fmt.Fprintf(c.stdout, "Plan %s (%s scope)\nsha256 %s\n\n", v.Plan, v.Scope, v.SHA256)
+	for _, x := range v.Sources {
+		fmt.Fprintf(c.stdout, "fetch    %s (%s)\n", x.ID, x.Adapter)
+	}
+	fmt.Fprintf(c.stdout, "prepare  %s\n", v.Environment)
+	for _, x := range v.Steps {
+		fmt.Fprintf(c.stdout, "restore  %s (%s)\n", x.ID, x.Adapter)
+	}
+	for _, x := range v.Checks {
+		optional := ""
+		if !*x.Required {
+			optional = ", optional"
+		}
+		fmt.Fprintf(c.stdout, "check    %s (%s%s)\n", x.ID, x.Adapter, optional)
+	}
+	fmt.Fprint(c.stdout, "clean up always\n\nNothing was read, restored or checked.\n")
+	return nil
+}
