@@ -24,12 +24,13 @@ func TestBackupFromAnObjectStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(b)
+	taken := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("ETag", `"one"`)
 		w.Header().Set("X-Amz-Meta-Sha256", hex.EncodeToString(sum[:]))
-		w.Header().Set("X-Amz-Meta-Recovered-At", time.Now().UTC().Format(time.RFC3339))
+		w.Header().Set("X-Amz-Meta-Recovered-At", taken)
 		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(string(b)))
 	}))
 	defer srv.Close()

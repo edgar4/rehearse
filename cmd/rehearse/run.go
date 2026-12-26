@@ -209,7 +209,7 @@ func (c *cli) run(args []string) error {
 	if err := checkFormat(format); err != nil {
 		return err
 	}
-	recovery, err := readPlan(file)
+	recovery, err := readPlan(file, file)
 	if err != nil {
 		return err
 	}

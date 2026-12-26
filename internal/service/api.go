@@ -166,12 +166,7 @@ func decode(r *http.Request, v any) error {
 }
 
 func (s *Server) setSchedule(id string, x Schedule) error {
-	p, err := s.Service.Plans.Get(id)
-	if err != nil {
-		return err
-	}
-	p.Schedule = &x
-	return s.Service.Plans.Add(p)
+	return s.Service.Plans.SetSchedule(id, x)
 }
 
 type planView struct {

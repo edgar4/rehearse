@@ -72,6 +72,7 @@ func start(ctx context.Context, stdin io.Reader, out *capped, args []string) ([]
 	diag := &tail{}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, out, diag
 	cmd.WaitDelay = 5 * time.Second
+	detach(cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, "", 0, ctx.Err()

@@ -40,25 +40,26 @@ func writeJSON(w io.Writer, v any) error {
 	return e.Encode(v)
 }
 
-func readPlan(file string) (*spec.RecoveryPlan, error) {
+// readPlan mentions the file only by the given name.
+func readPlan(file, name string) (*spec.RecoveryPlan, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		reason := "it cannot be opened"
 		if errors.Is(err, fs.ErrNotExist) {
 			reason = "it does not exist"
 		}
-		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q: %s", file, reason))
+		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q: %s", name, reason))
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, config.MaxPlanBytes+1))
 	if err != nil {
-		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q", file))
+		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q", name))
 	}
-	return config.Decode(file, data)
+	return config.Decode(name, data)
 }
 
 func (c *cli) loadPlan(file, stateDir string) (*planner.Plan, error) {
-	r, err := readPlan(file)
+	r, err := readPlan(file, file)
 	if err != nil {
 		return nil, err
 	}

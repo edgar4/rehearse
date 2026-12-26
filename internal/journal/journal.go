@@ -488,10 +488,7 @@ func (s *Store) FileNames(dir string) ([]string, error) {
 func (s *Store) Exclusive(name string) (io.Closer, error) { return s.acquire(name) }
 
 func writeAtomic(dir *os.Root, name string, b []byte) error {
-	tmp := name + ".tmp"
-	if err := dir.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
+	tmp := name + "." + rand.Text() + ".tmp"
 	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

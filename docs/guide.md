@@ -73,9 +73,9 @@ Press Ctrl-C once to stop a run. It cleans up first. A second time ends the prog
 | 0 | passed: every required check and every objective passed, and cleanup was complete |
 | 1 | failed: a required check was not met |
 | 2 | the plan or the command is not valid; nothing was started |
-| 3 | error: the recovery could not be completed, for example because of a time limit |
+| 3 | error: the recovery could not be completed, for example because of a time limit, or cleanup was incomplete |
 | 4 | failed: all checks passed, but an objective was missed |
-| 5 | refused for safety, or cleanup was incomplete |
+| 5 | refused for safety |
 | 6 | inconclusive: something that was asked for could not be determined |
 | 130 | cancelled |
 

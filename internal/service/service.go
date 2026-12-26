@@ -35,9 +35,10 @@ type Service struct {
 }
 
 type activeRun struct {
-	plan, runID string
-	cancel      context.CancelFunc
-	done        chan struct{}
+	plan, key, runID string
+	cancel           context.CancelFunc
+	decided          chan struct{} // closed once the run is accepted or refused
+	done             chan struct{}
 }
 
 type idempotencyKey struct{ plan, key, runID string }
@@ -67,12 +68,13 @@ func (s *Service) ready(id string) (*planner.Plan, *policy.Host, error) {
 	return p, h, err
 }
 
-// pluginsOf maps the plugins that a plan uses to their digests.
+// pluginsOf maps the plugins that a plan uses to the digests of their
+// manifests, which name the digests of their programs.
 func pluginsOf(p *planner.Plan) map[string]string {
 	out := map[string]string{}
 	for _, a := range p.Adapters {
 		if a.SHA256 != "" {
-			out[a.Name] = a.SHA256
+			out[a.Name] = a.ManifestSHA256
 		}
 	}
 	return out
@@ -97,12 +99,18 @@ func (s *Service) Start(id, key string) (string, error) {
 		s.mu.Unlock()
 		return "", errStopped
 	}
-	if s.active != nil {
+	if a := s.active; a != nil {
 		s.mu.Unlock()
-		return "", errBusy
+		if key == "" || a.key != key {
+			return "", errBusy
+		}
+		// The first request with this key is still being checked.
+		<-a.decided
+		return s.Start(id, key)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &activeRun{plan: id, cancel: cancel, done: make(chan struct{})}
+	a := &activeRun{plan: id, key: key, cancel: cancel, decided: make(chan struct{}), done: make(chan struct{})}
+	defer close(a.decided)
 	s.active = a
 	s.mu.Unlock()
 
@@ -116,15 +124,15 @@ func (s *Service) Start(id, key string) (string, error) {
 		if err == nil {
 			r, err = s.Engine.Run(ctx, p, h, func(runID string) { accepted <- runID })
 		}
+		if r != nil && s.Notify != nil {
+			s.notes.Go(func() { s.Notify.send(r) })
+		}
 		s.mu.Lock()
 		s.active = nil
 		s.mu.Unlock()
 		if err != nil {
 			refused <- err
 			s.Log.Error("the run did not produce a report", "plan", id, "reason", safe(err))
-		}
-		if r != nil && s.Notify != nil {
-			s.notes.Go(func() { s.Notify.send(r) })
 		}
 	}()
 	select {
@@ -271,6 +279,9 @@ func (s *Service) collect(minute time.Time, waiting []string) []string {
 }
 
 func (s *Service) scheduled(id string) {
+	if p, err := s.Plans.Get(id); err != nil || p.Schedule == nil || !p.Schedule.Enabled {
+		return // it was changed while the run was waiting
+	}
 	runID, err := s.Start(id, "")
 	o, lerr := s.Plans.last(id)
 	if lerr != nil {

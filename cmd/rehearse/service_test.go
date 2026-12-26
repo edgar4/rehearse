@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,9 +99,18 @@ func TestServeAndCancel(t *testing.T) {
 	if got := call("GET", "/runs/"+run.RunID); !strings.Contains(got, `"outcome":"cancelled"`) || !strings.Contains(got, `"leftovers":false`) {
 		t.Error(got)
 	}
+	if err := os.Rename(filepath.Join(s.dir, "rehearse.yaml"), filepath.Join(s.dir, "moved.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("GET", "/plans"); !strings.Contains(got, "does not exist") || strings.Contains(got, s.dir) {
+		t.Errorf("a missing plan file: %s", got)
+	}
 	if code := stop(); code != 0 {
 		t.Errorf("serve ended with %d", code)
 	}
+	stranger := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the token went to another program") }))
+	defer stranger.Close()
+	s.write("state/service-address", []byte(strings.TrimPrefix(stranger.URL, "http://")))
 	if r := s.exec("cancel", run.RunID, "--state-dir", "state"); r.exit != 2 {
 		t.Errorf("cancel without a service: %+v", r)
 	}

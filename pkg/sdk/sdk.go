@@ -53,6 +53,7 @@ type Descriptor struct {
 	SourceRefs     []string // IDs of plan sources
 	WorkspacePaths []string // paths inside the workspace; optional ones may be empty
 	HostPaths      []string // host paths that need approval before reading
+	ManifestSHA256 string   // of a plugin
 	EndpointKeys   []string // servers that need approval before contact
 	CredentialKeys []string // names of credentials that the operator supplies
 	PointTimeKey   string   // property that supplies the recovery point time

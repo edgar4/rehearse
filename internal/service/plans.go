@@ -72,11 +72,47 @@ func (p Plans) write(name string, v any) error {
 
 // Register approves a plan as it is now.
 func (p Plans) Register(plan *planner.Plan, file string, a policy.Approvals, s *Schedule, now time.Time) error {
-	return p.Add(Registered{ID: plan.Recovery.Metadata.Name, File: file, SHA256: plan.Digest, Plugins: pluginsOf(plan), Approvals: a, Schedule: s, AddedAt: now.UTC()})
+	id := plan.Recovery.Metadata.Name
+	return p.change(func() error {
+		if err := p.add(Registered{ID: id, File: file, SHA256: plan.Digest, Plugins: pluginsOf(plan), Approvals: a, Schedule: s, AddedAt: now.UTC()}); err != nil {
+			return err
+		}
+		if _, err := p.last(id); err != nil {
+			return p.Store.RemoveFile(occurrenceFile(id))
+		}
+		return nil
+	})
 }
 
-// Add stores a registration or replaces it.
-func (p Plans) Add(r Registered) error {
+// SetSchedule keeps everything else that was approved.
+func (p Plans) SetSchedule(id string, s Schedule) error {
+	return p.change(func() error {
+		r, err := p.Get(id)
+		if err != nil {
+			return err
+		}
+		r.Schedule = &s
+		return p.add(r)
+	})
+}
+
+// change keeps other processes from changing registrations at the same time.
+func (p Plans) change(f func() error) error {
+	for range 100 {
+		l, err := p.Store.Exclusive("plans")
+		if err == nil {
+			defer l.Close()
+			return f()
+		}
+		if !errors.Is(err, journal.ErrActive) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return spec.NewError(spec.CodeJournalError, "another process is changing the registered plans")
+}
+
+func (p Plans) add(r Registered) error {
 	if !planID.MatchString(r.ID) || !filepath.IsAbs(r.File) {
 		return spec.NewError(spec.CodeConfigInvalid, "the plan cannot be registered")
 	}
@@ -130,6 +166,10 @@ func (p Plans) List() ([]Registered, error) {
 }
 
 func (p Plans) Remove(id string) error {
+	return p.change(func() error { return p.remove(id) })
+}
+
+func (p Plans) remove(id string) error {
 	if _, err := p.Get(id); spec.CodeOf(err) == spec.CodeReferenceInvalid {
 		return err
 	}

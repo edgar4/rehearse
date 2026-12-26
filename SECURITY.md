@@ -21,6 +21,7 @@ Only the newest version gets fixes while the project is in early development.
 ## What it does not protect against
 
 - **Weak container boundaries.** Containers share the kernel. A hostile application could break out. Use trusted applications on a dedicated machine.
+- **Other web servers on the same machine.** Browsers send the dashboard cookie to every port of this machine. Do not open a local web page that you do not trust while you are signed in, and sign out when you are done.
 - **Hostile plugins.** A plugin is a program that runs as your user. Rehearse pins its exact content and removes your environment variables, but does not confine it.
 - **Other programs of the same user.** They can read the state folder, including the dashboard token.
 - **An untrustworthy backup system.** Rehearse takes the age of a backup from its metadata and cannot check it independently.

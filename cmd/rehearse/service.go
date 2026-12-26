@@ -190,7 +190,7 @@ func (c *cli) service(name, listen string, args []string) error {
 
 	s := &service.Service{Engine: e, Plans: service.Plans{Store: e.Store}, Notify: notifier, Now: time.Now, Log: log,
 		Load: func(file string) (*planner.Plan, error) {
-			r, err := readPlan(file)
+			r, err := readPlan(file, filepath.Base(file))
 			if err != nil {
 				return nil, err
 			}
@@ -239,6 +239,12 @@ func (c *cli) cancel(args []string) error {
 	defer store.Close()
 	if _, err := store.Load(pos[0]); err != nil {
 		return err
+	}
+	// The stored address outlives a crash, and the token must not go to
+	// whatever listens there now.
+	if only, err := store.Exclusive("service"); err == nil {
+		only.Close()
+		return spec.NewError(spec.CodeReferenceInvalid, "no service is running for this state folder")
 	}
 	address, err := service.Address(store)
 	if err != nil {

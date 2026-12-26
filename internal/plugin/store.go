@@ -301,6 +301,7 @@ func (s *Store) load(name string) (*installed, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.ManifestSHA256 = t.ManifestSHA256
 	return &installed{store: s, manifest: m, desc: d, program: filepath.Join(dir, s.program()), digest: t.ExecutableSHA256}, nil
 }
 

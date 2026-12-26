@@ -133,10 +133,23 @@ func (l *lab) wait() {
 func TestRunsOfRegisteredPlans(t *testing.T) {
 	l := newLab(t)
 	l.hold = make(chan struct{})
-	id, err := l.Start(l.id, "key")
-	if err != nil {
-		t.Fatal(err)
+	early := make(chan string)
+	for range 4 {
+		go func() {
+			id, err := l.Start(l.id, "key")
+			if err != nil {
+				t.Error(err)
+			}
+			early <- id
+		}()
 	}
+	id := <-early
+	for range 3 {
+		if other := <-early; other != id {
+			t.Errorf("the same key started %s and %s", id, other)
+		}
+	}
+	var err error
 	if again, err := l.Start(l.id, "key"); err != nil || again != id {
 		t.Errorf("same key: %s, %v", again, err)
 	}
@@ -453,8 +466,18 @@ func TestAPIRun(t *testing.T) {
 			t.Errorf("%.60s: %+v", body, r)
 		}
 	}
+	if err := c.Engine.Store.WriteFile(occurrenceFile(c.id), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Plans.last(c.id); err == nil {
+		t.Error("a damaged occurrence was accepted")
+	}
 	if p, _ := c.Plans.Get(c.id); p.Schedule == nil || p.Schedule.Timezone != "Europe/Berlin" || p.File != c.file() {
 		t.Errorf("stored = %+v", p)
+	}
+	c.register(&Schedule{Cron: "0 3 * * *", Timezone: "UTC", Enabled: true})
+	if _, err := c.Plans.last(c.id); err != nil {
+		t.Errorf("registering again did not repair the schedule: %v", err)
 	}
 	for _, p := range []string{"/plans", "/plans/" + c.id, "/schedules", "/adapters", "/runs?limit=1&plan=" + c.id} {
 		if r := c.do("GET", prefix+p, "", ok); r.status != 200 || strings.Contains(r.body, c.dir) {
