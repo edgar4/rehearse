@@ -48,9 +48,12 @@ func (a Adapter) Main() {
 
 type server struct {
 	Adapter
-	mu     sync.Mutex
-	out    io.Writer
-	cancel map[string]context.CancelFunc
+	mu      sync.Mutex
+	out     io.Writer
+	cancel  map[string]context.CancelFunc
+	version string
+	next    int
+	waiting map[string]chan *Message
 }
 
 func (s *server) send(m Message) {
@@ -65,13 +68,12 @@ func (s *server) fail(id string, code int, message string, data *ErrorData) {
 
 // Serve handles requests until shutdown or the end of the input.
 func (a Adapter) Serve(in io.Reader, out io.Writer) error {
-	s := &server{Adapter: a, out: out, cancel: map[string]context.CancelFunc{}}
+	s := &server{Adapter: a, out: out, cancel: map[string]context.CancelFunc{}, waiting: map[string]chan *Message{}}
 	ctx, stop := context.WithCancel(context.Background())
 	var busy sync.WaitGroup
 	defer busy.Wait()
 	defer stop()
 	r := NewReader(in)
-	ready := false
 	for {
 		m, err := r.Read()
 		if err == io.EOF {
@@ -95,19 +97,31 @@ func (a Adapter) Serve(in io.Reader, out io.Writer) error {
 		id := *m.ID
 		switch {
 		case m.Method == "":
-			s.fail(id, codeInvalid, "a request was expected", nil)
+			s.mu.Lock()
+			answer := s.waiting[id]
+			delete(s.waiting, id)
+			s.mu.Unlock()
+			if answer == nil {
+				s.fail(id, codeInvalid, "a request was expected", nil)
+				continue
+			}
+			answer <- m
 		case m.Method == MethodInitialize:
 			var p InitializeParams
-			if Decode(m.Params, &p) != nil || !slices.Contains(p.ProtocolVersions, ProtocolVersion) {
+			at := -1
+			if Decode(m.Params, &p) == nil {
+				at = slices.IndexFunc(ProtocolVersions, func(v string) bool { return slices.Contains(p.ProtocolVersions, v) })
+			}
+			if at < 0 {
 				s.fail(id, codeInvalid, "this protocol version is not supported", &ErrorData{Code: spec.CodeVersionUnsupported})
 				continue
 			}
-			ready = true
-			s.result(id, InitializeResult{ProtocolVersion, a.Name, a.Kind, a.Version, append([]string{}, a.Capabilities...), a.Idempotent})
+			s.version = ProtocolVersions[at]
+			s.result(id, InitializeResult{s.version, a.Name, a.Kind, a.Version, append([]string{}, a.Capabilities...), a.Idempotent})
 		case m.Method == MethodShutdown:
 			s.result(id, struct{}{})
 			return nil
-		case !ready:
+		case s.version == "":
 			s.fail(id, codeInvalid, "initialize must come first", nil)
 		default:
 			var p Params
@@ -115,6 +129,7 @@ func (a Adapter) Serve(in io.Reader, out io.Writer) error {
 				s.fail(id, codeInvalid, "the parameters are not valid", nil)
 				continue
 			}
+			p.runtime = &Runtime{s}
 			call := s.method(m.Method)
 			if call == nil {
 				s.fail(id, codeUnknownMethod, "this adapter has no such method", nil)

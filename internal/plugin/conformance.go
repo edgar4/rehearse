@@ -23,6 +23,8 @@ type Trial struct {
 	Config    json.RawMessage // nil limits the test to the protocol itself
 	Workspace string          // folder with sample files for a step or check
 	Artifact  string          // sample backup for a step
+	// Credential reads a secret that the sample config names.
+	Credential func(name string) ([]byte, error)
 }
 
 // Outcome is the result of one conformance case.
@@ -80,6 +82,16 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 	}
 	hello := func(x *session) error { return x.handshake(ctx) }
 	try("describes itself like the manifest", hello)
+	if versions := p.protocols(); len(versions) > 1 {
+		for _, v := range versions {
+			try("speaks protocol "+v+" alone", func(x *session) error {
+				one, m := *x.p, *x.p.manifest
+				m.ProtocolVersions, one.manifest = []string{v}, &m
+				x.p = &one
+				return hello(x)
+			})
+		}
+	}
 	try("refuses unknown protocol versions", func(x *session) error {
 		return refused(x.request(ctx, plugin.MethodInitialize, "", plugin.InitializeParams{ProtocolVersions: []string{"0"}, RunID: x.runID}, &plugin.InitializeResult{}))
 	})
@@ -230,7 +242,7 @@ func openHost(path string) (*os.File, error) {
 
 func conformSource(ctx context.Context, s source, t Trial, tmp string, record func(string, error) bool) {
 	const limit = 1 << 30
-	req := sdk.DiscoverRequest{RunID: "run-conformance", Config: t.Config, Open: openHost, MaxBytes: limit}
+	req := sdk.DiscoverRequest{RunID: "run-conformance", Config: t.Config, Open: openHost, MaxBytes: limit, Credential: t.Credential}
 	first, err := s.Discover(ctx, req)
 	if !record("finds a backup", err) {
 		return
@@ -241,7 +253,7 @@ func conformSource(ctx context.Context, s source, t Trial, tmp string, record fu
 	}
 	record("finds the same backup again", err)
 	scratch := func() (string, error) { return os.MkdirTemp(tmp, "fetch-") }
-	record("copies the backup that it announced", s.Fetch(ctx, sdk.FetchRequest{RunID: req.RunID, Config: t.Config, Open: openHost, Point: first, Dest: io.Discard, Scratch: scratch}))
+	record("copies the backup that it announced", s.Fetch(ctx, sdk.FetchRequest{RunID: req.RunID, Config: t.Config, Open: openHost, Point: first, Dest: io.Discard, Scratch: scratch, Credential: t.Credential}))
 }
 
 func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record func(string, error) bool) {
@@ -253,18 +265,36 @@ func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record 
 			return
 		}
 	}
+	space := &trialSpace{trial: t}
 	if p.desc.Kind == sdk.KindCheck {
+		h, err := p.host(space, t.Config, "")
 		var r plugin.VerifyResult
-		err := p.operation(ctx, plugin.MethodVerify, params, &r)
+		if err == nil {
+			err = p.operationWith(ctx, plugin.MethodVerify, params, &r, h)
+		}
+		if h != nil {
+			// Without a real service only the conversation can be judged.
+			record("reaches a result", err)
+			return
+		}
 		if err == nil && r.Status != "passed" {
 			err = errors.New("the check did not pass with the sample")
 		}
 		record("passes with the sample", err)
 		return
 	}
+	if params.Credentials, err = p.credentials(t.Config, t.Credential); err != nil {
+		record("runs with the sample", err)
+		return
+	}
+	artifact, err := filepath.Abs(t.Artifact)
+	if err != nil {
+		record("runs with the sample", err)
+		return
+	}
 	for _, key := range p.desc.SourceRefs {
 		if id := p.property(t.Config, key); id != "" {
-			params.Artifacts[id] = t.Artifact
+			params.Artifacts[id] = artifact
 		}
 	}
 	if p.manifest.Permissions.WriteWorkspace {
@@ -273,5 +303,9 @@ func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record 
 			return
 		}
 	}
-	record("runs with the sample", p.operation(ctx, plugin.MethodRun, params, &struct{}{}))
+	h, err := p.host(space, t.Config, params.Output)
+	if err == nil {
+		err = p.operationWith(ctx, plugin.MethodRun, params, &struct{}{}, h)
+	}
+	record("runs with the sample", err)
 }

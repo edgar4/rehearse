@@ -32,6 +32,7 @@ const (
 	// Released versions never change.
 	PlanV1Alpha1   = "v1alpha1/recovery-plan.schema.json"
 	ReportV1Alpha1 = "v1alpha1/report.schema.json"
+	Manifest1      = "v1alpha1/adapter-manifest.schema.json"
 )
 
 // Bytes returns one embedded document by file name.

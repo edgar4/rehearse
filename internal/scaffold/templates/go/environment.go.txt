@@ -1,0 +1,72 @@
+// Command NAME is an environment for Thawtest.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
+)
+
+func main() {
+	plugin.Adapter{
+		Name: "NAME", Kind: "environment", Version: "0.1.0", Idempotent: true,
+		Capabilities: []string{sdk.CapWorkspaceContainment, sdk.CapCleanupOwnership, sdk.CapLimitsBytes, sdk.CapLimitsFiles},
+		Prepare:      prepare, Inspect: inspect, Destroy: destroy,
+	}.Main()
+}
+
+func folder(p plugin.Params) string { return filepath.Join(p.DataDir, p.RunID) }
+func mark(p plugin.Params) string   { return folder(p) + ".owner" }
+
+// prepare creates a new, empty and private folder. The mark with the token
+// comes first and goes last, so that an interrupted run can always be
+// recognized.
+func prepare(_ context.Context, p plugin.Params) (plugin.PrepareResult, error) {
+	f, err := os.OpenFile(mark(p), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return plugin.PrepareResult{}, err
+	}
+	_, err = f.WriteString(p.Token)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return plugin.PrepareResult{}, err
+	}
+	return plugin.PrepareResult{Path: folder(p)}, os.Mkdir(folder(p), 0o700)
+}
+
+func inspect(_ context.Context, p plugin.Params) (plugin.InspectResult, error) {
+	owner, err := os.ReadFile(mark(p))
+	owned := sdk.OwnershipUnproven
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if _, err := os.Lstat(folder(p)); errors.Is(err, fs.ErrNotExist) {
+			owned = sdk.OwnershipAbsent
+		}
+	case err != nil:
+		return plugin.InspectResult{}, err
+	case subtle.ConstantTimeCompare(owner, []byte(p.Token)) == 1:
+		owned = sdk.OwnershipProven
+	}
+	return plugin.InspectResult{Ownership: string(owned)}, nil
+}
+
+// destroy deletes only what carries the same token. Repeating it succeeds.
+func destroy(ctx context.Context, p plugin.Params) error {
+	owned, err := inspect(ctx, p)
+	if err != nil || owned.Ownership == string(sdk.OwnershipAbsent) {
+		return err
+	}
+	if owned.Ownership != string(sdk.OwnershipProven) {
+		return spec.NewError(spec.CodeCleanupIncomplete, "the folder belongs to another run")
+	}
+	if err := os.RemoveAll(folder(p)); err != nil {
+		return err
+	}
+	return os.Remove(mark(p))
+}

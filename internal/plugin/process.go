@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/edgar4/thawtest/pkg/plugin"
@@ -27,6 +28,7 @@ const (
 	startTimeout = 10 * time.Second
 	grace        = 2 * time.Second
 	maxProgress  = 10_000
+	maxAsked     = 10_000
 	maxDiagnosis = 64 << 10
 )
 
@@ -83,11 +85,14 @@ type session struct {
 	cmd      *exec.Cmd
 	group    *group
 	in       io.WriteCloser
+	writing  sync.Mutex
+	version  string
 	frames   chan frame
 	done     chan struct{}
 	tmp      string
 	next     int
 	progress int
+	asked    int
 	// Diagnostics is what the plugin wrote to standard error. It is shown to
 	// adapter authors and never recorded.
 	diagnostics *head
@@ -178,15 +183,28 @@ func (s *session) handshake(ctx context.Context) error {
 	c, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	var r plugin.InitializeResult
-	err := s.request(c, plugin.MethodInitialize, "", plugin.InitializeParams{ProtocolVersions: []string{plugin.ProtocolVersion}, RunID: s.runID, EngineVersion: s.p.store.EngineVersion}, &r)
+	offered := s.p.protocols()
+	err := s.request(c, plugin.MethodInitialize, "", plugin.InitializeParams{ProtocolVersions: offered, RunID: s.runID, EngineVersion: s.p.store.EngineVersion}, &r)
 	m := s.p.manifest
 	switch {
 	case err != nil && c.Err() != nil && ctx.Err() == nil:
 		err = spec.NewError(spec.CodeTimeout, "the plugin did not answer in time after its start")
-	case err == nil && (r.ProtocolVersion != plugin.ProtocolVersion || r.Name != m.Name || r.Kind != m.Kind || r.Version != m.Version || r.Idempotent != m.Idempotent || !same(r.Capabilities, m.Capabilities)):
+	case err == nil && (!slices.Contains(offered, r.ProtocolVersion) || r.Name != m.Name || r.Kind != m.Kind || r.Version != m.Version || r.Idempotent != m.Idempotent || !same(r.Capabilities, m.Capabilities)):
 		err = spec.NewError(spec.CodePluginProtocolError, "the plugin describes itself differently than its approved manifest")
 	}
+	s.version = r.ProtocolVersion
 	return err
+}
+
+// protocols are the versions that the plugin and this program speak.
+func (p *installed) protocols() []string {
+	return slices.DeleteFunc(slices.Clone(plugin.ProtocolVersions), func(v string) bool { return !slices.Contains(p.manifest.ProtocolVersions, v) })
+}
+
+func (s *session) write(m plugin.Message) error {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	return plugin.Write(s.in, m)
 }
 
 func same(a, b []string) bool {
@@ -194,9 +212,14 @@ func same(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// request sends one request and waits for its answer. When ctx ends, the
-// plugin gets a moment to stop by itself.
 func (s *session) request(ctx context.Context, method, operation string, params, result any) error {
+	return s.converseWith(ctx, method, operation, params, result, nil)
+}
+
+// converseWith sends one request and waits for its answer. Until then, the
+// plugin may ask host for things. When ctx ends, the plugin gets a moment to
+// stop by itself.
+func (s *session) converseWith(ctx context.Context, method, operation string, params, result any, host *host) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -208,7 +231,11 @@ func (s *session) request(ctx context.Context, method, operation string, params,
 	}
 	// Writing can block if the plugin does not read.
 	sent := make(chan error, 1)
-	go func() { sent <- plugin.Write(s.in, plugin.Message{ID: &id, Method: method, Params: b}) }()
+	go func() { sent <- s.write(plugin.Message{ID: &id, Method: method, Params: b}) }()
+	busy, stop := context.WithCancel(ctx)
+	var asked sync.WaitGroup
+	defer asked.Wait()
+	defer stop()
 	var late <-chan time.Time
 	cancelled := ctx.Done()
 	for {
@@ -223,7 +250,7 @@ func (s *session) request(ctx context.Context, method, operation string, params,
 			late = time.After(grace)
 			if operation != "" && sent == nil {
 				b, _ := json.Marshal(plugin.CancelParams{OperationID: operation})
-				go plugin.Write(s.in, plugin.Message{Method: plugin.NotifyCancel, Params: b})
+				go s.write(plugin.Message{Method: plugin.NotifyCancel, Params: b})
 			}
 		case <-late:
 			return ctx.Err()
@@ -236,6 +263,17 @@ func (s *session) request(ctx context.Context, method, operation string, params,
 					return spec.NewError(spec.CodePluginProtocolError, "the plugin ended without an answer")
 				}
 				return errProtocol
+			}
+			if f.m.Method != "" && f.m.ID != nil && host != nil && s.version != plugin.ProtocolVersion1 {
+				if s.asked++; s.asked > maxAsked {
+					return spec.NewError(spec.CodeLimitExceeded, "the plugin sent too many requests")
+				}
+				asked.Go(func() {
+					m := host.answer(busy, f.m)
+					// Writing can block if the plugin does not read.
+					go s.write(m)
+				})
+				continue
 			}
 			if f.m.Method != "" {
 				if err := s.notified(f.m, operation); err != nil {
@@ -293,13 +331,15 @@ var reported = map[spec.Code]string{
 func (s *session) translate(e *plugin.Error) error {
 	code := spec.CodeAdapterError
 	message := "the plugin reported an error"
+	retryable := false
 	if e.Data != nil {
+		retryable = e.Data.Retryable
 		if m, ok := reported[e.Data.Code]; ok {
 			code, message = e.Data.Code, m
 		}
 	}
 	s.p.store.Log.Warn("message from a plugin", "plugin", s.p.desc.Name, "message", shorten(e.Message))
-	return spec.NewError(code, message)
+	return &spec.Error{Code: code, Message: message, Retryable: retryable}
 }
 
 func shorten(s string) string {

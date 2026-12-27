@@ -22,6 +22,7 @@ An internal review of the whole code against the [threat model](https://github.c
 | Unapproved images or hosts | digests, `--trust-image`, `--dedicated-host`, local engine only | `TestApplicationRefusals`, `TestEnginesOnOtherMachinesAreRefused` |
 | Writes through a SQL check | one query inside `COPY (…)`, read-only role and transaction | `TestSQLCannotLeaveItsReadOnlyQuery`, `TestSQLQuery` |
 | Changed or misbehaving plugins | pinned digests, strict framing, process groups or job objects | `TestInstalledPluginsMustStayUnchanged`, `TestMisbehavior`, `TestNoProcessSurvives` |
+| A plugin that asks for more than the plan approves | requests are checked against the manifest, the approved images and the settings; no Docker access is handed over | `TestRuntimeOfAPlugin` |
 | Secrets in logs and reports | fixed messages | `TestNothingSensitiveIsRecorded`, `TestAdapterCrashAndRawErrorsStayInside` |
 | Cleanup deletes something else | ownership token, inspected before and after | `TestCrashes`, `TestDestroyNeedsProof`, `TestCleanupRefusesForeignAndActiveWorkspaces` |
 | Other users read the state | mode 0700, or a protected DACL on Windows | `TestPrivateFoldersAreRecognized`, `TestSharedStateFolderIsRefused` |

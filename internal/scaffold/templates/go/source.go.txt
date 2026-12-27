@@ -1,0 +1,54 @@
+// Command NAME is a source for Thawtest.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/spec"
+)
+
+func main() {
+	plugin.Adapter{Name: "NAME", Kind: "source", Version: "0.1.0", Idempotent: true, Discover: discover, Fetch: fetch}.Main()
+}
+
+// discover selects one backup and writes nothing. RecoveredAt is the moment
+// that the backup represents; leave it out if it is unknown. With a credential
+// role, p.Credentials holds the secret.
+func discover(_ context.Context, p plugin.Params) (plugin.Point, error) {
+	f, err := os.Open(p.HostPaths["path"])
+	if err != nil {
+		return plugin.Point{}, spec.NewError(spec.CodeSourceUnavailable, "the backup cannot be opened")
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	sum := hex.EncodeToString(h.Sum(nil))
+	return plugin.Point{ID: "sha256:" + sum, SizeBytes: n, SHA256: sum, Locator: sum}, err
+}
+
+// fetch copies exactly the backup that discover selected.
+func fetch(_ context.Context, p plugin.Params) error {
+	in, err := os.Open(p.HostPaths["path"])
+	if err != nil {
+		return spec.NewError(spec.CodeSourceUnavailable, "the backup cannot be opened")
+	}
+	defer in.Close()
+	out, err := os.Create(p.Destination)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(out, h), in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && hex.EncodeToString(h.Sum(nil)) != p.Point.Locator {
+		err = spec.NewError(spec.CodeSourceChanged, "the backup changed")
+	}
+	return err
+}

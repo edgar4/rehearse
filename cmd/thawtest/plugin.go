@@ -19,6 +19,7 @@ import (
 	"github.com/edgar4/thawtest/internal/journal"
 	"github.com/edgar4/thawtest/internal/plugin"
 	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/internal/scaffold"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
@@ -43,6 +44,10 @@ func (c *cli) plugin(args []string) error {
 		return usageError("choose an action")
 	}
 	switch args[0] {
+	case "new":
+		return c.pluginNew(args[1:])
+	case "seal":
+		return c.pluginSeal(args[1:])
 	case "install":
 		return c.pluginInstall(args[1:])
 	case "remove":
@@ -50,7 +55,43 @@ func (c *cli) plugin(args []string) error {
 	case "test":
 		return c.pluginTest(args[1:])
 	}
-	return usageError("the actions are install, remove and test")
+	return usageError("the actions are new, seal, test, install and remove")
+}
+
+func (c *cli) pluginNew(args []string) error {
+	var kind, language, dir string
+	pos, err := c.parse("plugin new", args, 1, func(fs *flag.FlagSet) {
+		fs.StringVar(&kind, "kind", "", "what to write: "+strings.Join(scaffold.Kinds, ", "))
+		fs.StringVar(&language, "language", "", strings.Join(scaffold.Languages, " or "))
+		fs.StringVar(&dir, "dir", "", "new `folder` (default: the last part of the name)")
+	})
+	if err != nil {
+		return err
+	}
+	if kind == "" || language == "" {
+		return usageError("--kind and --language are needed")
+	}
+	if dir == "" {
+		dir = pos[0][strings.LastIndex(pos[0], ".")+1:]
+	}
+	next, err := scaffold.New(dir, pos[0], kind, language, version)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.stdout, "Created %s. Next:\n\n  cd %s\n  %s\n", dir, dir, strings.Join(next, "\n  "))
+	return nil
+}
+
+func (c *cli) pluginSeal(args []string) error {
+	pos, err := c.parse("plugin seal", args, 1, nil)
+	if err != nil {
+		return err
+	}
+	if err := plugin.Seal(pos[0]); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stdout, "The manifest now names this exact program. Repeat this after every build.")
+	return nil
 }
 
 func describeManifest(m *spec.Manifest) string {
@@ -63,6 +104,7 @@ func describeManifest(m *spec.Manifest) string {
 		{m.Permissions.ReadWorkspace, "read restored files"},
 		{m.Permissions.WriteWorkspace, "add files to the workspace"},
 		{m.Permissions.Network, "use the network"},
+		{m.Permissions.ExecutionScoped, "start approved images in the recovery environment"},
 	} {
 		if p.on {
 			may = append(may, p.what)
@@ -155,11 +197,13 @@ func needs(store *journal.Store, adapter string) (string, error) {
 func (c *cli) pluginTest(args []string) error {
 	var configFile, format string
 	var t plugin.Trial
+	var a approvals
 	approve := false
 	pos, err := c.parse("plugin test", args, 1, func(fs *flag.FlagSet) {
 		formatFlag(fs, &format)
 		fs.StringVar(&configFile, "config", "", "JSON `file` with a sample config; without it only the protocol is tested")
 		fs.StringVar(&t.Workspace, "workspace", "", "`folder` with sample restored files, for steps and checks")
+		fs.Var(&a.credentials, "credential", "supply a credential that the sample config names, as `NAME=FILE` (repeatable)")
 		fs.StringVar(&t.Artifact, "backup", "", "sample backup `file`, for steps")
 		fs.BoolVar(&approve, "approve", false, "trust this program and start it")
 	})
@@ -173,6 +217,11 @@ func (c *cli) pluginTest(args []string) error {
 		return spec.NewError(spec.CodePolicyDenied, "the test starts the program with all rights of your user; confirm that with --approve")
 	}
 	t.Manifest = pos[0]
+	host, err := a.host(t.Manifest)
+	if err != nil {
+		return err
+	}
+	t.Credential = host.Credential
 	if configFile != "" {
 		m, _, err := plugin.ReadManifest(t.Manifest)
 		if err != nil {

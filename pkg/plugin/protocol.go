@@ -6,6 +6,9 @@
 // Messages are JSON-RPC 2.0 objects, one per line, over standard input and
 // output. A process serves one operation: initialize, validate, preflight,
 // the operation itself, shutdown.
+//
+// Protocol 2 adds credentials, and requests from the plugin to Thawtest while
+// step.run or check.verify is active, which use the recovery environment.
 package plugin
 
 import (
@@ -22,10 +25,18 @@ import (
 )
 
 const (
-	ProtocolVersion = "1"
-	MaxFrameBytes   = 1 << 20
-	MaxDepth        = 32
+	ProtocolVersion  = "2"
+	ProtocolVersion1 = "1"
+	MaxFrameBytes    = 1 << 20
+	MaxDepth         = 32
+
+	// MaxChunk limits what a program prints and what a service answers, so
+	// that it fits into a message.
+	MaxChunk = 512 << 10
 )
+
+// ProtocolVersions lists what this package speaks, the newest first.
+var ProtocolVersions = []string{ProtocolVersion, ProtocolVersion1}
 
 const (
 	MethodInitialize = "initialize"
@@ -39,6 +50,12 @@ const (
 	MethodRun        = "step.run"
 	MethodVerify     = "check.verify"
 	MethodShutdown   = "shutdown"
+
+	// These go from the plugin to Thawtest.
+	MethodStartService = "runtime.startService"
+	MethodWaitPort     = "runtime.waitPort"
+	MethodExec         = "runtime.exec"
+	MethodExchange     = "runtime.exchange"
 
 	NotifyCancel   = "cancel"
 	NotifyProgress = "event.progress"
@@ -112,6 +129,75 @@ type Params struct {
 	Token string `json:"token,omitempty"`
 	// DataDir is a private folder that an environment may use between runs.
 	DataDir string `json:"dataDir,omitempty"`
+	// Credentials maps config properties to secrets. Only protocol 2 has it.
+	Credentials map[string]string `json:"credentials,omitempty"`
+
+	runtime *Runtime
+}
+
+// StartServiceParams describe a container that other services reach by name.
+type StartServiceParams struct {
+	Name string `json:"name"`
+	// Image must be the value of a config property with the role image.
+	Image   string            `json:"image"`
+	Command []string          `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	User    string            `json:"user,omitempty"`
+	// Files are copied from the workspace and mounted read-only.
+	Files []ServiceFiles `json:"files,omitempty"`
+	// Scratch are writable in-memory folders; everything else is read-only.
+	Scratch []Scratch `json:"scratch,omitempty"`
+}
+
+type ServiceFiles struct {
+	Path   string `json:"path"`   // in the workspace
+	Target string `json:"target"` // absolute path in the container
+}
+
+type Scratch struct {
+	Target string `json:"target"`
+	Bytes  int64  `json:"bytes"`
+}
+
+type WaitPortParams struct {
+	Service string `json:"service"`
+	Port    int    `json:"port"`
+}
+
+type ExecParams struct {
+	Service string            `json:"service"`
+	Command []string          `json:"command"`
+	Env     map[string]string `json:"env,omitempty"`
+	Stdin   *Input            `json:"stdin,omitempty"`
+	// MaxOutput is at most MaxChunk, which is also the default.
+	MaxOutput int64 `json:"maxOutput,omitempty"`
+}
+
+// Input names exactly one thing that a program reads from standard input.
+// Thawtest passes it on, so its size does not matter.
+type Input struct {
+	Artifact string `json:"artifact,omitempty"` // ID of a source in the config
+	File     string `json:"file,omitempty"`     // path in the workspace
+	Output   string `json:"output,omitempty"`   // path below the output folder
+	Text     string `json:"text,omitempty"`
+	Gzip     bool   `json:"gzip,omitempty"` // decompress it first
+}
+
+// ExecResult is the answer to runtime.exec. Bytes are Base64 in JSON.
+type ExecResult struct {
+	ExitCode int    `json:"exitCode"`
+	Stdout   []byte `json:"stdout"`
+}
+
+type ExchangeParams struct {
+	Service     string `json:"service"`
+	Port        int    `json:"port"`
+	Request     []byte `json:"request"`
+	MaxResponse int64  `json:"maxResponse,omitempty"`
+}
+
+type ExchangeResult struct {
+	Response []byte `json:"response"`
 }
 
 type Point struct {

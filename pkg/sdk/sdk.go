@@ -1,6 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package sdk is the interface between the engine and adapters.
+//
+// An adapter is one of four kinds: Source, Environment, Step or Check. The
+// engine calls them in this order, and each call at most once per run unless
+// its documentation says otherwise:
+//
+//	Describe                       at any time, also without a run
+//	Source.Discover                for every source, before anything is written
+//	Environment.Prepare            once
+//	Source.Fetch                   for every source
+//	Step.Run, Check.Verify         as their dependencies allow
+//	Environment.Inspect, Destroy   once, and again by thawtest cleanup
+//
+// These rules hold for every call that has a context:
+//
+//   - It returns soon after ctx is done. Its deadline is the timeout of the
+//     task or of the run, whichever is earlier.
+//   - It starts no program on the host, and leaves nothing running or open.
+//   - It returns a *spec.Error with a fixed code where one fits. Any other
+//     error becomes ADAPTER_ERROR, and its text is not reported.
+//   - Messages contain no secrets, restored data or absolute paths.
+//   - Nothing is retried. A failed or interrupted call can have had an effect,
+//     which only Destroy removes.
+//
+// Calls for different tasks may come from different goroutines, so an adapter
+// keeps no state between them.
 package sdk
 
 import (
@@ -63,12 +88,17 @@ type Descriptor struct {
 	// set aside for recovery tests.
 	DedicatedHost bool
 
+	// Deprecated says why the adapter should be replaced. Plans that use it get
+	// a warning.
+	Deprecated string
+
 	// SHA256 is the approved digest of an adapter that is its own program. It
 	// is empty for adapters inside this program.
 	SHA256 string
 }
 
 type Adapter interface {
+	// Describe has no side effects and always returns the same.
 	Describe() Descriptor
 }
 
@@ -76,11 +106,14 @@ type Adapter interface {
 // reading. It refuses links and anything outside the approved folders.
 type OpenHostFunc func(path string) (*os.File, error)
 
+// Source finds a backup and copies it. It never changes the place that it reads.
 type Source interface {
 	Adapter
 	// Discover selects one immutable recovery point without writing anything.
+	// It reports a time only if the backup or its catalog states one.
 	Discover(ctx context.Context, req DiscoverRequest) (Point, error)
-	// Fetch copies exactly that point to req.Dest, or fails.
+	// Fetch copies exactly that point to req.Dest, or fails with
+	// SOURCE_CHANGED if it is no longer the same.
 	Fetch(ctx context.Context, req FetchRequest) error
 }
 
@@ -117,9 +150,15 @@ type Point struct {
 	ConsistencyGroup string
 }
 
+// Environment makes the place in which a run restores. It claims in Provides
+// only what it enforces itself.
 type Environment interface {
 	Adapter
+	// Prepare creates something new and empty that carries the token of the
+	// identity, or leaves only what Destroy can find by it.
 	Prepare(ctx context.Context, req PrepareRequest) (Workspace, error)
+	// Inspect tells whether the resource exists and carries the token. It
+	// changes nothing.
 	Inspect(ctx context.Context, id Identity) (Ownership, error)
 	// Destroy removes the resource only if Inspect would report OwnershipProven.
 	// Destroying an absent resource succeeds.
@@ -225,8 +264,11 @@ type LocalWorkspace interface {
 	Remaining() (bytes, files int64)
 }
 
+// Step changes the workspace or the running services.
 type Step interface {
 	Adapter
+	// Run returns nil only when its effect is complete, so that a dependent
+	// task can rely on it.
 	Run(ctx context.Context, req StepRequest) error
 }
 
@@ -234,8 +276,11 @@ type StepRequest struct {
 	RunID     string
 	Config    json.RawMessage
 	Workspace Workspace
+	// Credential returns a secret that the operator supplied under this name.
+	Credential func(name string) ([]byte, error)
 }
 
+// Check observes and changes nothing.
 type Check interface {
 	Adapter
 	// Verify returns nil if the assertion holds and an ASSERTION_FAILED error
