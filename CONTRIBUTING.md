@@ -2,6 +2,7 @@
 
 Run `make check` before you open a pull request. It checks the format, runs `go vet` and all tests, and builds the program.
 
+- Keep to the [requirements](docs/decisions.md#requirements). They are non-negotiable.
 - Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.
 - Use only synthetic data in tests and examples.
 - Prefer the standard library. Explain every new dependency.

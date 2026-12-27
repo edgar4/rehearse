@@ -5,6 +5,23 @@ description: The architecture decision records of Thawtest, with their status an
 
 # Design decisions
 
+## Requirements
+
+These are non-negotiable. A change that breaks one is not accepted, and no decision below may contradict them.
+
+| Principle | Requirement | Ensured by |
+|---|---|---|
+| Portability | No mandatory cloud provider, database or container runtime. | ADR 005, 006, 009, 016 |
+| Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007 |
+| Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 010 |
+| Safety | Recovery environments are isolated from production. | ADR 005, 006, 015 |
+| Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017 |
+| Transparency | Every recovery stage produces measurable evidence. | ADR 008, 011, 014 |
+| Independence | No mandatory accounts, licensing servers or external APIs. | ADR 002, 013 |
+| Openness | Every feature is open source. | ADR 002 |
+
+## Decision records
+
 Architecture decision records (ADRs). All were accepted on 2026-12-26 and describe what is implemented, unless the status says otherwise. A decision is changed by a new, dated record that names the one it replaces, never by an implementation change alone.
 
 | ADR | Decision | Reason | Consequence |
