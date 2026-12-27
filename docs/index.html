@@ -1,84 +1,253 @@
 ---
-title: find out if your backups restore
+title: prove your backups restore
 home: true
 ---
 <section class="hero">
-  <h1>Find out if your backups restore, before you need them.</h1>
-  <p class="lead">Thawtest is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again.</p>
-  <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a href="{{ site.repository_url }}">See the code on GitHub</a></p>
-  <img class="score" src="{{ '/assets/score.svg' | relative_url }}" alt="" width="1136" height="74">
-</section>
+  <div class="wrap">
+    <h1>Prove your backups restore.</h1>
+    <p class="lead">Thawtest is a free command-line tool. It restores your backup in a private, temporary place, checks the data, times the recovery and deletes the copy. Run it tonight, and every night after.</p>
+    <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a> <a class="button quiet" href="{{ site.repository_url }}">See the code on GitHub</a></p>
 
-<section class="split">
-  <div>
-    <h2>Try it in one minute</h2>
-    <p>With <a href="https://go.dev/dl/">Go</a> installed, two commands show the whole thing. Without it, <a href="{{ '/start.html' | relative_url }}#1-install">download the program</a>. The demo makes a small backup, restores it, checks it and cleans up.</p>
-    <p>Your own backup takes two more. <a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">Here is how.</a></p>
+    <fieldset class="truth">
+      <legend>The backup job reports success every time. Pick a backup to see what a restore finds:</legend>
+      <div class="tabs">
+        <label><input type="radio" name="backup" value="table" checked> Missing table</label>
+        <label><input type="radio" name="backup" value="cut"> Cut off</label>
+        <label><input type="radio" name="backup" value="old"> Nine days old</label>
+        <label><input type="radio" name="backup" value="good"> Good backup</label>
+      </div>
+      <div class="sides">
+        <div class="job">
+          <h2>Your backup job</h2>
+          <p class="ok">shop.tar.gz written</p>
+          <p class="ok">exit code 0</p>
+        </div>
+        <div class="find">
+          <h2>Thawtest</h2>
+          <div class="run" data-backup="table">
+            <p>The dump loads without an error, but one table never made it into the file.</p>
+            <pre tabindex="0" aria-label="Output for the backup with a missing table"><code><span>shop: <b>FAILED</b> (exit 1)</span>
+
+<span>step       unpack         <i>passed</i></span>
+<span>step       database       <i>passed</i></span>
+<span>check      orders         <i>passed</i></span>
+<span>check      customers      <b>failed</b>     ASSERTION_FAILED: the query failed</span>
+<span>check      invoices       <i>passed</i></span>
+<span>objective  recovery time  unknown    unknown, at most 15m0s allowed</span>
+<span>objective  backup age     <i>passed</i>     5h24m0.903s, at most 24h0m0s allowed</span>
+<span>cleanup                   completed</span></code></pre>
+          </div>
+          <div class="run" data-backup="cut">
+            <p>The archive ends in the middle, so nothing in it can be trusted.</p>
+            <pre tabindex="0" aria-label="Output for the backup that was cut off"><code><span>shop: <b>FAILED</b> (exit 1)</span>
+
+<span>step       unpack         <b>failed</b>     INTEGRITY_MISMATCH: the archive is damaged</span>
+<span>step       database       skipped    not run because step unpack did not pass</span>
+<span>check      orders         skipped    not run because step unpack did not pass</span>
+<span>check      customers      skipped    not run because step unpack did not pass</span>
+<span>check      invoices       skipped    not run because step unpack did not pass</span>
+<span>objective  recovery time  unknown    unknown, at most 15m0s allowed</span>
+<span>objective  backup age     <i>passed</i>     5h24m0.247s, at most 24h0m0s allowed</span>
+<span>cleanup                   completed</span></code></pre>
+          </div>
+          <div class="run" data-backup="old">
+            <p>Everything restores, but the newest backup is nine days old. The plan allows one day.</p>
+            <pre tabindex="0" aria-label="Output for the outdated backup"><code><span>shop: <b>FAILED</b> (exit 4)</span>
+
+<span>step       unpack         <i>passed</i></span>
+<span>step       database       <i>passed</i></span>
+<span>check      orders         <i>passed</i></span>
+<span>check      customers      <i>passed</i></span>
+<span>check      invoices       <i>passed</i></span>
+<span>objective  recovery time  <i>passed</i>     6.974s, at most 15m0s allowed</span>
+<span>objective  backup age     <b>failed</b>     218h0m0.351s, at most 24h0m0s allowed</span>
+<span>cleanup                   completed</span></code></pre>
+          </div>
+          <div class="run" data-backup="good">
+            <p>The dump loads, the orders are in it, and recovery takes seven seconds.</p>
+            <pre tabindex="0" aria-label="Output for the good backup"><code><span>shop: <i>PASSED</i> (exit 0)</span>
+
+<span>step       unpack         <i>passed</i></span>
+<span>step       database       <i>passed</i></span>
+<span>check      orders         <i>passed</i></span>
+<span>check      customers      <i>passed</i></span>
+<span>check      invoices       <i>passed</i></span>
+<span>objective  recovery time  <i>passed</i>     7.155s, at most 15m0s allowed</span>
+<span>objective  backup age     <i>passed</i>     5h24m25.598s, at most 24h0m0s allowed</span>
+<span>cleanup                   completed</span></code></pre>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+    <p class="note">Shortened output of version 0.1.0-alpha.3, recorded with a made-up shop.</p>
   </div>
-  <pre class="terminal" tabindex="0" aria-label="Terminal output of the demo"><code><b>$ go install github.com/edgar4/thawtest/cmd/thawtest@latest</b>
-<b>$ thawtest demo</b>
-
-filesystem-demo: <i>PASSED</i> (exit 0)
-
-step       extract         <i>passed</i>
-check      file-present    <i>passed</i>
-check      file-integrity  <i>passed</i>
-check      nested-present  <i>passed</i>
-objective  recovery time   <i>passed</i>     44ms, at most 30s allowed
-objective  backup age      <i>passed</i>     871ms, at most 24h0m0s allowed
-cleanup                    completed</code></pre>
 </section>
 
 <section>
-  <h2>Why you need it</h2>
-  <p>A finished backup job shows only that a file was written. These questions stay open until someone restores it:</p>
-  <ul class="questions">
-    <li>Is the file complete, and can it be unpacked?</li>
-    <li>Does the database in it load?</li>
-    <li>Does the application start with it?</li>
-    <li>Is the backup recent enough?</li>
-    <li>How long does it take?</li>
-  </ul>
-  <p>Without a test, you find the answers during an outage. Thawtest makes the test a file and one command, so it can run every night.</p>
+  <div class="wrap">
+    <h2>A full restore, away from everything that matters</h2>
+    <p class="intro">Thawtest needs no access to your live systems. It reads the backup, and only from places that you approve on the command line.</p>
+    <div class="flow">
+      <div class="box"><h3>Backup storage</h3><p>A folder or S3-compatible storage. Thawtest only reads.</p></div>
+      <div class="link"><span>copy</span></div>
+      <div class="room">
+        <h3>Private, temporary place</h3>
+        <ol>
+          <li><b>Restore</b> Unpack the files, load the database, start the application.</li>
+          <li><b>Check</b> Look for files, run queries, ask the application questions.</li>
+          <li><b>Measure</b> Compare recovery time and backup age with your limits.</li>
+          <li><b>Delete</b> Remove everything that this run created, and nothing else.</li>
+        </ol>
+      </div>
+      <div class="link"><span>result</span></div>
+      <div class="box"><h3>Report</h3><p>What was restored, what every check found, and how long it took.</p></div>
+      <div class="box live"><h3>Live systems</h3><p>Not connected. The containers of a test have no way out to the network.</p></div>
+    </div>
+  </div>
 </section>
 
-<section class="split">
-  <div>
-    <h2>You write down what must work</h2>
-    <p>A plan is a short YAML file: where the backup is, how to restore it, and what to check. <code>thawtest init</code> writes the first version for you. Keep it with your code, and everyone can repeat the recovery.</p>
-    <p><a href="{{ '/plans.html' | relative_url }}">Plan reference</a></p>
+<section class="ice">
+  <div class="wrap">
+    <h2>Test what you would need in an outage</h2>
+    <div class="features">
+      <article class="wide">
+        <div>
+          <h3>Databases</h3>
+          <p>Load a PostgreSQL, MySQL or MariaDB dump into an empty server and run your own queries on it.</p>
+          <p><a href="{{ '/applications.html' | relative_url }}">Restore a database</a></p>
+        </div>
+        <div>{% highlight yaml %}
+- id: orders
+  adapter: sql.query
+  config:
+    service: db
+    database: shop
+    query: SELECT count(*) > 48000 FROM orders
+    expected: "t"
+{% endhighlight %}</div>
+      </article>
+      <article class="wide">
+        <div>
+          <h3>Applications</h3>
+          <p>Start your application with the restored data and ask it for something that only a good backup can answer.</p>
+          <p><a href="{{ '/applications.html' | relative_url }}">Restore an application</a></p>
+        </div>
+        <div>{% highlight yaml %}
+- id: document
+  adapter: http.json
+  config:
+    service: web
+    port: 8080
+    path: /documents/1
+    pointer: /available
+    expected: true
+{% endhighlight %}</div>
+      </article>
+      <article class="wide">
+        <div>
+          <h3>An exact moment</h3>
+          <p>Combine full backups, incremental backups and PostgreSQL logs to go back to the minute before the mistake.</p>
+          <p><a href="{{ '/point-in-time.html' | relative_url }}">Restore to a point in time</a></p>
+        </div>
+        <svg class="line" viewBox="0 0 520 150" role="img" aria-label="A full backup on Sunday, incremental backups on Monday and Tuesday, then logs up to Tuesday 14:32, just before the mistake">
+          <path class="rail" d="M20 74H500"/>
+          <path class="logs" d="M284 74H424"/>
+          <path class="full" d="M20 58h32v32H20z"/>
+          <path class="part" d="M142 64h20v20h-20zM264 64h20v20h-20z"/>
+          <path class="aim" d="M424 44v60"/>
+          <path class="miss" d="M460 66l16 16M476 66l-16 16"/>
+          <text x="20" y="120">Sun, full</text><text x="126" y="120">Mon</text><text x="256" y="120">Tue</text><text x="318" y="62">logs</text>
+          <text class="strong" x="424" y="32" text-anchor="middle">Tue 14:32</text><text x="468" y="120" text-anchor="middle">mistake</text>
+        </svg>
+      </article>
+      <article><h3>Files</h3><p>Unpack a tar.gz archive. Check that files are there and unchanged.</p><p><a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">Test an archive</a></p></article>
+      <article><h3>Several machines</h3><p>Run the plans of several machines over SSH, as one test with one result.</p><p><a href="{{ '/machines.html' | relative_url }}">Rehearse together</a></p></article>
+      <article><h3>Anything else</h3><p>Write a plugin for your own backup tool or check, in any language.</p><p><a href="{{ '/plugins.html' | relative_url }}">Write a plugin</a></p></article>
+    </div>
   </div>
-  <pre tabindex="0" aria-label="Part of a plan"><code>steps:
-  - id: extract
-    adapter: archive.extract
-    config:
-      source: files
-      destination: restored
-      format: tar.gz
+</section>
+
+<section>
+  <div class="wrap split">
+    <div>
+      <h2>From a backup file to a result in two commands</h2>
+      <p><code>init</code> looks into your archive and writes a plan. <code>run</code> restores it and gives you the verdict.</p>
+      <p>The plan is a YAML file. Add the files and queries that matter to you, keep it next to your code, and everyone on your team can repeat the same recovery.</p>
+      <p><a href="{{ '/plans.html' | relative_url }}">Read the plan reference</a></p>
+    </div>
+    <div>
+      <pre class="shell" tabindex="0"><code>thawtest init --backup /backups/site.tar.gz
+thawtest run --allow-source-root /backups</code></pre>
+      <div>{% highlight yaml %}
 checks:
   - id: database
     adapter: file.exists
     config:
       path: restored/data/app.db
+  - id: settings
+    adapter: file.exists
+    config:
+      path: restored/config/settings.json
 objectives:
-  rto: 10m</code></pre>
+  rto: 10m
+{% endhighlight %}</div>
+    </div>
+  </div>
+</section>
+
+<section class="ice">
+  <div class="wrap">
+    <h2>Run it every night</h2>
+    <div class="nightly">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="{{ '/assets/dashboard-dark.webp' | relative_url }}">
+        <img src="{{ '/assets/dashboard-light.webp' | relative_url }}" alt="The dashboard: one plan, its next run, and five runs with result, recovery time and backup age. One of them failed." width="1000" height="620" loading="lazy">
+      </picture>
+      <div>
+        <h3>With cron or CI</h3>
+        <p>A run that does not pass ends with an exit code other than 0. There is nothing else to connect.</p>
+        <h3>With the built-in schedule</h3>
+        <p>Get a dashboard on your own machine, a webhook when a run does not pass, and metrics for Prometheus.</p>
+        <p><a href="{{ '/schedules.html' | relative_url }}">Set up a schedule</a></p>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section>
-  <h2>What it can test</h2>
-  <dl>
-    <dt>Files</dt><dd>Unpacks a tar.gz archive and checks that files are there and unchanged.</dd>
-    <dt>Databases</dt><dd>Loads a PostgreSQL, MySQL or MariaDB dump into an empty server and runs queries on it, or goes <a href="{{ '/point-in-time.html' | relative_url }}">back to an exact moment</a>.</dd>
-    <dt>Applications</dt><dd>Starts your application with the restored data, in <a href="{{ '/applications.html' | relative_url }}">containers without a way out</a>, and asks it questions.</dd>
-    <dt>Several machines</dt><dd>Runs the plans of <a href="{{ '/machines.html' | relative_url }}">several machines</a> as one test with one result.</dd>
-    <dt>Backup storage</dt><dd>Reads from a folder or from S3-compatible storage.</dd>
-    <dt>Anything else</dt><dd>Add your own steps and checks with <a href="{{ '/plugins.html' | relative_url }}">plugins</a> in any language.</dd>
-  </dl>
+  <div class="wrap split">
+    <div>
+      <h2>Yours to run, read and change</h2>
+      <p>Thawtest is open source under the Apache-2.0 license, with every feature included.</p>
+      <p><a href="{{ '/security-review.html' | relative_url }}">Read the security review</a></p>
+    </div>
+    <ul class="facts">
+      <li><b>One program.</b> No database, no cloud service and no other software to install for testing files.</li>
+      <li><b>No account.</b> No sign-up, no license server, and nothing is sent to us.</li>
+      <li><b>No guessing.</b> A result that cannot be proven is called <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, never passed.</li>
+      <li><b>Verifiable downloads.</b> Every release has checksums, a list of its parts and proof of the code it was built from.</li>
+    </ul>
+  </div>
 </section>
 
-<section>
-  <h2>What it leaves alone</h2>
-  <p>Thawtest only reads your backup, and only from places you approve on the command line. It needs no access to your live systems, and it deletes only what it can prove it created. A result that cannot be proven is <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, never passed.</p>
-  <p>It is in early development, and formats can still change. Use copies of your backups.</p>
-  <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a></p>
+<section class="ice">
+  <div class="wrap split">
+    <h2>Good to know before you start</h2>
+    <div class="faq">
+      <details><summary>Does Thawtest make backups?</summary><p>No. It tests the ones you have: tar.gz archives, PostgreSQL, MySQL and MariaDB dumps, and physical PostgreSQL backups. For the format of another tool, write a <a href="{{ '/plugins.html' | relative_url }}">plugin</a>.</p></details>
+      <details><summary>Do I need Docker?</summary><p>Not for files. Databases and applications are restored in containers, on a machine that you set aside for tests.</p></details>
+      <details><summary>What does “passed” prove?</summary><p>That this backup was restored on this machine, and that your checks passed. It says nothing about what no check looked at, so check what you could not do without.</p></details>
+      <details><summary>Which systems does it run on?</summary><p>Linux, macOS and Windows. Restoring applications has not been tested on Windows. <a href="{{ '/compatibility.html' | relative_url }}">See the details</a>.</p></details>
+      <details><summary>Is it finished?</summary><p>No, it is an alpha version. Formats can still change, and nobody outside the project has reviewed its security yet. Use copies of your backups.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="close">
+  <div class="wrap">
+    <h2>Test last night’s backup today.</h2>
+    <pre class="shell" tabindex="0"><code>go install github.com/edgar4/thawtest/cmd/thawtest@latest
+thawtest demo</code></pre>
+    <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a class="button quiet" href="{{ '/start.html' | relative_url }}#1-install">Download without Go</a></p>
+  </div>
 </section>

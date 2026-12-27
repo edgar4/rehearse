@@ -15,34 +15,57 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="{{ '/assets/logo.svg' | relative_url }}" type="image/svg+xml">
+  {% if page.home %}<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Thawtest","description":{{ site.description | jsonify }},"url":{{ '/' | absolute_url | jsonify }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>{% endif %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
 </head>
-<body{% if page.home %} class="home"{% endif %}>
+<body class="{% if page.home %}home{% else %}docs{% endif %}">
   <a class="skip" href="#content">Skip to the content</a>
   <header>
-    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Thawtest" width="142" height="28"></a>
-    <nav aria-label="Main">
-      <a href="{{ '/start.html' | relative_url }}">Get started</a>
-      <a href="{{ '/plans.html' | relative_url }}">Reference</a>
-      <a href="{{ site.repository_url }}">GitHub</a>
-    </nav>
+    <div class="wrap">
+      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Thawtest" width="142" height="28"></a>
+      <nav aria-label="Main">
+        <a href="{{ '/start.html' | relative_url }}">Get started</a>
+        <a href="{{ '/plans.html' | relative_url }}">Docs</a>
+        <a href="{{ site.repository_url }}">GitHub</a>
+      </nav>
+    </div>
   </header>
-  <div class="frame">
+  {% if page.home %}
+  <main id="content">
+{{ content }}
+  </main>
+  {% else %}
+  <div class="wrap frame">
+    <details class="pages" open>
+      <summary>All pages</summary>
+      <nav aria-label="Documentation">
+        {% for group in site.groups %}
+        <h2>{{ group.title }}</h2>
+        <ul>
+          {% for name in group.pages %}{% assign path = name | append: '.md' %}{% assign p = site.pages | where: 'path', path | first %}
+          {% if found and next == nil %}{% assign next = p %}{% endif %}{% if p.url == page.url %}{% assign found = true %}{% assign previous = last %}{% endif %}{% assign last = p %}
+          <li><a href="{{ p.url | relative_url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
+          {% endfor %}
+        </ul>
+        {% endfor %}
+      </nav>
+    </details>
     <main id="content">
 {{ content }}
+      {% if found %}<nav class="steps" aria-label="Next pages">
+        {% if previous %}<a href="{{ previous.url | relative_url }}">Previous: {{ previous.title }}</a>{% endif %}
+        {% if next %}<a class="next" href="{{ next.url | relative_url }}">Next: {{ next.title }}</a>{% endif %}
+      </nav>{% endif %}
     </main>
-    {% unless page.home %}
-    <nav class="pages" aria-label="Documentation">
-      <ul>
-        {% for name in site.pages_in_order %}{% assign path = name | append: '.md' %}{% assign p = site.pages | where: 'path', path | first %}
-        <li><a href="{{ p.url | relative_url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title }}</a></li>
-        {% endfor %}
-      </ul>
-    </nav>
-    {% endunless %}
+    <nav class="toc" aria-label="On this page" hidden><h2>On this page</h2><ul></ul></nav>
   </div>
+  {% endif %}
   <footer>
-    <p>Thawtest is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. <a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> · <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> · <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
+    <div class="wrap">
+      <p>Thawtest is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>.</p>
+      <p><a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> <a href="{{ site.repository_url }}/releases">Releases</a> <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
+    </div>
   </footer>
+  <script src="{{ '/assets/site.js' | relative_url }}"></script>
 </body>
 </html>
