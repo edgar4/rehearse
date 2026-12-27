@@ -29,6 +29,7 @@ func TestReleasedSchemasNeverChange(t *testing.T) {
 		"v1alpha2/rehearsal-report.schema.json": "bb1a6eddba77e6216f0be398bd1616d7096145814d8f37931d5ae17301d93326",
 		"v1alpha2/rehearsal.schema.json":        "8c538e9d49f9a56ed36e2af37664ea65ac096ee94f48d5b8dc30bc17cba51671",
 		"v1alpha2/report.schema.json":           "155b02cd11fc18a18a55e718ef6f32b6830929a2b7a679406549e970c2ff71b2",
+		"v1alpha3/recovery-plan.schema.json":    "386560d9db514810622c37536415dff5205863e6b8fd02db164fa3ead4801168",
 	} {
 		b, err := Bytes(name)
 		if err != nil {
