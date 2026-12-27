@@ -50,12 +50,13 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 022 | Database storage on disk is measured, not enforced by a quota. Accepted on 2026-12-27 | Docker has no portable size limit for volumes, and a tmpfs does not hold real databases | a service can exceed its limit for about a second before it is stopped |
 | 023 | A chain of backups is described by a catalog that the operator writes, and becomes one artifact, a tar file with an index. Accepted on 2026-12-27 | the engine and the format of a run stay the same, and any tool can produce the catalog | file times and names are never interpreted; what the catalog claims is shown as a claim |
 | 024 | Several sources have a common RPO if the plan limits the time between their recovery points (`objectives.skew`). Extends ADR 014. Accepted on 2026-12-27 | few systems can prove a common snapshot, but the distance can always be measured | the spread is reported on its own and is no proof of consistency |
+| 025 | Rehearsals on several machines start registered plans through the installed `ssh` and collect their reports. Accepted on 2026-12-27 | no agent, port, account or certificate of our own; approvals stay where the backups are | a member is one complete run, so members cannot connect to each other; a report from another machine is a statement of that machine |
 
 ## Name, licence and scope
 
 - **Name:** Thawtest. The Go module path is `github.com/edgar4/thawtest`. Until 0.1.0-alpha.1 the name was Rehearse, which another backup testing tool already used. On 2026-12-27, a search in TMview, package registries and domains found no other use of the new name. It is not legal clearance, and no name was reserved.
 - **Licence:** Apache-2.0 for code and documentation, see [LICENSE](https://github.com/edgar4/thawtest/blob/main/LICENSE).
-- **In scope:** proving on an isolated host that a backup can be restored, and that data or an application passes stated checks.
+- **In scope:** proving on an isolated host that a backup can be restored, and that data or an application passes stated checks. A rehearsal combines several such hosts.
 - **Out of scope:** making backups, restoring into production, disaster failover, and confining hostile applications or plugins.
 
 Accepted versions of formats are listed under [compatibility](compatibility.md). The threat model and its review are under [security review](security-review.md).

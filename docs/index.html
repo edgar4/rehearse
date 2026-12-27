@@ -68,8 +68,9 @@ objectives:
   <h2>What it can test</h2>
   <dl>
     <dt>Files</dt><dd>Unpacks a tar.gz archive and checks that files are there and unchanged.</dd>
-    <dt>Databases</dt><dd>Loads a PostgreSQL, MySQL or MariaDB dump into an empty server and runs queries on it.</dd>
+    <dt>Databases</dt><dd>Loads a PostgreSQL, MySQL or MariaDB dump into an empty server and runs queries on it, or goes <a href="{{ '/point-in-time.html' | relative_url }}">back to an exact moment</a>.</dd>
     <dt>Applications</dt><dd>Starts your application with the restored data, in <a href="{{ '/applications.html' | relative_url }}">containers without a way out</a>, and asks it questions.</dd>
+    <dt>Several machines</dt><dd>Runs the plans of <a href="{{ '/machines.html' | relative_url }}">several machines</a> as one test with one result.</dd>
     <dt>Backup storage</dt><dd>Reads from a folder or from S3-compatible storage.</dd>
     <dt>Anything else</dt><dd>Add your own steps and checks with <a href="{{ '/plugins.html' | relative_url }}">plugins</a> in any language.</dd>
   </dl>
@@ -78,6 +79,6 @@ objectives:
 <section>
   <h2>What it leaves alone</h2>
   <p>Thawtest only reads your backup, and only from places you approve on the command line. It needs no access to your live systems, and it deletes only what it can prove it created. A result that cannot be proven is <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, never passed.</p>
-  <p>It is in early development: there is no release yet, and formats can still change. Use copies of your backups.</p>
+  <p>It is in early development, and formats can still change. Use copies of your backups.</p>
   <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a></p>
 </section>

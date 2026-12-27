@@ -23,12 +23,14 @@ import (
 var files embed.FS
 
 const (
-	Plan           = "v1alpha2/recovery-plan.schema.json"
-	Report         = "v1alpha2/report.schema.json"
-	Manifest       = "v1alpha2/adapter-manifest.schema.json"
-	SourceMetadata = "v1alpha2/source-metadata.schema.json"
-	BackupCatalog  = "v1alpha2/backup-catalog.schema.json"
-	BuiltinConfigs = "v1alpha2/builtin-configs.json"
+	Plan            = "v1alpha2/recovery-plan.schema.json"
+	Report          = "v1alpha2/report.schema.json"
+	Rehearsal       = "v1alpha2/rehearsal.schema.json"
+	RehearsalReport = "v1alpha2/rehearsal-report.schema.json"
+	Manifest        = "v1alpha2/adapter-manifest.schema.json"
+	SourceMetadata  = "v1alpha2/source-metadata.schema.json"
+	BackupCatalog   = "v1alpha2/backup-catalog.schema.json"
+	BuiltinConfigs  = "v1alpha2/builtin-configs.json"
 
 	// Released versions never change.
 	PlanV1Alpha1   = "v1alpha1/recovery-plan.schema.json"

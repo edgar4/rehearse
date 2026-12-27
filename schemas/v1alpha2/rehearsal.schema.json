@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thawtest RecoveryRehearsal v1alpha2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "thawtest/v1alpha2"
+    },
+    "kind": {
+      "const": "RecoveryRehearsal"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxProperties": 32
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "machine": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "description": "a name; the operator says where the machine is"
+              },
+              "plan": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "description": "the name under which the plan is registered on the machine"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "the digest that the plan must have"
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                },
+                "uniqueItems": true,
+                "maxItems": 64,
+                "description": "members that must have passed before this one starts"
+              }
+            },
+            "required": [
+              "id",
+              "machine",
+              "plan"
+            ]
+          }
+        },
+        "recoveryPoint": {
+          "description": "the moment to which all members restore; it replaces the one in their plans",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "time": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "age": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24,
+              "description": "this long before the start of the rehearsal"
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "time"
+              ]
+            },
+            {
+              "required": [
+                "age"
+              ]
+            }
+          ]
+        },
+        "objectives": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rto": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            },
+            "rpo": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            },
+            "skew": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24,
+              "description": "most time between the recovery points of all members"
+            }
+          },
+          "required": [],
+          "minProperties": 1
+        },
+        "policies": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxDuration": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            }
+          },
+          "required": [
+            "maxDuration"
+          ]
+        }
+      },
+      "required": [
+        "members",
+        "policies"
+      ]
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ]
+}

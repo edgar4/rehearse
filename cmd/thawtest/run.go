@@ -26,6 +26,7 @@ import (
 	"github.com/edgar4/thawtest/internal/journal"
 	"github.com/edgar4/thawtest/internal/planner"
 	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/internal/rehearsal"
 	"github.com/edgar4/thawtest/internal/report"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
@@ -79,6 +80,9 @@ func (a *approvals) host(planFile string) (*policy.Host, error) {
 // second one ends the program at once and leaves the rest to the cleanup
 // command.
 func interruptible() (context.Context, context.CancelFunc) {
+	// Otherwise the program would end without cleanup if it writes a message
+	// and nobody reads its output any more.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop)
 	return ctx, stop
@@ -213,10 +217,12 @@ func (c *cli) run(args []string) error {
 		return err
 	}
 	c.warn(p)
-
 	ctx, stop := interruptible()
 	defer stop()
+	return c.execute(ctx, e, p, host, format)
+}
 
+func (c *cli) execute(ctx context.Context, e *engine.Engine, p *planner.Plan, host *policy.Host, format string) error {
 	r, err := e.Run(ctx, p, host, func(id string) { fmt.Fprintln(c.stderr, "run", id) })
 	if err != nil {
 		return err
@@ -228,7 +234,7 @@ func (c *cli) run(args []string) error {
 	} else {
 		summarize(c.stdout, r)
 	}
-	if slices.Contains(recovery.Spec.Outputs, "junit") {
+	if slices.Contains(p.Recovery.Spec.Outputs, "junit") {
 		fmt.Fprintln(c.stderr, "JUnit report:", e.Store.JUnitPath(r.RunID))
 	}
 	if r.ExitCode != 0 {
@@ -255,13 +261,7 @@ func summarize(w io.Writer, r *spec.Report) {
 			fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", group.name, x.ID, x.Status, detail)
 		}
 	}
-	for _, o := range r.Objectives.Set() {
-		observed := "unknown"
-		if o.ObservedMs != nil {
-			observed = (time.Duration(*o.ObservedMs) * time.Millisecond).String()
-		}
-		fmt.Fprintf(t, "objective\t%s\t%s\t%s, at most %s allowed\n", o.Name, o.Status, observed, time.Duration(*o.TargetMs)*time.Millisecond)
-	}
+	writeObjectives(t, r.Objectives)
 	for _, x := range r.RecoveryPoints {
 		at := "time unknown"
 		if x.RecoveredAt != nil {
@@ -274,15 +274,30 @@ func summarize(w io.Writer, r *spec.Report) {
 	}
 	fmt.Fprintf(t, "cleanup\t\t%s\t\n", r.Cleanup.Status)
 	t.Flush()
-	for _, x := range r.Causes {
-		if x.TaskID == "" || x.Stage == "discover" || x.Stage == "fetch" {
-			fmt.Fprintf(w, "\n%s during %s: %s", x.Code, x.Stage, x.Message)
-		}
-	}
+	writeCauses(w, r.Causes)
 	if r.Cleanup.Status == spec.CleanupIncomplete {
 		fmt.Fprintf(w, "\nRestored data is still on this machine. Try: thawtest cleanup %s", r.RunID)
 	}
 	fmt.Fprintf(w, "\nReport: thawtest report %s\n", r.RunID)
+}
+
+func writeObjectives(t io.Writer, objectives spec.ObjectiveResults) {
+	for _, o := range objectives.Set() {
+		observed := "unknown"
+		if o.ObservedMs != nil {
+			observed = (time.Duration(*o.ObservedMs) * time.Millisecond).String()
+		}
+		fmt.Fprintf(t, "objective\t%s\t%s\t%s, at most %s allowed\n", o.Name, o.Status, observed, time.Duration(*o.TargetMs)*time.Millisecond)
+	}
+}
+
+// writeCauses leaves out what the table of tasks already shows.
+func writeCauses(w io.Writer, causes []spec.Error) {
+	for _, x := range causes {
+		if x.TaskID == "" || x.Stage == "discover" || x.Stage == "fetch" {
+			fmt.Fprintf(w, "\n%s during %s: %s", x.Code, x.Stage, x.Message)
+		}
+	}
 }
 
 func (c *cli) report(args []string) error {
@@ -302,6 +317,16 @@ func (c *cli) report(args []string) error {
 		return err
 	}
 	defer e.Store.Close()
+	if rehearsal.IsID(pos[0]) {
+		b, r, err := rehearsal.Read(e.Store, pos[0])
+		if err == nil && format == "junit" {
+			b, err = report.JUnitRehearsal(r)
+		}
+		if err == nil {
+			_, err = c.stdout.Write(b)
+		}
+		return err
+	}
 	b, err := e.Store.ReadReport(pos[0])
 	if err != nil {
 		return err
@@ -321,11 +346,12 @@ func (c *cli) report(args []string) error {
 
 func (c *cli) history(args []string) error {
 	var stateDir, format string
-	limit := 20
+	limit, rehearsals := 20, false
 	if _, err := c.parse("history", args, 0, func(fs *flag.FlagSet) {
 		stateFlag(fs, &stateDir)
 		formatFlag(fs, &format)
-		fs.IntVar(&limit, "limit", 20, "show at most this many runs")
+		fs.IntVar(&limit, "limit", 20, "show at most this many")
+		fs.BoolVar(&rehearsals, "rehearsals", false, "list rehearsals on several machines instead of runs")
 	}); err != nil {
 		return err
 	}
@@ -334,6 +360,9 @@ func (c *cli) history(args []string) error {
 	}
 	if limit < 1 {
 		return usageError("--limit must be at least 1")
+	}
+	if rehearsals {
+		return c.rehearsals(stateDir, format, limit)
 	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {

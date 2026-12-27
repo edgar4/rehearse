@@ -184,7 +184,7 @@ func TestRunsOfRegisteredPlans(t *testing.T) {
 	f, _ := os.OpenFile(l.file(), os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("# a comment changes nothing\n")
 	f.Close()
-	if _, _, err := l.ready(l.id); err != nil {
+	if _, _, err := l.Plans.Ready(l.id, l.Load); err != nil {
 		t.Errorf("comment: %v", err)
 	}
 	b, _ := os.ReadFile(l.file())

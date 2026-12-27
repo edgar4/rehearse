@@ -71,6 +71,47 @@ var precedence = []int{ExitSafety, ExitError, ExitCancelled, ExitFailed, ExitObj
 
 func rank(exit int) int { return slices.Index(precedence, exit) }
 
+// verdict collects causes and the most important exit code among them.
+type verdict struct {
+	exit   int
+	causes []spec.Error
+}
+
+func (v *verdict) add(cause spec.Error) {
+	if x := exitOf(cause.Code); rank(x) < rank(v.exit) {
+		v.exit = x
+	}
+	v.causes = append(v.causes, cause)
+}
+
+// judge compares what was observed with the objectives.
+func (v *verdict) judge(target *spec.Objectives, took, age, skew *int64) spec.ObjectiveResults {
+	if target == nil {
+		target = &spec.Objectives{}
+	}
+	res := spec.ObjectiveResults{RTO: objective(target.RTO, took), RPO: objective(target.RPO, age), Skew: objective(target.Skew, skew)}
+	for _, o := range res.Set() {
+		switch {
+		case o.Status == spec.StatusUnknown:
+			v.add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + o.Name + " cannot be determined"})
+		case o.Status == spec.StatusFailed:
+			v.add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + o.Name + " is longer than the plan allows"})
+		}
+	}
+	return res
+}
+
+// important sorts the causes. What is unknown only because of something else
+// is left out.
+func (v *verdict) important() []spec.Error {
+	out := append([]spec.Error{}, v.causes...)
+	if v.exit != ExitInconclusive {
+		out = slices.DeleteFunc(out, func(c spec.Error) bool { return c.Code == spec.CodeEvidenceUnknown })
+	}
+	slices.SortStableFunc(out, func(a, b spec.Error) int { return rank(exitOf(a.Code)) - rank(exitOf(b.Code)) })
+	return out[:min(len(out), maxCauses)]
+}
+
 // Build evaluates the evidence. Anything unknown stays unknown: only complete
 // and positive evidence leads to exit 0.
 func Build(e Evidence) *spec.Report {
@@ -82,20 +123,14 @@ func Build(e Evidence) *spec.Report {
 		StartedAt: l.AcceptedAt.UTC(), FinishedAt: e.FinishedAt.UTC(), Adapters: l.Adapters,
 		RecoveryTarget: l.Target, RecoveryPoints: append([]spec.RecoveryPoint{}, e.Points...), Cleanup: e.Cleanup,
 		Safety:      spec.SafetyResult{Status: spec.SafetySatisfied, Capabilities: l.Capabilities},
-		Limitations: limitations(l), Causes: []spec.Error{},
+		Limitations: limitations(l),
 	}
 	if r.Cleanup.RemainingResourceIDs == nil {
 		r.Cleanup.RemainingResourceIDs = []string{}
 	}
-	exit := ExitPassed
-	add := func(cause spec.Error) {
-		if x := exitOf(cause.Code); rank(x) < rank(exit) {
-			exit = x
-		}
-		r.Causes = append(r.Causes, cause)
-	}
+	var v verdict
 	for _, c := range e.Causes {
-		add(c)
+		v.add(c)
 	}
 
 	verified := true
@@ -114,7 +149,7 @@ func Build(e Evidence) *spec.Report {
 			cause := spec.Error{Code: res.Code, Message: res.Message, Stage: stage, TaskID: t.ID}
 			if t.Required || exitOf(res.Code) == ExitSafety {
 				verified = verified && !t.Required
-				add(cause)
+				v.add(cause)
 			} else {
 				r.Limitations = append(r.Limitations, fmt.Sprintf("Optional check %s did not pass (%s).", t.ID, res.Code))
 			}
@@ -125,41 +160,30 @@ func Build(e Evidence) *spec.Report {
 	r.Checks = collect("verify", l.Checks)
 	verified = verified && !e.VerifiedAt.IsZero()
 
-	var target spec.Objectives
-	if l.Plan.Spec.Objectives != nil {
-		target = *l.Plan.Spec.Objectives
-	}
-	var took *int64
 	if verified {
-		took = milliseconds(e.VerifiedAt.Sub(l.AcceptedAt))
+		r.RecoveryDurationMs = milliseconds(e.VerifiedAt.Sub(l.AcceptedAt))
 	}
-	r.RecoveryDurationMs = took
-	r.Objectives.RTO = objective(target.RTO, took)
-	r.Objectives.RPO = objective(target.RPO, pointAge(l, e.Points))
-	r.Objectives.Skew = objective(target.Skew, skew(l, e.Points))
-	for _, o := range r.Objectives.Set() {
-		switch {
-		case o.Status == spec.StatusUnknown:
-			add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + o.Name + " cannot be determined"})
-		case o.Status == spec.StatusFailed:
-			add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + o.Name + " is longer than the plan allows"})
-		}
+	reference := l.AcceptedAt
+	if l.Target != nil {
+		reference = *l.Target
 	}
+	complete := e.Points
+	if len(complete) != len(l.Plan.Spec.Sources) {
+		complete = nil
+	}
+	goals := l.Plan.Spec.Objectives
+	r.Objectives = v.judge(goals, r.RecoveryDurationMs, pointAge(goals, reference, complete), skew(complete))
 	if r.Cleanup.Status == spec.CleanupIncomplete {
-		add(spec.Error{Code: spec.CodeCleanupIncomplete, Stage: "cleanup", Message: "some resources of this run could not be removed"})
+		v.add(spec.Error{Code: spec.CodeCleanupIncomplete, Stage: "cleanup", Message: "some resources of this run could not be removed"})
 	}
-	if exit != ExitInconclusive {
-		r.Causes = slices.DeleteFunc(r.Causes, func(c spec.Error) bool { return c.Code == spec.CodeEvidenceUnknown })
-	}
-	slices.SortStableFunc(r.Causes, func(a, b spec.Error) int { return rank(exitOf(a.Code)) - rank(exitOf(b.Code)) })
-	r.Causes = r.Causes[:min(len(r.Causes), maxCauses)]
+	r.Causes = v.important()
 	switch {
-	case exit == ExitSafety:
+	case v.exit == ExitSafety:
 		r.Safety.Status = spec.SafetyViolation
 	case e.Interrupted:
 		r.Safety.Status = spec.SafetyUnknown
 	}
-	r.ExitCode, r.Outcome = exit, outcomes[exit]
+	r.ExitCode, r.Outcome = v.exit, outcomes[v.exit]
 	return r
 }
 
@@ -189,8 +213,8 @@ func objective(target spec.Duration, observed *int64) spec.ObjectiveResult {
 }
 
 // skew is the time between the oldest and the newest recovery point.
-func skew(l *journal.Lock, points []spec.RecoveryPoint) *int64 {
-	if len(points) == 0 || len(points) != len(l.Plan.Spec.Sources) || slices.ContainsFunc(points, func(p spec.RecoveryPoint) bool { return p.RecoveredAt == nil }) {
+func skew(points []spec.RecoveryPoint) *int64 {
+	if len(points) == 0 || slices.ContainsFunc(points, func(p spec.RecoveryPoint) bool { return p.RecoveredAt == nil }) {
 		return nil
 	}
 	compare := func(a, b spec.RecoveryPoint) int { return a.RecoveredAt.Compare(*b.RecoveredAt) }
@@ -201,15 +225,11 @@ func skew(l *journal.Lock, points []spec.RecoveryPoint) *int64 {
 // the moment that was asked for, or else to the start of the run. Several
 // sources only have a common age if they prove that they belong together, or
 // if the plan limits how far they may lie apart.
-func pointAge(l *journal.Lock, points []spec.RecoveryPoint) *int64 {
-	if len(points) == 0 || len(points) != len(l.Plan.Spec.Sources) {
+func pointAge(goals *spec.Objectives, reference time.Time, points []spec.RecoveryPoint) *int64 {
+	if len(points) == 0 {
 		return nil
 	}
-	reference := l.AcceptedAt
-	if l.Target != nil {
-		reference = *l.Target
-	}
-	limited := l.Plan.Spec.Objectives != nil && l.Plan.Spec.Objectives.Skew > 0
+	limited := goals != nil && goals.Skew > 0
 	oldest := points[0].RecoveredAt
 	for _, p := range points {
 		if p.RecoveredAt == nil || p.RecoveredAt.After(reference) {

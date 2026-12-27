@@ -1,0 +1,510 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thawtest RehearsalReport 1alpha2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1alpha2"
+    },
+    "rehearsalId": {
+      "type": "string",
+      "pattern": "^rehearsal-[a-z2-7]{26}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "rehearsalSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "engineVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "platform": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outcome": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "cancelled",
+        "inconclusive"
+      ]
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "recoveryTarget": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "members": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "machine": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "plan": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed",
+              "error",
+              "skipped",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z_]{0,63}$"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "startedAfterMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "verifiedAfterMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^run-[a-z2-7]{26}$"
+          },
+          "report": {
+            "type": "object",
+            "description": "the report of the run on the machine, which follows report.schema.json"
+          }
+        },
+        "required": [
+          "id",
+          "machine",
+          "plan",
+          "status",
+          "code"
+        ]
+      }
+    },
+    "objectives": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rto": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "unknown",
+                "not-applicable"
+              ]
+            },
+            "targetMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observedMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "targetMs",
+            "observedMs"
+          ]
+        },
+        "rpo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "unknown",
+                "not-applicable"
+              ]
+            },
+            "targetMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observedMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "targetMs",
+            "observedMs"
+          ]
+        },
+        "skew": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "unknown",
+                "not-applicable"
+              ]
+            },
+            "targetMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observedMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "targetMs",
+            "observedMs"
+          ]
+        }
+      },
+      "required": [
+        "rto",
+        "rpo",
+        "skew"
+      ]
+    },
+    "recoveryDurationMs": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 0,
+      "maxItems": 1024
+    },
+    "causes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "stage"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 1024
+    },
+    "exitCode": {
+      "enum": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        130
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "rehearsalId",
+    "name",
+    "rehearsalSha256",
+    "engineVersion",
+    "platform",
+    "outcome",
+    "startedAt",
+    "finishedAt",
+    "members",
+    "objectives",
+    "recoveryDurationMs",
+    "limitations",
+    "causes",
+    "exitCode"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "passed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "members": {
+            "items": {
+              "properties": {
+                "status": {
+                  "const": "passed"
+                },
+                "code": {
+                  "const": "OK"
+                }
+              },
+              "required": [
+                "runId",
+                "report",
+                "startedAfterMs",
+                "verifiedAfterMs"
+              ]
+            }
+          },
+          "objectives": {
+            "properties": {
+              "rto": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "not-applicable"
+                    ]
+                  }
+                }
+              },
+              "rpo": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "not-applicable"
+                    ]
+                  }
+                }
+              },
+              "skew": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "not-applicable"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "recoveryDurationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "causes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "passed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "enum": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "enum": [
+              1,
+              4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "enum": [
+              3,
+              5
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "inconclusive"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "enum": [
+              6
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "cancelled"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exitCode": {
+            "enum": [
+              130
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

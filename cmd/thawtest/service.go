@@ -14,9 +14,11 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/edgar4/thawtest/internal/engine"
 	"github.com/edgar4/thawtest/internal/history"
 	"github.com/edgar4/thawtest/internal/journal"
 	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/rehearsal"
 	"github.com/edgar4/thawtest/internal/service"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
@@ -32,8 +34,70 @@ func (c *cli) plans(args []string) error {
 		return c.plansList(args[1:])
 	case "remove":
 		return c.plansRemove(args[1:])
+	case "run":
+		return c.plansRun(args[1:])
 	}
-	return usageError("the actions are add, list and remove")
+	return usageError("the actions are add, list, remove and run")
+}
+
+// plansRun runs a registered plan now, with the approvals it was registered
+// with.
+func (c *cli) plansRun(args []string) error {
+	var stateDir, format, digest string
+	var target *time.Time
+	attached := false
+	pos, err := c.parse("plans run", args, 1, func(fs *flag.FlagSet) {
+		stateFlag(fs, &stateDir)
+		formatFlag(fs, &format)
+		targetFlag(fs, &target)
+		fs.StringVar(&digest, "expect-sha256", "", "refuse the plan if its `digest` is another one")
+		fs.BoolVar(&attached, "attached", false, "stop the run and clean up when standard input ends")
+	})
+	if err != nil {
+		return err
+	}
+	if err := checkFormat(format); err != nil {
+		return err
+	}
+	e, err := c.openEngine(stateDir)
+	if err != nil {
+		return err
+	}
+	defer e.Store.Close()
+	dir, err := stateDirOr(stateDir)
+	if err != nil {
+		return err
+	}
+	p, host, err := (service.Plans{Store: e.Store}).Ready(pos[0], c.loader(e, dir))
+	if err != nil {
+		return err
+	}
+	if digest != "" && digest != p.Digest {
+		return spec.NewError(spec.CodePolicyDenied, "the registered plan is not the expected one")
+	}
+	p.Target = target
+	c.warn(p)
+	ctx, stop := interruptible()
+	defer stop()
+	if attached {
+		go func() { io.Copy(io.Discard, os.Stdin); stop() }()
+	}
+	return c.execute(ctx, e, p, host, format)
+}
+
+// loader reads the file of a registered plan again.
+func (c *cli) loader(e *engine.Engine, dir string) func(file string) (*planner.Plan, error) {
+	return func(file string) (*planner.Plan, error) {
+		r, err := readPlan(file, filepath.Base(file))
+		if err != nil {
+			return nil, err
+		}
+		p, err := planner.Build(r, e.Registry)
+		if err != nil {
+			return nil, err
+		}
+		return p, c.plugins(dir).Verify(p.Adapters)
+	}
 }
 
 func (c *cli) plansAdd(args []string) error {
@@ -192,17 +256,7 @@ func (c *cli) service(name, listen string, args []string) error {
 	}
 
 	s := &service.Service{Engine: e, Plans: service.Plans{Store: e.Store}, Notify: notifier, Now: time.Now, Log: log,
-		Load: func(file string) (*planner.Plan, error) {
-			r, err := readPlan(file, filepath.Base(file))
-			if err != nil {
-				return nil, err
-			}
-			p, err := planner.Build(r, e.Registry)
-			if err != nil {
-				return nil, err
-			}
-			return p, c.plugins(dir).Verify(p.Adapters)
-		}}
+		Load: c.loader(e, dir)}
 	ctx, stop := interruptible()
 	defer stop()
 	defer s.Close()
@@ -297,8 +351,11 @@ func (c *cli) prune(args []string) error {
 		return err
 	}
 	defer e.Store.Close()
-	ids, err := history.Prune(e.Store, time.Now().AddDate(0, 0, -days), dryRun)
-	for _, id := range ids {
+	before := time.Now().AddDate(0, 0, -days)
+	ids, err := history.Prune(e.Store, before, dryRun)
+	more, rerr := rehearsal.Prune(e.Store, before, dryRun)
+	err = errors.Join(err, rerr)
+	for _, id := range append(ids, more...) {
 		fmt.Fprintln(c.stdout, id)
 	}
 	if err != nil {
@@ -308,6 +365,6 @@ func (c *cli) prune(args []string) error {
 	if dryRun {
 		verb = "Would delete"
 	}
-	fmt.Fprintf(c.stdout, "%s the records of %d run(s). Runs with leftovers are always kept.\n", verb, len(ids))
+	fmt.Fprintf(c.stdout, "%s the records of %d run(s) and %d rehearsal(s). Runs with leftovers are always kept.\n", verb, len(ids), len(more))
 	return nil
 }

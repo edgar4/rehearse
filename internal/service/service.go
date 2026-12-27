@@ -51,21 +51,22 @@ var (
 	errChanged = spec.NewError(spec.CodePolicyDenied, "the plan file or an adapter changed after the plan was registered; review it and register it again")
 )
 
-// ready checks everything about a registered plan that can change.
-func (s *Service) ready(id string) (*planner.Plan, *policy.Host, error) {
-	r, err := s.Plans.Get(id)
+// Ready checks everything about a registered plan that can change. Load reads
+// a plan file and checks it against the installed adapters.
+func (p Plans) Ready(id string, load func(file string) (*planner.Plan, error)) (*planner.Plan, *policy.Host, error) {
+	r, err := p.Get(id)
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := s.Load(r.File)
+	plan, err := load(r.File)
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.Digest != r.SHA256 || !maps.Equal(pluginsOf(p), r.Plugins) {
+	if plan.Digest != r.SHA256 || !maps.Equal(pluginsOf(plan), r.Plugins) {
 		return nil, nil, errChanged
 	}
 	h, err := policy.New(r.File, r.Approvals)
-	return p, h, err
+	return plan, h, err
 }
 
 // pluginsOf maps the plugins that a plan uses to the digests of their
@@ -119,7 +120,7 @@ func (s *Service) Start(id, key string) (string, error) {
 	go func() {
 		defer close(a.done)
 		defer cancel()
-		p, h, err := s.ready(id)
+		p, h, err := s.Plans.Ready(id, s.Load)
 		var r *spec.Report
 		if err == nil {
 			r, err = s.Engine.Run(ctx, p, h, func(runID string) { accepted <- runID })

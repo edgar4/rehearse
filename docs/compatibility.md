@@ -13,6 +13,8 @@ These have their own version:
 |---|---|---|---|
 | Plans | `thawtest/v1alpha2` | `thawtest/v1alpha1` | `apiVersion` |
 | Reports | `1alpha2` | `1alpha1` | `schemaVersion` |
+| Rehearsals | `thawtest/v1alpha2` | | `apiVersion` |
+| Rehearsal reports | `1alpha2` | | `schemaVersion` |
 | Plugin manifests | `2` | `1` | `manifestVersion` |
 | Plugin protocol | `2` | `1` | agreed at the start of every operation |
 | Source metadata | no version | | new optional fields can be added |
@@ -27,6 +29,7 @@ These have their own version:
 - A version that Thawtest does not know is refused with `VERSION_UNSUPPORTED`. It never guesses.
 - Thawtest and a plugin use the newest protocol version that both know. [How to move a plugin](plugins.md#protocol-1).
 - The schema of a released version never changes, not even by an optional field. Every change needs a new version. The digests of released schemas are tested.
+- All machines of a [rehearsal](machines.md) need versions of Thawtest that write the same report version. Otherwise the member ends with `VERSION_UNSUPPORTED`.
 - An older plan that is still read keeps its meaning and its digest. It is not converted in memory, so registrations and schedules survive an update of Thawtest.
 - A new plan version comes with a migration from every version that can still be read.
 - The meaning of exit codes and of error codes in reports does not change within a version. New error codes may be added.

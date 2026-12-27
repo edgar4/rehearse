@@ -680,6 +680,16 @@
                     ]
                   }
                 }
+              },
+              "skew": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "passed",
+                      "not-applicable"
+                    ]
+                  }
+                }
               }
             }
           },

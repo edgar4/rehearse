@@ -95,6 +95,32 @@ func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
 	return &plan, nil
 }
 
+// DecodeRehearsal parses the description of a rehearsal on several machines.
+func DecodeRehearsal(name string, data []byte) (*spec.Rehearsal, error) {
+	tree, err := parsePlan(name, data)
+	if err != nil {
+		return nil, err
+	}
+	if v, ok := tree["apiVersion"].(string); ok && v != spec.APIVersion {
+		return nil, unsupported("this version of Thawtest reads rehearsals with apiVersion " + spec.APIVersion)
+	}
+	doc, err := json.Marshal(tree)
+	if err != nil {
+		return nil, invalid("the rehearsal cannot be represented as JSON")
+	}
+	if err := schemas.Validate(schemas.Rehearsal, doc); err != nil {
+		return nil, invalid("%s", err)
+	}
+	var r spec.Rehearsal
+	if err := json.Unmarshal(doc, &r); err != nil {
+		return nil, invalid("a value has the wrong type or a duration is out of range")
+	}
+	if r.Spec.Policies.MaxDuration > maxRun {
+		return nil, invalid("policies.maxDuration may not exceed 24h")
+	}
+	return &r, nil
+}
+
 func parseYAML(data []byte) (any, error) {
 	loader, err := yaml.NewLoader(bytes.NewReader(data))
 	if err != nil {

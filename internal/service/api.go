@@ -215,7 +215,7 @@ func (s *Server) view(p Registered, runs []history.Entry) planView {
 		}
 	}
 	v.Overdue = overdue(p.Schedule, since, s.Service.Now())
-	plan, _, err := s.Service.ready(p.ID)
+	plan, _, err := s.Service.Plans.Ready(p.ID, s.Service.Load)
 	if err != nil {
 		v.Status = publicError(err).Message
 		return v
