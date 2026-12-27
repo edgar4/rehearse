@@ -12,7 +12,7 @@ These are non-negotiable. A change that breaks one is not accepted, and no decis
 | Principle | Requirement | Ensured by |
 |---|---|---|
 | Portability | No mandatory cloud provider, database or container runtime. | ADR 005, 006, 009, 016 |
-| Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007 |
+| Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007, 020 |
 | Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 010, 019 |
 | Safety | Recovery environments are isolated from production. | ADR 005, 006, 015 |
 | Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017 |
@@ -45,6 +45,7 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 017 | Standard library where practical | less to audit | three direct dependencies: YAML, JSON Schema and `golang.org/x/sys` |
 | 018 | The history index is a JSON file, not SQLite. Replaces the index part of the proposed ADR 009 | a list of runs needs no queries, and SQLite would be the largest dependency | reconsider if listing becomes slow with thousands of runs |
 | 019 | Released formats are frozen. Older plans run unchanged under their own schema, and `migrate` edits the file instead of converting in memory. Accepted on 2026-12-27 | a digest identifies what was approved, and must not depend on the version of the program | the model has to be able to express every readable version |
+| 020 | Plugins start containers only by asking the engine, over the same pipe (protocol 2). Extends ADR 004 and 007. Accepted on 2026-12-27 | an adapter for a database is of little use if it cannot start one, and a plugin with its own Docker access would bypass isolation, limits and cleanup | requests go both ways during an operation; only approved images from the plan can be started |
 
 ## Name, licence and scope
 

@@ -56,22 +56,7 @@ func Migrate(name string, data []byte) (out []byte, from string, err error) {
 func versionOffset(name string, data []byte) int {
 	at := -1
 	if isJSON(name) {
-		d := jsontext.NewDecoder(bytes.NewReader(data))
-		d.ReadToken()
-		for d.PeekKind() == jsontext.KindString {
-			key, err := d.ReadToken()
-			if err != nil {
-				return -1
-			}
-			found := key.String() == "apiVersion"
-			v, err := d.ReadValue()
-			if err != nil {
-				return -1
-			}
-			if found {
-				at = int(d.InputOffset()) - len(v)
-			}
-		}
+		at, _ = JSONField(data, "apiVersion")
 	} else {
 		var doc yaml.Node
 		if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 {
@@ -100,4 +85,25 @@ func versionOffset(name string, data []byte) int {
 		at++
 	}
 	return at
+}
+
+// JSONField finds the raw value of a top-level property, or returns -1.
+func JSONField(data []byte, name string) (start, end int) {
+	d := jsontext.NewDecoder(bytes.NewReader(data))
+	d.ReadToken()
+	for d.PeekKind() == jsontext.KindString {
+		key, err := d.ReadToken()
+		if err != nil {
+			break
+		}
+		found := key.String() == name
+		v, err := d.ReadValue()
+		if err != nil {
+			break
+		}
+		if end := int(d.InputOffset()); found {
+			return end - len(v), end
+		}
+	}
+	return -1, -1
 }

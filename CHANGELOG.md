@@ -9,6 +9,9 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - Plan version `thawtest/v1alpha2`. Plans with `thawtest/v1alpha1` still run and keep their digest.
 - `thawtest migrate`, which changes a plan to the newest version and keeps its comments
 - A [deprecation policy](docs/compatibility.md#deprecation), and tests that released schemas never change
+- Plugin protocol 2: steps and checks can start approved images in the recovery environment, and sources and steps can receive credentials. Plugins with protocol 1 still work.
+- `thawtest plugin new`, which writes a working plugin in Python or Go, and `thawtest plugin seal`, which writes the digest of the program into its manifest
+- An example plugin that restores Redis
 - Reports show how long copying each backup took, as `fetchDurationMs`.
 
 ### Changed

@@ -1,0 +1,59 @@
+{
+  "manifestVersion": "2",
+  "name": "example.redis-restore",
+  "kind": "step",
+  "version": "0.1.0",
+  "protocolVersions": [
+    "2"
+  ],
+  "executable": "redis_restore.py",
+  "executableSha256": "13eb95274eeb7fe497982637a2225edf8deff367627b4688ace2d9d6b6f48579",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64",
+    "darwin/amd64",
+    "darwin/arm64"
+  ],
+  "capabilities": [],
+  "requiresCapabilities": [],
+  "idempotent": true,
+  "category": "data",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+        "x-thawtest-role": "source-id"
+      },
+      "image": {
+        "type": "string",
+        "maxLength": 400,
+        "x-thawtest-role": "image"
+      },
+      "service": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "storageBytes": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1099511627776,
+        "default": 268435456
+      }
+    },
+    "required": [
+      "source",
+      "image",
+      "service"
+    ]
+  },
+  "permissions": {
+    "readWorkspace": false,
+    "writeWorkspace": false,
+    "sourceRead": true,
+    "network": false,
+    "executionScoped": true
+  }
+}

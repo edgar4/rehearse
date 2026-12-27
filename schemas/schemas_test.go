@@ -95,7 +95,7 @@ func TestSourceMetadata(t *testing.T) {
 
 func TestManifestMatchesGoType(t *testing.T) {
 	b, err := json.Marshal(spec.Manifest{
-		ManifestVersion: "1", Name: "example.verify", Kind: "verify", Version: "0.1.0",
+		ManifestVersion: "2", Name: "example.verify", Kind: "verify", Version: "0.1.0",
 		ProtocolVersions: []string{"1"}, Executable: "verify", ExecutableSHA256: strings.Repeat("a", 64),
 		Platforms: []string{"linux/amd64"}, Capabilities: []string{}, RequiresCapabilities: []string{},
 		ConfigSchema: json.RawMessage(`{"type":"object"}`),

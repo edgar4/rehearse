@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -64,13 +65,24 @@ type run struct {
 // Run executes the plan. An error means that no report exists: either the
 // plan was refused before the run began, or the evidence could not be stored.
 func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted func(runID string)) (*spec.Report, error) {
-	for _, src := range p.Recovery.Spec.Sources {
-		d := p.Adapter(src.Adapter).Describe()
+	type use struct {
+		adapter string
+		config  json.RawMessage
+	}
+	var uses []use
+	for _, x := range p.Recovery.Spec.Sources {
+		uses = append(uses, use{x.Adapter, x.Config})
+	}
+	for _, x := range p.Recovery.Spec.Steps {
+		uses = append(uses, use{x.Adapter, x.Config})
+	}
+	for _, x := range uses {
+		d := p.Adapter(x.adapter).Describe()
 		for _, need := range []struct {
 			keys  []string
 			check func(string) error
 		}{{d.HostPaths, host.Check}, {d.EndpointKeys, host.CheckEndpoint}, {d.CredentialKeys, host.CheckCredential}} {
-			for _, value := range planner.Properties(src.Config, need.keys) {
+			for _, value := range planner.Properties(x.config, need.keys) {
 				if err := need.check(value); err != nil {
 					return nil, err
 				}
@@ -217,7 +229,7 @@ func (r *run) execute(ctx context.Context) {
 	}
 	for _, st := range r.plan.Steps {
 		if !r.task(ctx, st.ID, st.Adapter, st.Timeout, func(ctx context.Context) error {
-			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{RunID: r.lock.RunID, Config: st.Config, Workspace: r.space})
+			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{RunID: r.lock.RunID, Config: st.Config, Workspace: r.space, Credential: r.host.Credential})
 		}) {
 			r.stop("step " + st.ID + " did not pass")
 			return

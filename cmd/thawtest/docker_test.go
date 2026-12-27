@@ -298,3 +298,68 @@ func TestKilledApplicationRunIsCleanedUpOnRequest(t *testing.T) {
 		t.Errorf("left behind: %s", left)
 	}
 }
+
+const redisImage = "redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf" // 7-alpine
+
+const redisPlan = `apiVersion: thawtest/v1alpha2
+kind: RecoveryPlan
+metadata: {name: redis}
+spec:
+  scope: application
+  sources:
+    - {id: dump, adapter: filesystem, config: {path: fixtures/dump.rdb}}
+  environment: {adapter: docker.isolated, config: {probeImage: IMAGE}}
+  steps:
+    - {id: cache, adapter: example.redis-restore, config: {source: dump, image: IMAGE, service: cache}}
+    - id: web
+      adapter: container.start
+      dependsOn: [cache]
+      config:
+        image: IMAGE
+        service: web
+        port: 8080
+        command: [sh, -c, 'while true; do printf "HTTP/1.0 200 OK\r\n\r\n{\"greeting\": \"%s\"}" "$(redis-cli -h cache get greeting)" | nc -l -p 8080; done']
+  checks:
+    - {id: greeting, adapter: http.json, config: {service: web, port: 8080, path: /, pointer: /greeting, expected: hello}}
+  policies: {workload: trusted-workload, productionAccess: deny, requiredCapabilities: [network.egress-deny], maxDuration: 3m, cleanupTimeout: 1m, maxBytes: 104857600, maxFiles: 100}
+  cleanup: {strategy: always}
+`
+
+func TestApplicationWithAPluginThatStartsAService(t *testing.T) {
+	needDocker(t)
+	if _, err := os.Stat("/usr/bin/python3"); err != nil {
+		t.Skip("the example needs /usr/bin/python3")
+	}
+	dump, err := exec.Command("docker", "run", "--rm", "--pull", "never", "--network", "none", redisImage, "sh", "-c",
+		"{ redis-server --save '' --daemonize yes; until redis-cli set greeting hello; do sleep 0.1; done; redis-cli --rdb /tmp/dump.rdb; } >&2; cat /tmp/dump.rdb").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := site{t, t.TempDir()}
+	if err := os.Mkdir(filepath.Join(s.dir, "fixtures"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.write("fixtures/dump.rdb", dump)
+	s.write("thawtest.yaml", []byte(strings.ReplaceAll(redisPlan, "IMAGE", redisImage)))
+	manifest, err := filepath.Abs("../../examples/plugins/redis-restore/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := s.exec("plugin", "install", manifest, "--approve", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, "start approved images") {
+		t.Fatalf("installation: %+v", r)
+	}
+	if r := s.exec("run", "--allow-source-root", "fixtures", "--state-dir", "state", "--dedicated-host"); r.exit != 5 {
+		t.Errorf("the image of a plugin was not approved: %+v", r)
+	}
+	r, rep := s.run("--dedicated-host", "--trust-image", redisImage)
+	if r.exit != 0 || checkByID(rep, "greeting").Status != spec.StatusPassed || rep.Cleanup.Status != spec.CleanupCompleted {
+		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
+	}
+	if left := owned(t, rep.RunID); left != "" {
+		t.Errorf("left behind: %s", left)
+	}
+	s.write("fixtures/dump.rdb", dump[:40])
+	if r, rep = s.run("--dedicated-host", "--trust-image", redisImage); r.exit == 0 || owned(t, rep.RunID) != "" {
+		t.Errorf("a damaged dump: exit %d\n%s", r.exit, r.stdout)
+	}
+}

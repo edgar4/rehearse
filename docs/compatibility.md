@@ -13,8 +13,8 @@ These have their own version:
 |---|---|---|---|
 | Plans | `thawtest/v1alpha2` | `thawtest/v1alpha1` | `apiVersion` |
 | Reports | `1alpha2` | `1alpha1` | `schemaVersion` |
-| Plugin manifests | `1` | | `manifestVersion` |
-| Plugin protocol | `1` | | agreed at the start of every operation |
+| Plugin manifests | `2` | `1` | `manifestVersion` |
+| Plugin protocol | `2` | `1` | agreed at the start of every operation |
 | State folder | `1` | | the file `format` |
 | Local API | `v1alpha1` | | the path |
 
@@ -23,6 +23,7 @@ These have their own version:
 ## Rules
 
 - A version that Thawtest does not know is refused with `VERSION_UNSUPPORTED`. It never guesses.
+- Thawtest and a plugin use the newest protocol version that both know. [How to move a plugin](plugins.md#protocol-1).
 - The schema of a released version never changes, not even by an optional field. Every change needs a new version. The digests of released schemas are tested.
 - An older plan that is still read keeps its meaning and its digest. It is not converted in memory, so registrations and schedules survive an update of Thawtest.
 - A new plan version comes with a migration from every version that can still be read.
@@ -46,7 +47,7 @@ Only the necessary characters change; comments and formatting stay. The result i
 
 ## Deprecation
 
-- A plan or plugin protocol version is deprecated when its successor is released. Thawtest then warns whenever it is used.
+- A plan, plugin protocol or manifest version is deprecated when its successor is released. Thawtest then warns whenever it is used.
 - Before version 1.0, a deprecated version keeps working for at least two further minor versions and six months. From version 1.0 on, it keeps working until the next major version, and for at least twelve months.
 - The removal is announced in the [changelog](https://github.com/edgar4/thawtest/blob/main/CHANGELOG.md) at least one minor version ahead. `thawtest migrate` still reads a version after it can no longer be run.
 - Stored reports and state folders stay readable without a time limit.
@@ -55,6 +56,7 @@ Only the necessary characters change; comments and formatting stay. The result i
 | Deprecated | Since | Works at least until |
 |---|---|---|
 | Plans `thawtest/v1alpha1` | 0.1.0-alpha.3 | 0.3.0, and six months after 0.1.0 |
+| Plugin protocol `1` and manifests `1` | 0.1.0-alpha.3 | 0.3.0, and six months after 0.1.0 |
 
 ## Platforms
 

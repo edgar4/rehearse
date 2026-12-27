@@ -23,8 +23,10 @@ import (
 	"strings"
 	"time"
 
+	plans "github.com/edgar4/thawtest/internal/config"
 	"github.com/edgar4/thawtest/internal/registry"
 	"github.com/edgar4/thawtest/internal/rooted"
+	"github.com/edgar4/thawtest/pkg/plugin"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 	"github.com/edgar4/thawtest/schemas"
@@ -33,6 +35,8 @@ import (
 const (
 	manifestFile = "manifest.json"
 	trustFile    = "trust.json"
+
+	manifest1 = "1"
 
 	maxManifestBytes = 1 << 20
 	maxProgramBytes  = 1 << 30
@@ -75,11 +79,47 @@ func ReadManifest(path string) (*spec.Manifest, []byte, error) {
 	return m, b, err
 }
 
+// Seal writes the digest of the program into its manifest.
+func Seal(path string) error {
+	m, raw, err := ReadManifest(path)
+	if err != nil {
+		return err
+	}
+	if sdk.CheckPath(m.Executable) != nil {
+		return spec.NewError(spec.CodeUnsafePath, "the executable must be a relative path below the folder of the manifest")
+	}
+	f, err := os.Open(filepath.Join(filepath.Dir(path), filepath.FromSlash(m.Executable)))
+	if err != nil {
+		return invalid("the executable of the plugin cannot be opened; build it first")
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return invalid("the executable of the plugin cannot be read")
+	}
+	start, end := plans.JSONField(raw, "executableSha256")
+	if start < 0 {
+		return invalid("the manifest has no executableSha256")
+	}
+	if err := os.WriteFile(path, slices.Concat(raw[:start], []byte(`"`+hex.EncodeToString(h.Sum(nil))+`"`), raw[end:]), 0o644); err != nil {
+		return invalid("the manifest cannot be written")
+	}
+	return nil
+}
+
 func parseManifest(b []byte) (*spec.Manifest, error) {
 	if !jsontext.Value(b).IsValid() {
 		return nil, invalid("the manifest is not valid JSON, or repeats a key")
 	}
-	if err := schemas.Validate(schemas.Manifest, b); err != nil {
+	var version struct {
+		ManifestVersion string `json:"manifestVersion"`
+	}
+	json.Unmarshal(b, &version)
+	schema := schemas.Manifest
+	if version.ManifestVersion == manifest1 {
+		schema = schemas.Manifest1
+	}
+	if err := schemas.Validate(schema, b); err != nil {
 		return nil, invalid("the manifest is not valid: " + err.Error())
 	}
 	var m spec.Manifest
@@ -88,9 +128,6 @@ func parseManifest(b []byte) (*spec.Manifest, error) {
 	}
 	if !slices.Contains(m.Platforms, runtime.GOOS+"/"+runtime.GOARCH) {
 		return nil, spec.NewError(spec.CodeCapabilityUnavailable, "the plugin does not support this platform")
-	}
-	if m.Permissions.ExecutionScoped || slices.Contains(m.RequiresCapabilities, sdk.CapExecutionScoped) {
-		return nil, spec.NewError(spec.CodeCapabilityUnavailable, "plugins cannot start programs in the recovery environment")
 	}
 	d, err := describe(&m)
 	if err != nil {
@@ -113,8 +150,22 @@ func parseManifest(b []byte) (*spec.Manifest, error) {
 const roleKey = "x-thawtest-role"
 
 func describe(m *spec.Manifest) (sdk.Descriptor, error) {
+	old := slices.Contains(m.ProtocolVersions, plugin.ProtocolVersion1)
+	if m.Permissions.ExecutionScoped {
+		if m.Kind != string(sdk.KindStep) && m.Kind != string(sdk.KindCheck) || old {
+			return sdk.Descriptor{}, spec.NewError(spec.CodeCapabilityUnavailable, "only steps and checks with protocol version 2 alone can use the recovery environment")
+		}
+	} else if slices.Contains(m.RequiresCapabilities, sdk.CapExecutionScoped) {
+		return sdk.Descriptor{}, spec.NewError(spec.CodeCapabilityUnavailable, "a plugin that requires "+sdk.CapExecutionScoped+" needs the permission executionScoped")
+	}
 	d := sdk.Descriptor{Name: m.Name, Kind: sdk.Kind(m.Kind), Version: m.Version, Category: m.Category,
 		Requires: m.RequiresCapabilities, ConfigSchema: m.ConfigSchema, SHA256: m.ExecutableSHA256}
+	if m.Permissions.ExecutionScoped {
+		d.Requires = append(slices.Clone(d.Requires), sdk.CapExecutionScoped, sdk.CapNetworkEgressDeny, sdk.CapLimitsCPU, sdk.CapLimitsMemory)
+	}
+	if !slices.Contains(m.ProtocolVersions, plugin.ProtocolVersion) {
+		d.Deprecated = "it speaks only plugin protocol " + plugin.ProtocolVersion1 + "; ask its author for a version with protocol " + plugin.ProtocolVersion
+	}
 	switch d.Kind {
 	case sdk.KindEnvironment:
 		d.Provides = m.Capabilities
@@ -144,13 +195,19 @@ func describe(m *spec.Manifest) (sdk.Descriptor, error) {
 			d.SourceRefs = append(d.SourceRefs, name)
 		case role == "workspace-path" && (d.Kind == sdk.KindStep || d.Kind == sdk.KindCheck):
 			d.WorkspacePaths = append(d.WorkspacePaths, name)
+		case role == "endpoint" && d.Kind == sdk.KindSource && m.Permissions.Network && !old:
+			d.EndpointKeys = append(d.EndpointKeys, name)
+		case role == "credential" && (d.Kind == sdk.KindSource || d.Kind == sdk.KindStep) && !old:
+			d.CredentialKeys = append(d.CredentialKeys, name)
+		case role == "image" && m.Permissions.ExecutionScoped:
+			d.ImageRefs = append(d.ImageRefs, name)
 		default:
 			return d, invalid(roleKey + " of " + name + " is unknown, or does not fit the kind and permissions of the plugin")
 		}
 	}
-	slices.Sort(d.HostPaths)
-	slices.Sort(d.SourceRefs)
-	slices.Sort(d.WorkspacePaths)
+	for _, keys := range [][]string{d.HostPaths, d.SourceRefs, d.WorkspacePaths, d.EndpointKeys, d.CredentialKeys, d.ImageRefs} {
+		slices.Sort(keys)
+	}
 	return d, nil
 }
 

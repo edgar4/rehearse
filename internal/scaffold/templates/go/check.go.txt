@@ -1,0 +1,42 @@
+// Command NAME is a check for Thawtest.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/spec"
+)
+
+func main() {
+	plugin.Adapter{Name: "NAME", Kind: "verify", Version: "0.1.0", Idempotent: true, Verify: verify}.Main()
+}
+
+// verify says whether something is true. An error means that it is unknown.
+func verify(_ context.Context, p plugin.Params) (plugin.VerifyResult, error) {
+	var config struct {
+		Path         string
+		MinimumBytes int64
+	}
+	if err := json.Unmarshal(p.Config, &config); err != nil {
+		return plugin.VerifyResult{}, err
+	}
+	root, err := os.OpenRoot(p.Workspace)
+	if err != nil {
+		return plugin.VerifyResult{}, err
+	}
+	defer root.Close()
+	info, err := root.Stat(filepath.FromSlash(config.Path))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return plugin.VerifyResult{}, err
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() < config.MinimumBytes {
+		return plugin.VerifyResult{Status: "failed", Code: spec.CodeAssertionFailed, Message: "the file is missing or too small"}, nil
+	}
+	return plugin.VerifyResult{Status: "passed", Code: spec.CodeOK}, nil
+}

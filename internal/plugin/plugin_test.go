@@ -104,13 +104,21 @@ func TestInstallRefusals(t *testing.T) {
 		program []byte
 		want    spec.Code
 	}{
-		"changed program":     {bad("verify", nil), append([]byte("x"), badProgram...), spec.CodePolicyDenied},
-		"built-in name":       {bad("verify", change("name", "file.exists")), badProgram, spec.CodePolicyDenied},
-		"path upwards":        {bad("verify", change("executable", "../bad.exe")), badProgram, spec.CodeUnsafePath},
-		"absolute path":       {bad("verify", change("executable", "/bin/sh")), badProgram, spec.CodeUnsafePath},
-		"missing program":     {bad("verify", change("executable", "none")), badProgram, spec.CodeConfigInvalid},
-		"other platform":      {bad("verify", change("platforms", []string{"plan9/arm"})), badProgram, spec.CodeCapabilityUnavailable},
-		"other protocol":      {bad("verify", change("protocolVersions", []string{"2"})), badProgram, spec.CodeConfigInvalid},
+		"changed program":          {bad("verify", nil), append([]byte("x"), badProgram...), spec.CodePolicyDenied},
+		"built-in name":            {bad("verify", change("name", "file.exists")), badProgram, spec.CodePolicyDenied},
+		"path upwards":             {bad("verify", change("executable", "../bad.exe")), badProgram, spec.CodeUnsafePath},
+		"absolute path":            {bad("verify", change("executable", "/bin/sh")), badProgram, spec.CodeUnsafePath},
+		"missing program":          {bad("verify", change("executable", "none")), badProgram, spec.CodeConfigInvalid},
+		"other platform":           {bad("verify", change("platforms", []string{"plan9/arm"})), badProgram, spec.CodeCapabilityUnavailable},
+		"other protocol":           {bad("verify", change("protocolVersions", []string{"3"})), badProgram, spec.CodeConfigInvalid},
+		"new roles in protocol 1":  {bad("step", change("configSchema", schema("credential"))), badProgram, spec.CodeConfigInvalid},
+		"image without permission": {bad("step", change("configSchema", schema("image"))), badProgram, spec.CodeConfigInvalid},
+		"endpoint without network": {bad("source", change("configSchema", schema("endpoint"))), badProgram, spec.CodeConfigInvalid},
+		"runtime in protocol 1":    {bad("step", func(m manifest) { m["permissions"].(map[string]bool)["executionScoped"] = true }), badProgram, spec.CodeCapabilityUnavailable},
+		"runtime in a source": {bad("source", func(m manifest) {
+			m["manifestVersion"], m["protocolVersions"] = "2", []string{"2"}
+			m["permissions"].(map[string]bool)["executionScoped"] = true
+		}), badProgram, spec.CodeCapabilityUnavailable},
 		"runs programs":       {bad("step", change("requiresCapabilities", []string{sdk.CapExecutionScoped})), badProgram, spec.CodeCapabilityUnavailable},
 		"claims isolation":    {bad("environment", change("capabilities", []string{sdk.CapNetworkEgressDeny})), badProgram, spec.CodeCapabilityUnavailable},
 		"report kind":         {bad("report", nil), badProgram, spec.CodeConfigInvalid},

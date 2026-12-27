@@ -200,6 +200,9 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 	if _, seen := p.resolved[name]; !seen {
 		p.resolved[name] = a
 		p.Adapters = append(p.Adapters, d)
+		if d.Deprecated != "" {
+			p.warn("the adapter %s still works, but is deprecated: %s", name, d.Deprecated)
+		}
 	}
 	return d, nil
 }

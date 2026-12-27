@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/edgar4/thawtest/internal/private"
 	"github.com/edgar4/thawtest/internal/rooted"
@@ -54,6 +55,10 @@ func (p *installed) adapter() sdk.Adapter {
 
 // operation runs one operation in a new process.
 func (p *installed) operation(ctx context.Context, method string, params plugin.Params, result any) error {
+	return p.operationWith(ctx, method, params, result, nil)
+}
+
+func (p *installed) operationWith(ctx context.Context, method string, params plugin.Params, result any, host *host) error {
 	s, err := p.start(ctx, params.RunID)
 	if err != nil {
 		return err
@@ -79,7 +84,7 @@ func (p *installed) operation(ctx context.Context, method string, params plugin.
 			return spec.NewError(spec.CodeCapabilityUnavailable, "the plugin does not provide all capabilities of its manifest here")
 		}
 	}
-	if err := s.request(ctx, method, method, params, result); err != nil {
+	if err := s.converseWith(ctx, method, method, params, result, host); err != nil {
 		return err
 	}
 	c, cancel := context.WithTimeout(ctx, grace)
@@ -123,6 +128,26 @@ func (p *installed) hostPaths(cfg json.RawMessage, open sdk.OpenHostFunc) (map[s
 	return out, nil
 }
 
+// credentials reads the secrets that the config names.
+func (p *installed) credentials(cfg json.RawMessage, read func(string) ([]byte, error)) (map[string]string, error) {
+	out := map[string]string{}
+	for _, key := range p.desc.CredentialKeys {
+		name := p.property(cfg, key)
+		if name == "" {
+			continue
+		}
+		b, err := read(name)
+		if err != nil {
+			return nil, err
+		}
+		if !utf8.Valid(b) {
+			return nil, spec.NewError(spec.CodeConfigInvalid, "the credential "+name+" is not UTF-8 text, which plugins need")
+		}
+		out[key] = string(b)
+	}
+	return out, nil
+}
+
 var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Point, error) {
@@ -130,8 +155,12 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 	if err != nil {
 		return sdk.Point{}, err
 	}
+	secrets, err := p.credentials(req.Config, req.Credential)
+	if err != nil {
+		return sdk.Point{}, err
+	}
 	var got plugin.Point
-	if err := p.operation(ctx, plugin.MethodDiscover, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes}, &got); err != nil {
+	if err := p.operation(ctx, plugin.MethodDiscover, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes, Credentials: secrets}, &got); err != nil {
 		return sdk.Point{}, err
 	}
 	if !identifier.MatchString(got.ID) || got.SizeBytes < 0 || got.SHA256 != "" && !digest.MatchString(got.SHA256) || len(got.Locator) > 4096 ||
@@ -152,6 +181,10 @@ func (p source) Fetch(ctx context.Context, req sdk.FetchRequest) error {
 	if err != nil {
 		return err
 	}
+	secrets, err := p.credentials(req.Config, req.Credential)
+	if err != nil {
+		return err
+	}
 	dir, err := req.Scratch()
 	if err != nil {
 		return err
@@ -159,7 +192,7 @@ func (p source) Fetch(ctx context.Context, req sdk.FetchRequest) error {
 	const name = "backup"
 	pt := req.Point
 	err = p.watched(ctx, dir, pt.SizeBytes, 1, func(ctx context.Context) error {
-		return p.operation(ctx, plugin.MethodFetch, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: pt.SizeBytes, Destination: filepath.Join(dir, name),
+		return p.operation(ctx, plugin.MethodFetch, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: pt.SizeBytes, Destination: filepath.Join(dir, name), Credentials: secrets,
 			Point: &plugin.Point{ID: pt.ID, RecoveredAt: pt.RecoveredAt, SHA256: pt.SHA256, SizeBytes: pt.SizeBytes, Locator: pt.Locator, ConsistencyGroup: pt.ConsistencyGroup}}, &struct{}{})
 	})
 	if err != nil {
@@ -243,6 +276,9 @@ func (p step) Run(ctx context.Context, req sdk.StepRequest) error {
 		return err
 	}
 	params := plugin.Params{RunID: req.RunID, Config: config(req.Config), Artifacts: map[string]string{}}
+	if params.Credentials, err = p.credentials(req.Config, req.Credential); err != nil {
+		return err
+	}
 	params.MaxBytes, params.MaxFiles = w.Remaining()
 	for _, key := range p.desc.SourceRefs {
 		id := p.property(req.Config, key)
@@ -260,13 +296,21 @@ func (p step) Run(ctx context.Context, req sdk.StepRequest) error {
 		params.Workspace = filepath.Clean(w.Dir())
 	}
 	if !p.manifest.Permissions.WriteWorkspace {
-		return p.operation(ctx, plugin.MethodRun, params, &struct{}{})
+		host, err := p.host(req.Workspace, req.Config, "")
+		if err != nil {
+			return err
+		}
+		return p.operationWith(ctx, plugin.MethodRun, params, &struct{}{}, host)
 	}
 	if params.Output, err = w.Scratch(); err != nil {
 		return err
 	}
+	host, err := p.host(req.Workspace, req.Config, params.Output)
+	if err != nil {
+		return err
+	}
 	if err := p.watched(ctx, params.Output, params.MaxBytes, params.MaxFiles, func(ctx context.Context) error {
-		return p.operation(ctx, plugin.MethodRun, params, &struct{}{})
+		return p.operationWith(ctx, plugin.MethodRun, params, &struct{}{}, host)
 	}); err != nil {
 		return err
 	}
@@ -282,8 +326,12 @@ func (p check) Verify(ctx context.Context, req sdk.CheckRequest) error {
 		}
 		params.Workspace = filepath.Clean(w.Dir())
 	}
+	host, err := p.host(req.Workspace, req.Config, "")
+	if err != nil {
+		return err
+	}
 	var r plugin.VerifyResult
-	if err := p.operation(ctx, plugin.MethodVerify, params, &r); err != nil {
+	if err := p.operationWith(ctx, plugin.MethodVerify, params, &r, host); err != nil {
 		return err
 	}
 	switch {

@@ -47,7 +47,7 @@ var commands = []command{
 	{"daemon", "[--listen 127.0.0.1:7331] [--metrics] [--notify URL] [--state-dir DIR]", "run registered plans on their schedules", (*cli).daemon},
 	{"cancel", "RUN_ID [--state-dir DIR]", "stop a run of serve or daemon", (*cli).cancel},
 	{"adapters", "list [--state-dir DIR] [--format text|json]", "list the installed adapters", (*cli).adapters},
-	{"plugin", "install MANIFEST --approve | remove NAME | test MANIFEST --approve", "manage adapters that are separate programs", (*cli).plugin},
+	{"plugin", "new NAME --kind KIND --language go|python | seal MANIFEST | test MANIFEST --approve | install MANIFEST --approve | remove NAME", "write and manage adapters that are separate programs", (*cli).plugin},
 	{"doctor", "[--state-dir DIR] [--format text|json]", "check what this machine can do", (*cli).doctor},
 	{"version", "", "print the binary and specification versions", (*cli).version},
 }
@@ -156,7 +156,7 @@ func (c *cli) version(args []string) error {
 	if _, err := c.parse("version", args, 0, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nplans %s, also reads %s\nreports %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH,
-		spec.APIVersion, spec.APIVersionV1Alpha1, spec.ReportVersion, plugin.ProtocolVersion)
+	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nplans %s, also reads %s\nreports %s\nplugin protocols %s\n", version, runtime.GOOS, runtime.GOARCH,
+		spec.APIVersion, spec.APIVersionV1Alpha1, spec.ReportVersion, strings.Join(plugin.ProtocolVersions, ", "))
 	return nil
 }

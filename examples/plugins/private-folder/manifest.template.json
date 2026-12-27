@@ -1,9 +1,9 @@
 {
-  "manifestVersion": "1",
+  "manifestVersion": "2",
   "name": "example.private-folder",
   "kind": "environment",
   "version": "0.1.0",
-  "protocolVersions": ["1"],
+  "protocolVersions": ["1", "2"],
   "executable": "private-folder",
   "executableSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "platforms": ["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"],
