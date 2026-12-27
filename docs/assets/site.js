@@ -7,7 +7,31 @@ for (const [selector, query] of [[".pages", "(min-width: 861px)"], [".toc", "(mi
   follow();
 }
 
-for (const pre of document.querySelectorAll("pre.shell, .language-sh pre, .language-yaml pre")) {
+const themes = document.querySelector(".theme");
+const night = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : night.matches);
+const label = () => {
+  themes.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode");
+  if (document.documentElement.dataset.theme) {
+    for (const meta of document.querySelectorAll("meta[name=theme-color]")) meta.content = getComputedStyle(document.querySelector("header")).backgroundColor;
+  }
+};
+themes.onclick = () => {
+  document.documentElement.dataset.theme = isDark() ? "light" : "dark";
+  try {
+    localStorage.setItem("theme", document.documentElement.dataset.theme);
+  } catch {}
+  label();
+};
+night.addEventListener("change", label);
+label();
+themes.hidden = false;
+
+for (const code of document.querySelectorAll("code.language-sh, .language-sh code")) {
+  code.innerHTML = code.innerHTML.replace(/^([a-z][\w-]*)(?= )/gm, '<span class="nf">$1</span>');
+}
+
+for (const pre of document.querySelectorAll("pre:has(> code.language-sh), .language-sh pre, .language-yaml pre")) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "copy";

@@ -1,6 +1,9 @@
 <h1 align="center">
   <a href="https://edgar4.github.io/thawtest/">
-    <img src="docs/assets/banner.webp" alt="Thawtest. Prove your backups restore." width="100%">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.webp">
+      <img src="docs/assets/banner-light.webp" alt="Thawtest. Prove your backups restore." width="100%">
+    </picture>
   </a>
 </h1>
 

@@ -1,9 +1,9 @@
 ---
-title: How it works
+title: Architecture
 description: The execution model of Thawtest, from admission and the write-ahead journal to verification and teardown.
 ---
 
-# How it works
+# Architecture
 
 Thawtest is a single Go binary. The engine knows nothing about archives, databases or containers; those are adapters behind four interfaces: source, environment, step and check. Built-in adapters and [plugins](plugins.md) are used in the same way.
 
