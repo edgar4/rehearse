@@ -13,6 +13,7 @@ import (
 
 	"github.com/edgar4/thawtest/internal/journal"
 	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var rehearsalID = regexp.MustCompile(`^rehearsal-[a-z2-7]{26}$`)
@@ -32,7 +33,7 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 		return nil, nil, spec.NewError(spec.CodeReferenceInvalid, "there is no rehearsal with this ID")
 	}
 	var r spec.RehearsalReport
-	if err != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id {
+	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id {
 		return nil, nil, spec.NewError(spec.CodeJournalError, "the report of the rehearsal is damaged")
 	}
 	return b, &r, nil

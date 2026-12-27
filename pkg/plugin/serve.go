@@ -56,10 +56,10 @@ type server struct {
 	waiting map[string]chan *Message
 }
 
-func (s *server) send(m Message) {
+func (s *server) send(m Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	Write(s.out, m)
+	return Write(s.out, m)
 }
 
 func (s *server) fail(id string, code int, message string, data *ErrorData) {

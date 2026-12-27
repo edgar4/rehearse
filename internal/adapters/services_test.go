@@ -24,6 +24,7 @@ type fakeRuntime struct {
 	commands [][]string
 	input    []byte
 	request  string
+	lazy     bool // ignores the standard input
 }
 
 func (f *fakeRuntime) StartService(_ context.Context, s sdk.Service) error {
@@ -33,7 +34,7 @@ func (f *fakeRuntime) StartService(_ context.Context, s sdk.Service) error {
 func (f *fakeRuntime) WaitPort(context.Context, string, int) error { return nil }
 func (f *fakeRuntime) Exec(_ context.Context, r sdk.ExecRequest) (sdk.ExecResult, error) {
 	f.commands = append(f.commands, r.Command)
-	if r.Stdin != nil {
+	if r.Stdin != nil && !f.lazy {
 		f.input, _ = io.ReadAll(r.Stdin)
 	}
 	return f.result, nil
@@ -90,6 +91,15 @@ func TestSQLQuery(t *testing.T) {
 	for _, r := range []sdk.ExecResult{{Stdout: []byte("2\n")}, {Stdout: []byte("1\n1\n")}, {ExitCode: 1, Stdout: []byte("1\n")}} {
 		if err := verify(SQLQuery{}, &fakeRuntime{result: r}, config); spec.CodeOf(err) != spec.CodeAssertionFailed {
 			t.Errorf("%+v: %v", r, err)
+		}
+	}
+	empty := strings.Replace(config, `"expected": "1"`, `"expected": ""`, 1)
+	for _, a := range []sdk.Check{SQLQuery{}, MySQLQuery{}} {
+		if err := verify(a, &fakeRuntime{result: sdk.ExecResult{Stdout: []byte("\n")}}, empty); err != nil {
+			t.Errorf("an empty value: %v", err)
+		}
+		if err := verify(a, &fakeRuntime{}, empty); spec.CodeOf(err) != spec.CodeAssertionFailed {
+			t.Errorf("no row: %v", err)
 		}
 	}
 }
@@ -193,6 +203,16 @@ func TestContainerExec(t *testing.T) {
 	defer got.Close()
 	if b, _ := io.ReadAll(got); string(b) != "done" {
 		t.Errorf("output %q", b)
+	}
+	cut, err := w.CreateArtifact("cut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipped := regzip(t, []byte("data"))
+	cut.Write(zipped[:len(zipped)-4])
+	cut.Close()
+	if err := run(&fakeRuntime{lazy: true}, `, "source": "cut", "gzip": true`); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+		t.Errorf("a program that ignores its damaged input: %v", err)
 	}
 	for name, tt := range map[string]struct {
 		exit   int

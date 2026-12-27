@@ -66,7 +66,7 @@ func TestChoiceOfAChain(t *testing.T) {
 		"between two logs":     {at(13), "f1 w1 w2", 13, true},
 		"exactly a log":        {at(15), "f1 w1 w2", 15, true},
 		"backup without a log": {at(35), "f1 i1", 20, false},
-		"after the last log":   {at(50), "f1 i1 i2 w4", 45, false},
+		"after the last log":   {at(50), "f1 i1 i2 w4", 45, true},
 		"in the last log":      {at(44), "f1 i1 i2 w4", 44, true},
 	} {
 		c, _, err := choose(&spec.BackupCatalog{Backups: entries}, tt.target)
@@ -327,6 +327,15 @@ func dumpdir(name, list string, files ...tar.Header) []byte {
 }
 
 func TestIncrementalArchivesAreNotTrusted(t *testing.T) {
+	var twins bytes.Buffer
+	tw := tar.NewWriter(&twins)
+	for name, list := range map[string]string{"./": "Db\x00Dc\x00Ra\x00Tb\x00Ra\x00Tc\x00\x00", "b/": "Nf\x00\x00", "c/": "Nf\x00\x00"} {
+		tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name, Mode: 0o700, PAXRecords: map[string]string{"GNU.dumpdir": list}})
+	}
+	tw.Close()
+	if _, err := restoreLayers(t, dumpdir("./a/", "Yf\x00\x00", tar.Header{Typeflag: tar.TypeReg, Name: "a/f", Mode: 0o600}), twins.Bytes()); err == nil || !strings.Contains(err.Error(), "same origin") {
+		t.Errorf("two files with one origin: %v", err)
+	}
 	file := tar.Header{Typeflag: tar.TypeReg, Name: "a", Mode: 0o600}
 	link := tar.Header{Typeflag: tar.TypeSymlink, Name: "a", Linkname: "/etc"}
 	for name, tt := range map[string]struct {
@@ -417,6 +426,27 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		err = PostgresRecover{}.Run(context.Background(), sdk.StepRequest{Workspace: rt, Config: json.RawMessage(`{"image": "x", "service": "db", "source": "backup", "user": "postgres", "storageBytes": 1, "storage": "disk"}`)})
 		if spec.CodeOf(err) != tt.want || len(rt.commands) != tt.commands {
 			t.Errorf("%s: %v after %d commands", name, err, len(rt.commands))
+		}
+	}
+}
+
+func TestNamesOfLogs(t *testing.T) {
+	const a, b = "0000000100000000000000A1", "0000000200000000000000A2"
+	for names, want := range map[string]string{
+		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",
+		"": "", a + " 00000002.history " + b: "00000000000000A2", b: "00000000000000A2",
+		a + " " + b: "error", a + ".partial": "error", "log-" + a: "error", a + ".zst": "error",
+	} {
+		var logs []chainPart
+		for _, name := range strings.Fields(names) {
+			logs = append(logs, chainPart{File: "0001/" + name})
+		}
+		got, err := lastSegment(logs)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("%q: %q, %v", names, got, err)
 		}
 	}
 }

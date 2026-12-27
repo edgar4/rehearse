@@ -73,7 +73,7 @@ The log of every member appears with its ID in front. The [exit code](results.md
 | Value | How it is measured |
 |---|---|
 | recovery time | from the start of the rehearsal until the last member is verified, on the clock of the coordinating machine. It includes connecting, and the cleanup of members that others waited for. |
-| backup age | from the oldest recovery point of any member to the recovery point that was asked for, or else to the start |
+| backup age | from the oldest recovery point of any member to the recovery point that was asked for, or else to the start; 0 for a backup that was made later, while other members ran |
 | skew | between the oldest and the newest recovery point of all members |
 
 These need evidence from every member. If one is missing, they are unknown.
@@ -94,22 +94,13 @@ After a broken connection, look at the run on the machine itself with `thawtest 
 - The coordinating machine can start registered plans and choose the recovery point. It cannot approve anything.
 - A machine is trusted to tell the truth about its own run. Its report has to fit the request, but it is not signed.
 - SSH runs with `BatchMode`, strict host key checking, and without agent, port or X11 forwarding.
-- An SSH key usually allows any command. To limit it to rehearsals, set a forced command in `authorized_keys` on each machine:
+- An SSH key usually allows any command. To limit it to rehearsals, set [only-rehearsals.sh](https://github.com/edgar4/thawtest/blob/main/examples/only-rehearsals.sh) as its forced command in `authorized_keys` on each machine:
 
 ```sh
 restrict,command="/opt/backup/only-rehearsals.sh" ssh-ed25519 AAAA…
 ```
 
-```sh
-#!/bin/sh
-# only-rehearsals.sh
-set -f
-case $SSH_ORIGINAL_COMMAND in
-  "thawtest plans run "*) exec $SSH_ORIGINAL_COMMAND ;;
-esac
-echo "only thawtest plans run is allowed" >&2
-exit 1
-```
+It accepts only what a rehearsal sends. If the state folder or the program is not the usual one, set them in the script and leave the folder out of the address.
 
 ## Limits
 

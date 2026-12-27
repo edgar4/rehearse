@@ -4,11 +4,13 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
@@ -61,6 +63,7 @@ func TestAFailedStepLetsRunningOnesFinish(t *testing.T) {
 	var n atomic.Int32
 	l.wrap = replace("archive.extract", fakeStep{f: func(context.Context) error {
 		if n.Add(1) == 1 {
+			time.Sleep(30 * time.Millisecond)
 			return spec.NewError(spec.CodeIntegrityMismatch, "damaged")
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -122,7 +125,7 @@ func TestExternalDependenciesAreReported(t *testing.T) {
 	l := newLab(t)
 	l.edits = []string{"  objectives:\n", "  externalDependencies: [{name: Mail server}, {name: payments.example.com, step: extract}]\n  objectives:\n"}
 	text := strings.Join(l.must(0).Limitations, "\n")
-	if !strings.Contains(text, "Mail server was not available") || !strings.Contains(text, "payments.example.com was replaced by a stand-in (step extract)") {
+	if !strings.Contains(text, "Mail server was not available") || !strings.Contains(text, "payments.example.com has a stand-in in this plan (step extract)") {
 		t.Errorf("limitations = %s", text)
 	}
 }
@@ -137,4 +140,31 @@ func TestSourcesOfOneSnapshotHaveACommonAge(t *testing.T) {
 			t.Errorf("rpo = %+v", rep.Objectives.RPO)
 		}
 	}
+}
+
+type violated struct{ sdk.Environment }
+
+type violatedSpace struct{ sdk.Workspace }
+
+func (v violated) Prepare(ctx context.Context, req sdk.PrepareRequest) (sdk.Workspace, error) {
+	w, err := v.Environment.Prepare(ctx, req)
+	return violatedSpace{w}, err
+}
+
+func (v violatedSpace) Close() error {
+	return errors.Join(spec.NewError(spec.CodeLimitExceeded, "too much disk"), v.Workspace.Close())
+}
+
+func TestAViolationThatNoTaskNoticedFailsTheRun(t *testing.T) {
+	l := newLab(t)
+	l.wrap = func(a sdk.Adapter) sdk.Adapter {
+		if e, ok := a.(sdk.Environment); ok {
+			return violated{e}
+		}
+		return a
+	}
+	if rep := l.must(3); rep.Causes[0].Code != spec.CodeLimitExceeded {
+		t.Errorf("causes = %+v", rep.Causes)
+	}
+	l.clean()
 }

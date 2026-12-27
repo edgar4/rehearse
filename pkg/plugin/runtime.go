@@ -55,7 +55,12 @@ func (r *Runtime) call(ctx context.Context, method string, params, result any) e
 	id := "p" + strconv.Itoa(r.s.next)
 	r.s.waiting[id] = answer
 	r.s.mu.Unlock()
-	r.s.send(Message{ID: &id, Method: method, Params: b})
+	if err := r.s.send(Message{ID: &id, Method: method, Params: b}); err != nil {
+		r.s.mu.Lock()
+		delete(r.s.waiting, id)
+		r.s.mu.Unlock()
+		return spec.NewError(spec.CodeLimitExceeded, "the request cannot be sent; a message has at most 1 MiB")
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

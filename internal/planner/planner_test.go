@@ -84,6 +84,7 @@ func TestBuildRejects(t *testing.T) {
 		{"duplicate source", spec.CodeConfigInvalid, []string{"  environment:", "    - {id: files, adapter: filesystem, config: {path: x}}\n  environment:"}},
 		{"step and check share an ID", spec.CodeConfigInvalid, []string{"id: file-present", "id: extract"}},
 		{"unknown config key", spec.CodeConfigInvalid, []string{"config: {}", "config: {network: host}"}},
+		{"newer setting in an older plan", spec.CodeConfigInvalid, []string{"thawtest/v1alpha2", "thawtest/v1alpha1", "format: tar.gz", "format: tar.gz-incremental"}},
 		{"unsafe destination", spec.CodeConfigInvalid, []string{"destination: recovered", "destination: ../recovered"}},
 		{"absolute check path", spec.CodeConfigInvalid, []string{"path: recovered/ready.txt", "path: /etc/passwd"}},
 		{"execution on data.local", spec.CodeCapabilityUnavailable, []string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}},

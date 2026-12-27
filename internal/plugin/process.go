@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/edgar4/thawtest/pkg/plugin"
@@ -29,6 +30,7 @@ const (
 	grace        = 2 * time.Second
 	maxProgress  = 10_000
 	maxAsked     = 10_000
+	maxOpen      = 64
 	maxDiagnosis = 64 << 10
 )
 
@@ -93,6 +95,7 @@ type session struct {
 	next     int
 	progress int
 	asked    int
+	open     atomic.Int32 // requests of the plugin without a complete answer
 	// Diagnostics is what the plugin wrote to standard error. It is shown to
 	// adapter authors and never recorded.
 	diagnostics *head
@@ -189,14 +192,15 @@ func (s *session) handshake(ctx context.Context) error {
 	switch {
 	case err != nil && c.Err() != nil && ctx.Err() == nil:
 		err = spec.NewError(spec.CodeTimeout, "the plugin did not answer in time after its start")
-	case err == nil && (!slices.Contains(offered, r.ProtocolVersion) || r.Name != m.Name || r.Kind != m.Kind || r.Version != m.Version || r.Idempotent != m.Idempotent || !same(r.Capabilities, m.Capabilities)):
+	case err == nil && (r.ProtocolVersion != offered[0] || r.Name != m.Name || r.Kind != m.Kind || r.Version != m.Version || r.Idempotent != m.Idempotent || !same(r.Capabilities, m.Capabilities)):
 		err = spec.NewError(spec.CodePluginProtocolError, "the plugin describes itself differently than its approved manifest")
 	}
 	s.version = r.ProtocolVersion
 	return err
 }
 
-// protocols are the versions that the plugin and this program speak.
+// protocols are the versions that the plugin and this program speak, the newest
+// first.
 func (p *installed) protocols() []string {
 	return slices.DeleteFunc(slices.Clone(plugin.ProtocolVersions), func(v string) bool { return !slices.Contains(p.manifest.ProtocolVersions, v) })
 }
@@ -265,13 +269,13 @@ func (s *session) converseWith(ctx context.Context, method, operation string, pa
 				return errProtocol
 			}
 			if f.m.Method != "" && f.m.ID != nil && host != nil && s.version != plugin.ProtocolVersion1 {
-				if s.asked++; s.asked > maxAsked {
+				if s.asked++; s.asked > maxAsked || s.open.Add(1) > maxOpen {
 					return spec.NewError(spec.CodeLimitExceeded, "the plugin sent too many requests")
 				}
 				asked.Go(func() {
 					m := host.answer(busy, f.m)
 					// Writing can block if the plugin does not read.
-					go s.write(m)
+					go func() { s.write(m); s.open.Add(-1) }()
 				})
 				continue
 			}

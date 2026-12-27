@@ -40,7 +40,11 @@ func BuildRehearsal(e RehearsalEvidence) *spec.RehearsalReport {
 	for _, c := range e.Causes {
 		v.add(c)
 	}
-	var points []spec.RecoveryPoint
+	reference := e.StartedAt
+	if e.Target != nil {
+		reference = *e.Target
+	}
+	var points, aged []spec.RecoveryPoint
 	var took int64
 	verified := true
 	for _, m := range e.Results {
@@ -52,19 +56,22 @@ func BuildRehearsal(e RehearsalEvidence) *spec.RehearsalReport {
 			continue
 		}
 		took = max(took, *m.VerifiedAfterMs)
-		points = append(points, m.Report.RecoveryPoints...)
+		for _, p := range plausible(m.Report.RecoveryPoints, m.Report.StartedAt) {
+			points = append(points, p)
+			// A backup that was made while other members ran has the age 0.
+			if e.Target == nil && p.RecoveredAt != nil && p.RecoveredAt.After(reference) {
+				p.RecoveredAt = &reference
+			}
+			aged = append(aged, p)
+		}
 	}
 	if verified {
 		r.RecoveryDurationMs = &took
 	} else {
-		points = nil
-	}
-	reference := e.StartedAt
-	if e.Target != nil {
-		reference = *e.Target
+		points, aged = nil, nil
 	}
 	goals := e.Rehearsal.Spec.Objectives
-	r.Objectives = v.judge(goals, r.RecoveryDurationMs, pointAge(goals, reference, points), skew(points))
+	r.Objectives = v.judge(goals, r.RecoveryDurationMs, pointAge(goals, reference, aged), skew(points))
 	r.Causes = v.important()
 	r.ExitCode, r.Outcome = v.exit, outcomes[v.exit]
 	return r

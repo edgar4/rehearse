@@ -88,8 +88,8 @@ type space struct {
 	cfg settings
 
 	mu       sync.Mutex
-	services map[string]bool // also holds aliases
-	exceeded map[string]bool
+	services map[string]bool  // also holds aliases
+	stopped  map[string]error // services that this side had to stop
 	volumes  int
 
 	watching sync.WaitGroup
@@ -148,7 +148,7 @@ func (e Environment) Prepare(ctx context.Context, req sdk.PrepareRequest) (sdk.W
 	if err != nil {
 		return nil, err
 	}
-	s := &space{localWorkspace: w.(localWorkspace), id: req.Identity, cfg: cfg, services: map[string]bool{}, exceeded: map[string]bool{}}
+	s := &space{localWorkspace: w.(localWorkspace), id: req.Identity, cfg: cfg, services: map[string]bool{}, stopped: map[string]error{}}
 	s.watched, s.unwatch = context.WithCancel(context.WithoutCancel(ctx))
 	// Remember the engine before creating anything on it: cleanup must not
 	// mistake another engine, which has no such containers, for a clean one.
@@ -259,11 +259,15 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 		return spec.NewError(spec.CodeConfigInvalid, "a service name is not valid")
 	}
 	s.mu.Lock()
-	taken := false
+	names, taken := map[string]bool{}, false
 	for _, name := range append([]string{svc.Name}, svc.Aliases...) {
 		_, used := s.services[name]
-		taken = taken || used
-		s.services[name] = name == svc.Name
+		_, twice := names[name]
+		taken = taken || used || twice
+		names[name] = name == svc.Name
+	}
+	if !taken {
+		maps.Copy(s.services, names)
 	}
 	s.mu.Unlock()
 	if taken {
@@ -356,43 +360,55 @@ func (s *space) usage(ctx context.Context, svc sdk.Service) (map[string]int64, e
 	return used, nil
 }
 
-// watch stops a service that fills more disk than it may.
+// watch stops a service that fills more disk than it may, or that cannot be
+// measured any more.
 func (s *space) watch(svc sdk.Service) {
-	for {
+	for failures := 0; ; {
 		select {
 		case <-s.watched.Done():
 			return
 		case <-time.After(time.Second):
 		}
-		used, err := s.usage(s.watched, svc)
+		ctx, cancel := context.WithTimeout(s.watched, 30*time.Second)
+		used, err := s.usage(ctx, svc)
+		cancel()
 		if err != nil {
+			if failures++; failures == 10 {
+				s.stop(svc.Name, spec.NewError(spec.CodeLimitExceeded, "a service was stopped because its folders on disk could not be measured any more"))
+				return
+			}
 			continue
 		}
+		failures = 0
 		for _, d := range svc.Disk {
 			if used[d.Target] > d.Bytes {
-				s.mu.Lock()
-				s.exceeded[svc.Name] = true
-				s.mu.Unlock()
-				create(s.watched, "kill", s.name(svc.Name))
+				s.stop(svc.Name, spec.NewError(spec.CodeLimitExceeded, "a service filled more disk than its storageBytes allows and was stopped"))
 				return
 			}
 		}
 	}
 }
 
+func (s *space) stop(service string, why error) {
+	if s.watched.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	s.stopped[service] = why
+	s.mu.Unlock()
+	create(s.watched, "kill", s.name(service))
+}
+
 func (s *space) overLimit(service string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.exceeded[service] {
-		return spec.NewError(spec.CodeLimitExceeded, "a service filled more disk than its storageBytes allows and was stopped")
-	}
-	return nil
+	return s.stopped[service]
 }
 
 func (s *space) Close() error {
 	s.unwatch()
 	s.watching.Wait()
-	return s.localWorkspace.Close()
+	return errors.Join(append(slices.Collect(maps.Values(s.stopped)), s.localWorkspace.Close())...)
 }
 
 // noProxy clears the proxy settings, possibly with credentials, that the docker

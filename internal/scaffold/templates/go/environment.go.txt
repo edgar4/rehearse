@@ -37,7 +37,11 @@ func prepare(_ context.Context, p plugin.Params) (plugin.PrepareResult, error) {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return plugin.PrepareResult{}, err
 	}
-	return plugin.PrepareResult{Path: folder(p)}, os.Mkdir(folder(p), 0o700)
+	if err := os.Mkdir(folder(p), 0o700); err != nil {
+		// Whatever is there is not ours, so it must not carry our mark.
+		return plugin.PrepareResult{}, errors.Join(err, os.Remove(mark(p)))
+	}
+	return plugin.PrepareResult{Path: folder(p)}, nil
 }
 
 func inspect(_ context.Context, p plugin.Params) (plugin.InspectResult, error) {

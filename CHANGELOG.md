@@ -33,6 +33,10 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 ### Fixed
 
 - `serve` creates the access token file before it prints its location.
+- A plan with `sql.query` and an empty `expected` no longer passes if the query finds no row.
+- A dump is read to its end, so damage after the part that a program uses is noticed.
+- Settings of plugins with a special role must be text. A list of endpoints was not checked against the approved ones.
+- `plugin seal` refuses links and replaces the manifest as a whole.
 - A run also cleans up if nobody reads its output any more, for example after `thawtest run | head`.
 
 ## 0.1.0-alpha.2 (2026-12-27)

@@ -71,7 +71,8 @@ echo "max_prepared_transactions = $(LC_ALL=C pg_controldata . | sed -n 's/^max_p
 pg_ctl start --silent --wait --timeout 86400 --pgdata "$PWD/thawtest" --log server.log --options "-c config_file=$PWD/server.conf" > /dev/null 2>&1
 # pg_ctl does not wait for the end of the recovery if hot_standby is off.
 while pg_ctl status --pgdata "$PWD/thawtest" > /dev/null; do
-  pg_isready --quiet && exit 0
+  # A damaged record looks like the end of the log.
+  pg_isready --quiet && { ! grep -q 'incorrect resource manager data checksum' server.log || exit 16; exit 0; }
   sleep 0.2
 done
 grep -q 'before configured recovery target was reached' server.log && exit 15
@@ -88,7 +89,36 @@ var recoverErrors = map[int]error{
 	16: spec.NewError(spec.CodeIntegrityMismatch, "the write-ahead log does not have everything that the backup needs"),
 }
 
-var walSegment = regexp.MustCompile(`^[0-9A-F]{24}(\.gz)?$`)
+// walFile finds the timeline and the position of a segment. The files that end
+// a backup or start a timeline have no position.
+var walFile = regexp.MustCompile(`^([0-9A-F]{8})(?:([0-9A-F]{16})|[0-9A-F]{16}\.[0-9A-F]{8}\.backup|(\.history))(?:\.gz)?$`)
+
+// lastSegment gives the position that a complete replay has to reach.
+func lastSegment(logs []chainPart) (string, error) {
+	last, first := "", ""
+	known, used := map[string]bool{}, map[string]bool{}
+	for _, x := range logs {
+		m := walFile.FindStringSubmatch(path.Base(x.File))
+		switch {
+		case m == nil:
+			return "", spec.NewError(spec.CodeIntegrityMismatch, "a log does not have the name of a file of the write-ahead log")
+		case m[3] != "":
+			known[m[1]] = true
+		case m[2] != "":
+			if first == "" {
+				first = m[1]
+			}
+			used[m[1]], last = true, max(last, m[2])
+		}
+	}
+	for timeline := range used {
+		// Without this file, PostgreSQL would stay on the older timeline.
+		if timeline != first && !known[timeline] {
+			return "", spec.NewError(spec.CodeIntegrityMismatch, "the .history file of a timeline is missing in the logs")
+		}
+	}
+	return last, nil
+}
 
 func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 	var cfg struct {
@@ -161,7 +191,10 @@ func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 			return err
 		}
 	}
-	last := "" // segment that the replay must have reached
+	last, err := lastSegment(c.Parts[backups:])
+	if err != nil {
+		return err
+	}
 	r, w := io.Pipe()
 	go func() { w.CloseWithError(c.packLogs(ctx, w, backups)) }()
 	err = must("the logs cannot be unpacked", unpackLogs, r)
@@ -169,13 +202,6 @@ func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err != nil {
 		return err
 	}
-	for _, x := range c.Parts[backups:] {
-		// The first eight digits are the timeline, which can change on the way.
-		if name := path.Base(x.File); walSegment.MatchString(name) {
-			last = max(last, name[8:24])
-		}
-	}
-
 	server := `listen_addresses = '*'
 hba_file = '` + postgresHome + `/hba.conf'
 lc_messages = 'C'
@@ -195,8 +221,7 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 		return err
 	}
 	if exit == 15 && stop != "" {
-		// The catalog says that the logs go on after the target. So nothing was
-		// committed between the target and their end, and the end is the target.
+		// Nothing was committed between the target and the end of the logs.
 		stop = ""
 		if err := must("the server cannot be configured", "sed -i /^recovery_target_/d server.conf", nil); err != nil {
 			return err
@@ -223,8 +248,9 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 		return strings.TrimSpace(string(res.Stdout)), err
 	}
 	if last != "" && stop == "" {
-		// PostgreSQL treats a missing segment as the end of the log.
-		reached, err := psql("SELECT substr(pg_walfile_name(pg_last_wal_replay_lsn()), 9)")
+		// PostgreSQL treats a missing segment as the end of the log. At the
+		// border of two segments, its versions disagree about the name.
+		reached, err := psql("SELECT substr(pg_walfile_name(pg_last_wal_replay_lsn() - 1::numeric), 9)")
 		if err != nil {
 			return err
 		}

@@ -4,13 +4,13 @@ package rehearsal
 
 import (
 	"bytes"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/report"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
@@ -97,11 +97,23 @@ func TestPruneKeepsWhatIsActive(t *testing.T) {
 	now := time.Now()
 	store := func(letter string, at time.Time) string {
 		id := "rehearsal-" + strings.Repeat(letter, 26)
-		b, _ := json.Marshal(spec.RehearsalReport{RehearsalID: id, StartedAt: at})
+		b, err := report.EncodeRehearsal(report.BuildRehearsal(report.RehearsalEvidence{ID: id, SHA256: strings.Repeat("a", 64), EngineVersion: "x",
+			Rehearsal: &spec.Rehearsal{Metadata: spec.Metadata{Name: "x"}}, StartedAt: at, FinishedAt: at,
+			Results: []spec.MemberResult{{ID: "a", Machine: "m", Plan: "p", Status: spec.StatusSkipped, Code: spec.CodeEvidenceUnknown}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := s.WriteFile(file(id), b); err != nil {
 			t.Fatal(err)
 		}
 		return id
+	}
+	damaged := "rehearsal-" + strings.Repeat("d", 26)
+	if err := s.WriteFile(file(damaged), []byte(`{"rehearsalId": "`+damaged+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Read(s, damaged); spec.CodeOf(err) != spec.CodeJournalError {
+		t.Errorf("a damaged report: %v", err)
 	}
 	old, active, fresh := store("a", now.Add(-48*time.Hour)), store("b", now.Add(-48*time.Hour)), store("c", now)
 	lock, err := s.Exclusive(active)
@@ -117,5 +129,15 @@ func TestPruneKeepsWhatIsActive(t *testing.T) {
 	all, err := List(s)
 	if err != nil || len(all) != 2 || all[0].RehearsalID != fresh {
 		t.Errorf("%v, %v", all, err)
+	}
+}
+
+func TestPartOfAReportIsNoReport(t *testing.T) {
+	x := spec.Member{ID: "a", Plan: "p"}
+	d := &diagnostics{runID: "run-" + strings.Repeat("a", 26)}
+	for exit, want := range map[int]spec.Code{255: spec.CodeMachineUnavailable, -1: spec.CodeMachineUnavailable, 0: spec.CodeAdapterError} {
+		if r := (Machine{}).result(x, nil, answer{b: []byte(`{"schemaVersion": "1alpha2", "runId"`)}, exit, d); r.Code != want || r.Status != spec.StatusError {
+			t.Errorf("exit %d: %+v", exit, r)
+		}
 	}
 }

@@ -131,6 +131,12 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "parallel"}); err != nil {
 		t.Errorf("parallel: %v", err)
 	}
+	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "large"}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("a request that is too large: %v", err)
+	}
+	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "crowd"}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("too many requests at the same time: %v", err)
+	}
 	if err := run(step, f, 20*time.Second, map[string]string{"mode": "all", "key": "other"}); spec.CodeOf(err) != spec.CodePolicyDenied {
 		t.Errorf("unknown credential: %v", err)
 	}

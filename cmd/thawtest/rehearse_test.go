@@ -260,3 +260,34 @@ func TestRehearsalNeverPassesWithoutProof(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+func TestForcedCommandForRehearsals(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "thawtest"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const ok = "plans run shop --attached --format json"
+	for command, want := range map[string]string{
+		"thawtest " + ok: ok,
+		"/opt/thawtest " + ok + " --expect-sha256 abc --target-time 2026-01-01T00:00:00Z": ok + " --expect-sha256 abc --target-time 2026-01-01T00:00:00Z",
+		"thawtest " + ok + " --state-dir /tmp/x":                                          "",
+		"thawtest " + ok + " -state-dir=/tmp/x":                                           "",
+		"thawtest " + ok + " --attached=false":                                            "",
+		"thawtest plans run shop --format json":                                           "",
+		"thawtest plans run --state-dir --attached --format json":                         "",
+		"thawtest plans add --attached --format json x":                                   "",
+		"thawtest " + ok + " ; id":                                                        ok + " ; id",
+		"sh -c id":                                                                        "",
+		"":                                                                                "",
+	} {
+		cmd := exec.Command("../../examples/only-rehearsals.sh")
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "SSH_ORIGINAL_COMMAND=" + command}
+		out, err := cmd.Output()
+		if strings.TrimSpace(string(out)) != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", command, out, err)
+		}
+	}
+}

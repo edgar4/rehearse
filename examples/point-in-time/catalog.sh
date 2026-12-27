@@ -9,7 +9,12 @@ add() {
   sum=$(sha256sum "$dir/$3")
   printf '{"id":"%s","type":"%s","path":"%s","recoveredAt":"%s","sizeBytes":%d,"sha256":"%s"%s}\n' \
     "$1" "$2" "$3" "$4" "$(wc -c < "$dir/$3")" "${sum%% *}" "$5" >> "$dir/catalog.list"
-  # The two scripts can run at the same time. Whoever sees a new line repeats.
+  publish
+}
+
+# publish writes catalog.json. The two scripts can run at the same time, so
+# whoever sees a new line repeats.
+publish() {
   while :; do
     lines=$(wc -l < "$dir/catalog.list")
     {

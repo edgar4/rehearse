@@ -61,9 +61,14 @@ func extractIncremental(ctx context.Context, w sdk.Workspace, source, destinatio
 			if !ok {
 				return inconsistent("an older one does not know a file that is said to be unchanged")
 			}
-			if !inArchive {
-				older[l.before(name)] = final
+			if inArchive {
+				continue
 			}
+			before := l.before(name)
+			if _, twice := older[before]; twice {
+				return inconsistent("two files have the same origin")
+			}
+			older[before] = final
 		}
 		want = older
 	}

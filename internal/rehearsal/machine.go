@@ -37,7 +37,7 @@ var (
 
 // sshOptions never ask a question, never accept an unknown machine, and give
 // the other machine no way back.
-var sshOptions = []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
+var sshOptions = []string{"-T", "-x", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
 	"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no"}
 
 func invalid(format string, args ...any) error {
@@ -220,14 +220,16 @@ func (m Machine) result(x spec.Member, target *time.Time, out answer, exit int, 
 	switch {
 	case out.tooLarge:
 		return failed(spec.CodeLimitExceeded, "the answer of the machine is too large")
+	case (exit == 255 || exit < 0) && diag.runID == "" && diag.refused == "":
+		return failed(spec.CodeMachineUnavailable, "the machine cannot be reached; the reason is in the log")
+	case exit == 255 || exit < 0:
+		return failed(spec.CodeMachineUnavailable, "the connection ended before the report arrived; look at the run on the machine")
 	case len(bytes.TrimSpace(out.b)) > 0:
 		return evaluate(x, target, out.b, exit, diag.runID)
 	case diag.refused != "" && diag.refused != spec.CodeOK:
 		return failed(diag.refused, "the machine refused the run; the reason is in the log")
 	case diag.runID != "":
 		return failed(spec.CodeMachineUnavailable, "the connection ended before the report arrived; look at the run on the machine")
-	case exit == 255 || exit < 0:
-		return failed(spec.CodeMachineUnavailable, "the machine cannot be reached; the reason is in the log")
 	}
 	return failed(spec.CodeMachineUnavailable, "Thawtest did not start on the machine, or is too old there; the reason is in the log")
 }

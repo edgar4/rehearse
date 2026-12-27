@@ -36,8 +36,8 @@ const (
 type chain struct {
 	Version     string    `json:"version"`
 	RecoveredAt time.Time `json:"recoveredAt"`
-	// Target is set if the last log goes on after this moment, so that the
-	// replay has to stop there.
+	// Target is where the replay of the logs has to stop. They can go on after
+	// it even if the catalog, which may be cautious, says otherwise.
 	Target *time.Time  `json:"target,omitempty"`
 	Parts  []chainPart `json:"parts"`
 }
@@ -119,14 +119,14 @@ func choose(c *spec.BackupCatalog, target *time.Time) (*chain, string, error) {
 			return nil, "", badCatalog("the first log of a backup is missing")
 		}
 		// What is replayed decides, even if the backup itself claims to be newer.
-		out.RecoveredAt, group = log.RecoveredAt.UTC(), ""
+		out.RecoveredAt, out.Target, group = log.RecoveredAt.UTC(), target, ""
 		for ; ok && len(entries) <= maxChainParts; log, ok = next[log.ID] {
 			entries = append(entries, log)
 			if log.RecoveredAt.After(out.RecoveredAt) {
 				out.RecoveredAt = log.RecoveredAt.UTC()
 			}
 			if target != nil && !log.RecoveredAt.Before(*target) {
-				out.RecoveredAt, out.Target = *target, target
+				out.RecoveredAt = *target
 				break
 			}
 		}

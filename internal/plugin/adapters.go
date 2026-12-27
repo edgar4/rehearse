@@ -357,6 +357,10 @@ func (p check) Verify(ctx context.Context, req sdk.CheckRequest) error {
 	if err := p.operationWith(ctx, plugin.MethodVerify, params, &r, host); err != nil {
 		return err
 	}
+	return p.verdict(r)
+}
+
+func (p *installed) verdict(r plugin.VerifyResult) error {
 	switch {
 	case r.Category != "" && r.Category != p.desc.Category:
 		return errProtocol

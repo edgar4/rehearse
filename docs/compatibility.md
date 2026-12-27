@@ -31,6 +31,7 @@ These have their own version:
 - The schema of a released version never changes, not even by an optional field. Every change needs a new version. The digests of released schemas are tested.
 - All machines of a [rehearsal](machines.md) need versions of Thawtest that write the same report version. Otherwise the member ends with `VERSION_UNSUPPORTED`.
 - An older plan that is still read keeps its meaning and its digest. It is not converted in memory, so registrations and schedules survive an update of Thawtest.
+- Settings that built-in adapters got after a plan version was released need a newer plan version. Adapters that are new, and plugins, can be used in every version.
 - A new plan version comes with a migration from every version that can still be read.
 - The meaning of exit codes and of error codes in reports does not change within a version. New error codes may be added.
 - A new version of the state folder must be able to read the one before it. This is tested with a stored folder of every earlier format. Older programs refuse a newer folder.

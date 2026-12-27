@@ -56,7 +56,7 @@ Sources are discovered and copied one after the other, before the first step. In
 | `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
 | `maxDuration` | deadline for the whole run, at most 24h |
 | `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
-| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and database storage on disk together, enforced on every write. The operator can refuse larger values with `--max-bytes`. |
+| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and the space reserved for database storage on disk together. It is enforced on every write; what a database really uses is measured every second, and the run fails if that is more than its `storageBytes`. The operator can refuse larger values with `--max-bytes`. |
 | `maxParallel` | how many steps and checks may run at the same time; default 1, at most 16 |
 | `maxFiles` | quota for files and directories, at most 1,000,000 |
 

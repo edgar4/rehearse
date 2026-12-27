@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
@@ -80,6 +81,15 @@ func TestEnginesOnOtherMachinesAreRefused(t *testing.T) {
 		fake(t, `case "$1" in context) echo '`+host+`' ;; *) echo 'id|29.0.0|linux' ;; esac`)
 		if _, _, err := Probe(context.Background()); spec.CodeOf(err) != want {
 			t.Errorf("%q: %v", host, err)
+		}
+	}
+}
+
+func TestARefusedServiceChangesNothing(t *testing.T) {
+	s := &space{services: map[string]bool{"db": true}}
+	for _, svc := range []sdk.Service{{Name: "app", Aliases: []string{"db"}}, {Name: "db"}, {Name: "app", Aliases: []string{"app"}}} {
+		if err := s.StartService(context.Background(), svc); spec.CodeOf(err) != spec.CodeConfigInvalid || len(s.services) != 1 || !s.services["db"] {
+			t.Errorf("%+v: %v, %v", svc, err, s.services)
 		}
 	}
 }

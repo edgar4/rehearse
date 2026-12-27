@@ -110,6 +110,7 @@ func TestInstallRefusals(t *testing.T) {
 		"absolute path":            {bad("verify", change("executable", "/bin/sh")), badProgram, spec.CodeUnsafePath},
 		"missing program":          {bad("verify", change("executable", "none")), badProgram, spec.CodeConfigInvalid},
 		"other platform":           {bad("verify", change("platforms", []string{"plan9/arm"})), badProgram, spec.CodeCapabilityUnavailable},
+		"unknown manifest version": {bad("verify", change("manifestVersion", "3")), badProgram, spec.CodeVersionUnsupported},
 		"other protocol":           {bad("verify", change("protocolVersions", []string{"3"})), badProgram, spec.CodeConfigInvalid},
 		"new roles in protocol 1":  {bad("step", change("configSchema", schema("credential"))), badProgram, spec.CodeConfigInvalid},
 		"image without permission": {bad("step", change("configSchema", schema("image"))), badProgram, spec.CodeConfigInvalid},
@@ -429,4 +430,28 @@ func buildSample(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestSealing(t *testing.T) {
+	path := write(t, bad("verify", func(m manifest) { m["executableSha256"] = strings.Repeat("0", 64) }), badProgram)
+	if err := Seal(path); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := ReadManifest(path)
+	if err != nil || m.ExecutableSHA256 != sha(badProgram) {
+		t.Errorf("%+v, %v", m, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".thawtest-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	if !canLink(t) {
+		return
+	}
+	program := filepath.Join(filepath.Dir(path), "bad.exe")
+	if err := errors.Join(os.Rename(program, program+"2"), os.Symlink(program+"2", program)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seal(path); err == nil {
+		t.Error("a link was sealed")
+	}
 }

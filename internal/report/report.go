@@ -167,7 +167,7 @@ func Build(e Evidence) *spec.Report {
 	if l.Target != nil {
 		reference = *l.Target
 	}
-	complete := e.Points
+	complete := plausible(e.Points, l.AcceptedAt)
 	if len(complete) != len(l.Plan.Spec.Sources) {
 		complete = nil
 	}
@@ -210,6 +210,18 @@ func objective(target spec.Duration, observed *int64) spec.ObjectiveResult {
 		}
 	}
 	return res
+}
+
+// plausible drops times after the start of the run. A backup cannot have them,
+// so a clock is wrong and nothing is known.
+func plausible(points []spec.RecoveryPoint, start time.Time) []spec.RecoveryPoint {
+	out := slices.Clone(points)
+	for i, p := range out {
+		if p.RecoveredAt != nil && p.RecoveredAt.After(start) {
+			out[i].RecoveredAt = nil
+		}
+	}
+	return out
 }
 
 // skew is the time between the oldest and the newest recovery point.
@@ -257,7 +269,7 @@ func limitations(l *journal.Lock) []string {
 		if x.Step == "" {
 			out = append(out, "The external system "+x.Name+" was not available, so nothing that needs it was tested.")
 		} else {
-			out = append(out, "The external system "+x.Name+" was replaced by a stand-in (step "+x.Step+"), so the real one was not tested.")
+			out = append(out, "The external system "+x.Name+" has a stand-in in this plan (step "+x.Step+"), so the real one was not tested.")
 		}
 	}
 	parallel := "Steps and checks ran one at a time."

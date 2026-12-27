@@ -17,6 +17,7 @@ import (
 	"github.com/edgar4/thawtest/internal/registry"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var (
@@ -224,11 +225,22 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 		return sdk.Descriptor{}, located(err)
 	}
 	d := a.Describe()
+	if p.Recovery.APIVersion == spec.APIVersionV1Alpha1 {
+		if err := schemas.ValidateReleasedConfig(name, *cfg); err != nil {
+			return d, fail(spec.CodeConfigInvalid, id, "%s: config: %s; settings that are newer than %s need %s", id, err, spec.APIVersionV1Alpha1, spec.APIVersion)
+		}
+	}
 	normalized, err := config.NormalizeConfig(d.ConfigSchema, *cfg)
 	if err != nil {
 		return d, located(err)
 	}
 	*cfg = normalized
+	// Nothing could be approved or checked in a list or an object.
+	for _, key := range slices.Concat(d.HostPaths, d.SourceRefs, d.WorkspacePaths, d.EndpointKeys, d.CredentialKeys, d.ImageRefs) {
+		if !textOrAbsent(normalized, key) {
+			return d, fail(spec.CodeConfigInvalid, id, "%s: config %s must be text", id, key)
+		}
+	}
 	for _, key := range d.SourceRefs {
 		if ref := property(normalized, key); ref != "" && !sources[ref] {
 			return d, fail(spec.CodeReferenceInvalid, id, "%s: config %s names the unknown source %q", id, key, ref)
@@ -268,6 +280,12 @@ func property(cfg json.RawMessage, key string) string {
 		return ""
 	}
 	return s
+}
+
+func textOrAbsent(cfg json.RawMessage, key string) bool {
+	var m map[string]json.RawMessage
+	var s *string
+	return json.Unmarshal(cfg, &m) == nil && (m[key] == nil || json.Unmarshal(m[key], &s) == nil && s != nil)
 }
 
 // Properties returns the text values of these config properties.

@@ -121,6 +121,12 @@ func (h *host) do(ctx context.Context, m *plugin.Message) (any, error) {
 			req.Stdin = in
 		}
 		r, err := h.runtime.Exec(ctx, req)
+		if err == nil && req.Stdin != nil {
+			// The end of a compressed input proves that it is intact.
+			if _, err := io.Copy(io.Discard, req.Stdin); err != nil {
+				return nil, spec.NewError(spec.CodeIntegrityMismatch, "the input cannot be read completely")
+			}
+		}
 		return plugin.ExecResult{ExitCode: r.ExitCode, Stdout: append([]byte{}, r.Stdout...)}, err
 	case plugin.MethodExchange:
 		var p plugin.ExchangeParams

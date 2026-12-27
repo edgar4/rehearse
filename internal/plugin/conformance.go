@@ -138,6 +138,13 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 		out = append(out, o)
 		return err == nil
 	}
+	for _, key := range d.WorkspacePaths {
+		if path := p.property(t.Config, key); path != "" {
+			if err := sdk.CheckPath(path); err != nil {
+				return nil, "", invalid("the sample has a path in " + key + " that a plan could not have: " + err.Error())
+			}
+		}
+	}
 	c, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	switch d.Kind {
@@ -270,15 +277,17 @@ func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record 
 		h, err := p.host(space, t.Config, "")
 		var r plugin.VerifyResult
 		if err == nil {
-			err = p.operationWith(ctx, plugin.MethodVerify, params, &r, h)
+			if err = p.operationWith(ctx, plugin.MethodVerify, params, &r, h); err == nil {
+				err = p.verdict(r)
+			}
 		}
 		if h != nil {
-			// Without a real service only the conversation can be judged.
+			// Without a real service, the assertion itself cannot be judged.
+			if r.Status == "failed" && spec.CodeOf(err) == r.Code {
+				err = nil
+			}
 			record("reaches a result", err)
 			return
-		}
-		if err == nil && r.Status != "passed" {
-			err = errors.New("the check did not pass with the sample")
 		}
 		record("passes with the sample", err)
 		return

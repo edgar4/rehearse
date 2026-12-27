@@ -32,7 +32,7 @@ spec:
 - `age` counts back from the start of the run, `time` is fixed (RFC 3339). `thawtest run --target-time TIME` replaces both for one run.
 - Without `recoveryPoint`, every source delivers its newest state.
 - With `recoveryPoint`, the RPO is the time between that moment and the oldest recovery point, not the age of the backup.
-- A source with a single backup, such as `filesystem` or `s3`, works too. The run ends with `SOURCE_UNAVAILABLE` if its backup is newer than the recovery point, and with `EVIDENCE_UNKNOWN` if it does not state a time.
+- A source with a single backup, such as `filesystem` or `s3`, works too. The run ends with `SOURCE_UNAVAILABLE` if its backup is newer than the recovery point, and with `EVIDENCE_UNKNOWN` if its metadata does not state a time. A plan without a setting for the metadata is refused.
 - The report has the requested moment as `recoveryTarget`, and every backup and log that was applied under `recoveryPoints[].parts`, with checksums.
 
 ## The catalog
@@ -73,7 +73,8 @@ The newest full or incremental backup that is not after the recovery point is se
 - `storageBytes` has to hold the unpacked backups, the logs and the database at the same time. With incremental backups, that is about twice the size of the database.
 - The configuration of the original server is not used. This includes `postgresql.auto.conf` and `shared_preload_libraries`.
 - Connections need no password, as with `postgres.restore`. `user` names a superuser in the backup if it is not `postgres`.
-- PostgreSQL treats a missing segment as the end of the log. The step therefore compares the end of the replay with the last segment, and fails with `INTEGRITY_MISMATCH` if there is a gap.
+- PostgreSQL treats a missing segment or a damaged record as the end of the log. The step therefore compares the end of the replay with the last segment and looks for damaged records. It fails with `INTEGRITY_MISMATCH` if there is one, if a log has an unknown name, or if the `.history` file of a newer timeline is missing.
+- The replay always stops at the recovery point, even if the times in the catalog are too early.
 
 ### Making the backups
 

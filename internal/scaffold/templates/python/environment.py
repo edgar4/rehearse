@@ -15,7 +15,11 @@ def prepare(params):
         f.write(params["token"])
         f.flush()
         os.fsync(f.fileno())
-    os.mkdir(folder, 0o700)
+    try:
+        os.mkdir(folder, 0o700)
+    except OSError:
+        os.remove(mark)  # Whatever is there is not ours.
+        raise
     return {"path": folder}
 
 

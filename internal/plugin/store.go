@@ -37,6 +37,7 @@ const (
 	trustFile    = "trust.json"
 
 	manifest1 = "1"
+	manifest2 = "2"
 
 	maxManifestBytes = 1 << 20
 	maxProgramBytes  = 1 << 30
@@ -88,23 +89,41 @@ func Seal(path string) error {
 	if sdk.CheckPath(m.Executable) != nil {
 		return spec.NewError(spec.CodeUnsafePath, "the executable must be a relative path below the folder of the manifest")
 	}
-	f, err := os.Open(filepath.Join(filepath.Dir(path), filepath.FromSlash(m.Executable)))
+	f, err := openProgram(filepath.Dir(path), m)
 	if err != nil {
-		return invalid("the executable of the plugin cannot be opened; build it first")
+		return err
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return invalid("the executable of the plugin cannot be read")
+	if n, err := io.Copy(h, io.LimitReader(f, maxProgramBytes+1)); err != nil || n > maxProgramBytes {
+		return invalid("the executable of the plugin cannot be read or is too large")
 	}
 	start, end := plans.JSONField(raw, "executableSha256")
 	if start < 0 {
 		return invalid("the manifest has no executableSha256")
 	}
-	if err := os.WriteFile(path, slices.Concat(raw[:start], []byte(`"`+hex.EncodeToString(h.Sum(nil))+`"`), raw[end:]), 0o644); err != nil {
+	if err := replaceFile(path, slices.Concat(raw[:start], []byte(`"`+hex.EncodeToString(h.Sum(nil))+`"`), raw[end:])); err != nil {
 		return invalid("the manifest cannot be written")
 	}
 	return nil
+}
+
+// replaceFile leaves the old content if anything goes wrong.
+func replaceFile(path string, b []byte) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".thawtest-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Sync(), f.Close(), os.Chmod(f.Name(), info.Mode().Perm())); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func parseManifest(b []byte) (*spec.Manifest, error) {
@@ -116,8 +135,12 @@ func parseManifest(b []byte) (*spec.Manifest, error) {
 	}
 	json.Unmarshal(b, &version)
 	schema := schemas.Manifest
-	if version.ManifestVersion == manifest1 {
+	switch version.ManifestVersion {
+	case manifest1:
 		schema = schemas.Manifest1
+	case "", manifest2:
+	default:
+		return nil, spec.NewError(spec.CodeVersionUnsupported, "this version of plugin manifests is not supported")
 	}
 	if err := schemas.Validate(schema, b); err != nil {
 		return nil, invalid("the manifest is not valid: " + err.Error())
@@ -263,18 +286,23 @@ func (s *Store) Install(manifestPath string, reserved func(name string) bool, no
 
 var broken = spec.NewError(spec.CodeJournalError, "the plugin folder cannot be written")
 
-func copyProgram(dir string, m *spec.Manifest, to string) error {
+func openProgram(dir string, m *spec.Manifest) (*os.File, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return invalid("the folder of the manifest cannot be opened")
+		return nil, invalid("the folder of the manifest cannot be opened")
 	}
 	defer root.Close()
-	in, err := rooted.Open(root, strings.Split(m.Executable, "/"))
+	f, err := rooted.Open(root, strings.Split(m.Executable, "/"))
+	if err != nil && spec.CodeOf(err) == "" {
+		return nil, invalid("the executable of the plugin cannot be opened; build it first")
+	}
+	return f, err
+}
+
+func copyProgram(dir string, m *spec.Manifest, to string) error {
+	in, err := openProgram(dir, m)
 	if err != nil {
-		if spec.CodeOf(err) != "" {
-			return err
-		}
-		return invalid("the executable of the plugin cannot be opened")
+		return err
 	}
 	defer in.Close()
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o500)
