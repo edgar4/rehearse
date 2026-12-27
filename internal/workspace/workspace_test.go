@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func setup(t *testing.T, maxBytes, maxFiles int64) (string, *os.Root, *Workspace) {

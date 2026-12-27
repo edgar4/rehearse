@@ -15,15 +15,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const (
 	tokenFile   = "service-token"
 	addressFile = "service-address"
 
-	cookieName  = "rehearse_session"
+	cookieName  = "thawtest_session"
 	sessionTime = 12 * time.Hour
 	maxSessions = 50
 	maxLogins   = 10 // failed ones per minute

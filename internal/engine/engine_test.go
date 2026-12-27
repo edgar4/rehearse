@@ -14,16 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/adapters"
-	"github.com/edgar4/rehearse/internal/builtin"
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/adapters"
+	"github.com/edgar4/thawtest/internal/builtin"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 type lab struct {
@@ -336,7 +336,7 @@ func TestIncompleteCleanupIsNeverSuccess(t *testing.T) {
 	}
 }
 
-const crashEnv, crashDir = "REHEARSE_TEST_CRASH", "REHEARSE_TEST_DIR"
+const crashEnv, crashDir = "THAWTEST_TEST_CRASH", "THAWTEST_TEST_DIR"
 
 func crash() { os.Exit(77) }
 

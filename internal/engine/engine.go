@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/internal/report"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/internal/report"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const workspaceID = "workspace"

@@ -1,6 +1,6 @@
 ---
 title: Get started
-description: Install Rehearse, run the demo, and test your own backup in a few minutes.
+description: Install Thawtest, run the demo, and test your own backup in a few minutes.
 ---
 
 # Get started
@@ -13,17 +13,17 @@ Set `system` to `darwin_arm64` (Mac with Apple silicon), `darwin_amd64` (Mac wit
 
 ```sh
 system=darwin_arm64
-curl -fL https://github.com/edgar4/rehearse/releases/download/v0.1.0-alpha.1/rehearse_0.1.0-alpha.1_$system.tar.gz | tar xz
+curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.2/thawtest_0.1.0-alpha.2_$system.tar.gz | tar xz
 sudo mkdir -p /usr/local/bin
-sudo mv rehearse_0.1.0-alpha.1_$system/rehearse /usr/local/bin/
+sudo mv thawtest_0.1.0-alpha.2_$system/thawtest /usr/local/bin/
 ```
 
-On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/rehearse/releases) and put `rehearse.exe` into a folder on your `PATH`.
+On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/thawtest/releases) and put `thawtest.exe` into a folder on your `PATH`.
 
 The programs have no Apple or Microsoft certificate, so your system may warn about files that you downloaded with a browser. To prove that a downloaded archive was built from this repository, use the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify FILE --repo edgar4/rehearse
+gh attestation verify FILE --repo edgar4/thawtest
 ```
 
 ### Or build it with Go
@@ -31,33 +31,33 @@ gh attestation verify FILE --repo edgar4/rehearse
 With [Go](https://go.dev/dl/) 1.21 or newer, which fetches the exact version it needs by itself:
 
 ```sh
-go install github.com/edgar4/rehearse/cmd/rehearse@latest
+go install github.com/edgar4/thawtest/cmd/thawtest@latest
 ```
 
-If your shell does not find `rehearse` afterwards, add the folder `bin` below the output of `go env GOPATH` to your `PATH`.
+If your shell does not find `thawtest` afterwards, add the folder `bin` below the output of `go env GOPATH` to your `PATH`.
 
 ## 2. Run the demo
 
 ```sh
-rehearse demo
+thawtest demo
 ```
 
-This creates the folder `rehearse-demo` with a small made-up backup and a plan, and runs it. You should see `PASSED`.
+This creates the folder `thawtest-demo` with a small made-up backup and a plan, and runs it. You should see `PASSED`.
 
 ## 3. Test your own backup
 
 You need a tar.gz file. Here it is `/backups/site.tar.gz`.
 
 ```sh
-rehearse init --backup /backups/site.tar.gz
-rehearse run --allow-source-root /backups
+thawtest init --backup /backups/site.tar.gz
+thawtest run --allow-source-root /backups
 ```
 
-`init` writes a plan to `rehearse.yaml`. `--allow-source-root` names the only folder that the run may read backups from.
+`init` writes a plan to `thawtest.yaml`. `--allow-source-root` names the only folder that the run may read backups from.
 
 ## 4. Check what matters
 
-The new plan checks only that one file is there. Open `rehearse.yaml` and list the files that you could not do without:
+The new plan checks only that one file is there. Open `thawtest.yaml` and list the files that you could not do without:
 
 ```yaml
   checks:
@@ -91,6 +91,6 @@ A backup that restored once can be broken tomorrow. Keep the plan in version con
 | `TIMEOUT` | Raise `maxDuration`, or the `timeout` of the step. |
 | `INCONCLUSIVE` | Something could not be determined, often the [age of the backup](plans.md#recovery-point-metadata). |
 
-`rehearse doctor` checks what this machine can do.
+`thawtest doctor` checks what this machine can do.
 
 Next: [write a plan](plans.md), or [restore a whole application](applications.md).

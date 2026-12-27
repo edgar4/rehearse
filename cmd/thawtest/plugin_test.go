@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const textCheck = `    - id: text
@@ -52,8 +52,8 @@ func TestPluginsInARun(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 
-	text, _ := os.ReadFile(filepath.Join(s.dir, "rehearse.yaml"))
-	s.write("rehearse.yaml", bytes.Replace(text, []byte("fixture ready"), []byte("something else"), 1))
+	text, _ := os.ReadFile(filepath.Join(s.dir, "thawtest.yaml"))
+	s.write("thawtest.yaml", bytes.Replace(text, []byte("fixture ready"), []byte("something else"), 1))
 	if r, rep := s.run(); r.exit != 1 || checkByID(rep, "text").Code != spec.CodeAssertionFailed {
 		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
 	}

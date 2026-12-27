@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/history"
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/history"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const prefix = "/api/v1alpha1"
@@ -480,7 +480,7 @@ func (s *Server) metrics(w http.ResponseWriter) {
 func writeMetrics(w io.Writer, plans []Registered, runs []history.Entry) {
 	const maxPlans = 100
 	plans = plans[:min(len(plans), maxPlans)]
-	fmt.Fprint(w, "# HELP rehearse_runs Recorded runs of registered plans by outcome.\n# TYPE rehearse_runs gauge\n")
+	fmt.Fprint(w, "# HELP thawtest_runs Recorded runs of registered plans by outcome.\n# TYPE thawtest_runs gauge\n")
 	last := map[string]history.Entry{}
 	for _, p := range plans {
 		count := map[string]int{}
@@ -493,7 +493,7 @@ func writeMetrics(w io.Writer, plans []Registered, runs []history.Entry) {
 			}
 		}
 		for _, o := range history.Outcomes {
-			fmt.Fprintf(w, "rehearse_runs{plan=%q,outcome=%q} %d\n", p.ID, o, count[o])
+			fmt.Fprintf(w, "thawtest_runs{plan=%q,outcome=%q} %d\n", p.ID, o, count[o])
 		}
 	}
 	gauge := func(name, help string, value func(history.Entry) (float64, bool)) {
@@ -512,20 +512,20 @@ func writeMetrics(w io.Writer, plans []Registered, runs []history.Entry) {
 		}
 		return float64(*ms) / 1000, true
 	}
-	gauge("rehearse_last_run_passed", "1 if the last finished run passed.", func(r history.Entry) (float64, bool) {
+	gauge("thawtest_last_run_passed", "1 if the last finished run passed.", func(r history.Entry) (float64, bool) {
 		if *r.ExitCode == 0 {
 			return 1, true
 		}
 		return 0, true
 	})
-	gauge("rehearse_last_run_finished_timestamp_seconds", "When the last run finished.", func(r history.Entry) (float64, bool) { return float64(r.FinishedAt.Unix()), true })
-	gauge("rehearse_last_recovery_duration_seconds", "Recovery time of the last run, if it was verified.", func(r history.Entry) (float64, bool) { return seconds(r.DurationMs) })
-	gauge("rehearse_last_backup_age_seconds", "Age of the backup in the last run, if it is known.", func(r history.Entry) (float64, bool) { return seconds(r.BackupAgeMs) })
+	gauge("thawtest_last_run_finished_timestamp_seconds", "When the last run finished.", func(r history.Entry) (float64, bool) { return float64(r.FinishedAt.Unix()), true })
+	gauge("thawtest_last_recovery_duration_seconds", "Recovery time of the last run, if it was verified.", func(r history.Entry) (float64, bool) { return seconds(r.DurationMs) })
+	gauge("thawtest_last_backup_age_seconds", "Age of the backup in the last run, if it is known.", func(r history.Entry) (float64, bool) { return seconds(r.BackupAgeMs) })
 	left := 0
 	for _, r := range runs {
 		if r.Leftovers {
 			left++
 		}
 	}
-	fmt.Fprintf(w, "# HELP rehearse_leftovers Runs whose cleanup is incomplete.\n# TYPE rehearse_leftovers gauge\nrehearse_leftovers %d\n", left)
+	fmt.Fprintf(w, "# HELP thawtest_leftovers Runs whose cleanup is incomplete.\n# TYPE thawtest_leftovers gauge\nthawtest_leftovers %d\n", left)
 }

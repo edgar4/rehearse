@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package plugin is the protocol between Rehearse and adapters that are
+// Package plugin is the protocol between Thawtest and adapters that are
 // separate programs, together with a small server for adapters written in Go.
 //
 // Messages are JSON-RPC 2.0 objects, one per line, over standard input and
@@ -18,7 +18,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const (

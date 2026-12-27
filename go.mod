@@ -1,4 +1,4 @@
-module github.com/edgar4/rehearse
+module github.com/edgar4/thawtest
 
 go 1.27.5
 

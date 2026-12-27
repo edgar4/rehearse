@@ -17,18 +17,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/adapters"
-	"github.com/edgar4/rehearse/internal/builtin"
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/engine"
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/internal/history"
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/adapters"
+	"github.com/edgar4/thawtest/internal/builtin"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/engine"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/internal/history"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // heldStep waits until it may go on.
@@ -485,7 +485,7 @@ func TestAPIRun(t *testing.T) {
 		}
 	}
 	m := c.do("GET", "/metrics", "", ok)
-	for _, want := range []string{`rehearse_runs{plan="` + c.id + `",outcome="passed"} 1`, `rehearse_last_run_passed{plan="` + c.id + `"} 1`, "rehearse_leftovers 0"} {
+	for _, want := range []string{`thawtest_runs{plan="` + c.id + `",outcome="passed"} 1`, `thawtest_last_run_passed{plan="` + c.id + `"} 1`, "thawtest_leftovers 0"} {
 		if !strings.Contains(m.body, want) {
 			t.Errorf("metrics have no %s:\n%s", want, m.body)
 		}
@@ -615,7 +615,7 @@ func TestNotifications(t *testing.T) {
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
-		bodies, signatures = append(bodies, string(b)), append(signatures, r.Header.Get("X-Rehearse-Signature"))
+		bodies, signatures = append(bodies, string(b)), append(signatures, r.Header.Get("X-Thawtest-Signature"))
 	}))
 	defer srv.Close()
 	n, err := NewNotifier(srv.URL, false, []byte("secret"), slog.New(slog.DiscardHandler))

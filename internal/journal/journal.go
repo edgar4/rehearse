@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/private"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/private"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const (
@@ -142,7 +142,7 @@ func Open(dir string) (*Store, error) {
 	}
 	if strings.TrimSpace(string(b)) != format {
 		root.Close()
-		return nil, spec.NewError(spec.CodeVersionUnsupported, "the state folder belongs to another version of Rehearse; use that version, or another state folder")
+		return nil, spec.NewError(spec.CodeVersionUnsupported, "the state folder belongs to another version of Thawtest; use that version, or another state folder")
 	}
 	return s, nil
 }

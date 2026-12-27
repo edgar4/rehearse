@@ -5,18 +5,18 @@ description: Restore PostgreSQL and files into isolated Docker containers and ve
 
 # Application recovery
 
-With `docker.isolated`, Rehearse restores a PostgreSQL dump, starts the application next to it, and verifies it over HTTP and SQL, on a network without egress.
+With `docker.isolated`, Thawtest restores a PostgreSQL dump, starts the application next to it, and verifies it over HTTP and SQL, on a network without egress.
 
 ## Requirements
 
-- Docker Engine 28 or later with Linux containers, on this machine. Engines behind `tcp://` or `ssh://` are refused. `rehearse doctor` reports whether it is usable.
+- Docker Engine 28 or later with Linux containers, on this machine. Engines behind `tcp://` or `ssh://` are refused. `thawtest doctor` reports whether it is usable.
 - A **dedicated host**. Containers share its kernel and are no boundary against hostile images. Restore only workloads that you trust.
-- All images present locally and pinned by digest. Rehearse runs containers with `--pull never`.
+- All images present locally and pinned by digest. Thawtest runs containers with `--pull never`.
 
 ## Run the example
 
 ```sh
-git clone https://github.com/edgar4/rehearse && cd rehearse
+git clone https://github.com/edgar4/thawtest && cd thawtest
 go run ./examples/makefixture
 sed -n 's/.*[iI]mage: \([^ ]*\).*/\1/p' examples/application.yaml | xargs -n 1 docker pull
 ```
@@ -24,14 +24,14 @@ sed -n 's/.*[iI]mage: \([^ ]*\).*/\1/p' examples/application.yaml | xargs -n 1 d
 Then approve the three images and run the plan:
 
 ```sh
-rehearse run -f examples/application.yaml \
+thawtest run -f examples/application.yaml \
   --allow-source-root examples/fixtures --dedicated-host \
   $(sed -n 's/.*[iI]mage: \([^ ]*\).*/--trust-image \1/p' examples/application.yaml)
 ```
 
 ## Steps
 
-[application.yaml](https://github.com/edgar4/rehearse/blob/main/examples/application.yaml) is a complete plan to start from.
+[application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) is a complete plan to start from.
 
 | Step | Details |
 |---|---|
@@ -68,4 +68,4 @@ Every container runs with:
 
 Containers, volumes and the network are labelled with the run ID and a random ownership token. Teardown removes only what carries both, and only on the engine that the run was started on.
 
-[Security](https://github.com/edgar4/rehearse/blob/main/SECURITY.md) describes the threat model and what it does not cover.
+[Security](https://github.com/edgar4/thawtest/blob/main/SECURITY.md) describes the threat model and what it does not cover.

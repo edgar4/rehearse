@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
+	"github.com/edgar4/thawtest/internal/fixture"
 )
 
 const maxMemory = 128 << 20
@@ -29,11 +29,11 @@ const maxMemory = 128 << 20
 func BenchmarkRestore(b *testing.B) {
 	for _, size := range []int64{100_000_000, 1_000_000_000} {
 		b.Run(fmt.Sprintf("%dMB", size/1_000_000), func(b *testing.B) {
-			cold := os.Getenv("REHEARSE_BENCH_COLD") == "1"
+			cold := os.Getenv("THAWTEST_BENCH_COLD") == "1"
 			archive := filepath.Join(b.TempDir(), "backup.tar.gz")
 			digest := writeLargeArchive(b, archive, size)
 			s := setup(b, fixture.Default, time.Now(), "        metadata: fixtures/backup.metadata.json\n", "", "    rpo: 24h\n", "",
-				"maxBytes: 10485760", "maxBytes: 4000000000", "bc44b570a15c7ef06bee27f237b32a74350a8c0367e2fd1245d6a6cb20661321", digest)
+				"maxBytes: 10485760", "maxBytes: 4000000000", "038df817e3f2f21f9b565e151e560a5085eb57464efded690e24d817f631c9a0", digest)
 			if err := os.Rename(archive, filepath.Join(s.dir, "fixtures", "backup.tar.gz")); err != nil {
 				b.Fatal(err)
 			}

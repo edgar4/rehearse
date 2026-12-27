@@ -5,11 +5,11 @@ description: Cron schedules, the local dashboard and REST API, webhooks and Prom
 
 # Schedules and API
 
-An external scheduler such as cron or a CI pipeline works without any of this, because `rehearse run` reports its result as an [exit code](results.md#exit-codes). The built-in service adds schedules, a dashboard and an API.
+An external scheduler such as cron or a CI pipeline works without any of this, because `thawtest run` reports its result as an [exit code](results.md#exit-codes). The built-in service adds schedules, a dashboard and an API.
 
 ```sh
-rehearse plans add --allow-source-root /backups --schedule "30 3 * * *" --timezone Europe/Berlin
-rehearse daemon --listen 127.0.0.1:7331
+thawtest plans add --allow-source-root /backups --schedule "30 3 * * *" --timezone Europe/Berlin
+thawtest daemon --listen 127.0.0.1:7331
 ```
 
 `plans add` stores the plan's path and digest together with the approvals. If the plan or a plugin changes, the plan is blocked until it is registered again.
@@ -57,7 +57,7 @@ Plans cannot be registered through the API, because that would allow a web page 
 
 `--notify URL` posts a JSON object with `runId`, `plan`, `outcome`, `exitCode`, `cleanup`, `startedAt` and `finishedAt` for every run that did not pass. `--notify-always` includes passed runs. HTTPS is required except on loopback. Delivery is attempted three times.
 
-With `--notify-secret FILE`, the header `X-Rehearse-Signature` contains `sha256=` and the hex HMAC-SHA256 of the body.
+With `--notify-secret FILE`, the header `X-Thawtest-Signature` contains `sha256=` and the hex HMAC-SHA256 of the body.
 
 ## Metrics
 

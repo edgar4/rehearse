@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // fake puts a script in place of the docker program.
@@ -28,7 +28,7 @@ func fake(t *testing.T, script string) {
 }
 
 func TestOutputLimitAndEnvironment(t *testing.T) {
-	t.Setenv("REHEARSE_SECRET", "canary")
+	t.Setenv("THAWTEST_SECRET", "canary")
 	ctx := context.Background()
 
 	fake(t, "yes | head -c 100000")

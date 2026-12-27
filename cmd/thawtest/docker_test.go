@@ -17,16 +17,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // These tests start containers, so they only run when asked for. The images of
 // examples/application.yaml must have been pulled before.
 func needDocker(t *testing.T) {
 	t.Helper()
-	if os.Getenv("REHEARSE_TEST_DOCKER") != "1" {
-		t.Skip("set REHEARSE_TEST_DOCKER=1 on a machine where containers may be started")
+	if os.Getenv("THAWTEST_TEST_DOCKER") != "1" {
+		t.Skip("set THAWTEST_TEST_DOCKER=1 on a machine where containers may be started")
 	}
 }
 
@@ -61,7 +61,7 @@ func containers(t *testing.T, args ...string) string {
 
 func owned(t *testing.T, runID string) string {
 	t.Helper()
-	filter := "label=io.rehearse.run"
+	filter := "label=io.thawtest.run"
 	if runID != "" {
 		filter += "=" + runID
 	}
@@ -155,7 +155,7 @@ esac
 			t.Setenv("PATH", s.dir+":/usr/bin:/bin")
 			r, rep := s.run(flags...)
 			log, err := os.ReadFile(filepath.Join(s.dir, "docker.log"))
-			if err != nil || !strings.Contains(string(log), "start "+rep.RunID+"-rehearse-probe") {
+			if err != nil || !strings.Contains(string(log), "start "+rep.RunID+"-thawtest-probe") {
 				t.Fatalf("the probe was not started: %v\n%s", err, log)
 			}
 			if started := strings.Contains(string(log), "postgres@"); started == tt.refused {
@@ -237,7 +237,7 @@ func TestApplicationCannotReachAnythingOutside(t *testing.T) {
 		}
 	}
 	for _, h := range hosts {
-		exec.Command("docker", "run", "--rm", "--pull", "never", "--label", "io.rehearse.test=canary", "busybox@sha256:"+digestOf(t, "busybox"),
+		exec.Command("docker", "run", "--rm", "--pull", "never", "--label", "io.thawtest.test=canary", "busybox@sha256:"+digestOf(t, "busybox"),
 			"nc", "-w", "2", h, strconv.Itoa(port)).Run()
 	}
 	if hits.Load() == 0 {

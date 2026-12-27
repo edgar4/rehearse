@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 type junitSuite struct {
@@ -41,7 +41,7 @@ func seconds(ms int64) string { return strconv.FormatFloat(float64(ms)/1000, 'f'
 // JUnit renders the report for CI systems. The last test case always carries
 // the outcome of the whole run, so that no failure depends on a single check.
 func JUnit(r *spec.Report) ([]byte, error) {
-	s := junitSuite{Name: "rehearse." + r.PlanName, Timestamp: r.StartedAt.Format("2006-01-02T15:04:05"),
+	s := junitSuite{Name: "thawtest." + r.PlanName, Timestamp: r.StartedAt.Format("2006-01-02T15:04:05"),
 		Time: seconds(r.FinishedAt.Sub(r.StartedAt).Milliseconds())}
 	add := func(class, name string, ms int64, status spec.Status, code spec.Code, message string, required bool) {
 		c := junitCase{Class: s.Name + "." + class, Name: name, Time: seconds(ms)}

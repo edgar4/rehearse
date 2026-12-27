@@ -18,16 +18,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/examples"
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/examples"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 //go:embed template.yaml
 var template string
 
-const demoDir = "rehearse-demo"
+const demoDir = "thawtest-demo"
 
 func (c *cli) demo(args []string) error {
 	var stateDir string
@@ -35,7 +35,7 @@ func (c *cli) demo(args []string) error {
 		return err
 	}
 	backups, plan := demoDir+"/fixtures", demoDir+"/"+defaultPlanFile
-	again := "rehearse run -f " + plan + " --allow-source-root " + backups
+	again := "thawtest run -f " + plan + " --allow-source-root " + backups
 	if err := os.Mkdir(demoDir, 0o755); errors.Is(err, fs.ErrExist) {
 		return usageError(fmt.Sprintf("the folder %s already exists; delete it, or try: %s", demoDir, again))
 	} else if err != nil {
@@ -53,7 +53,7 @@ func (c *cli) demo(args []string) error {
 	if err := quiet.run([]string{"-f", plan, "--allow-source-root", backups, "--state-dir", stateDir}); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "\nThe backup was restored, checked and removed again. The plan is in %s.\nFor your own backup: rehearse init --backup FILE.tar.gz\n", plan)
+	fmt.Fprintf(c.stdout, "\nThe backup was restored, checked and removed again. The plan is in %s.\nFor your own backup: thawtest init --backup FILE.tar.gz\n", plan)
 	return nil
 }
 
@@ -92,7 +92,7 @@ func (c *cli) init(args []string) error {
 	if err != nil {
 		return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("%q cannot be written", file))
 	}
-	run := "rehearse run"
+	run := "thawtest run"
 	if file != defaultPlanFile {
 		run += " -f " + file
 	}

@@ -9,8 +9,8 @@ import (
 	"encoding/json/jsontext"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var (

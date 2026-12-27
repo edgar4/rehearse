@@ -13,9 +13,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/docker"
-	"github.com/edgar4/rehearse/internal/private"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/docker"
+	"github.com/edgar4/thawtest/internal/private"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 type diagnosis struct {

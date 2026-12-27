@@ -118,7 +118,7 @@ func misbehave(r message) {
 	case "invented-code":
 		say(`{"jsonrpc":"2.0","id":%q,"error":{"code":-32001,"message":"x","data":{"code":"OK"}}}`, r.ID)
 	case "environment":
-		if os.Getenv("REHEARSE_SECRET") != "" || os.Getenv("HOME") != "" {
+		if os.Getenv("THAWTEST_SECRET") != "" || os.Getenv("HOME") != "" {
 			ok(r.ID, `{"status":"failed","code":"ASSERTION_FAILED"}`)
 			return
 		}

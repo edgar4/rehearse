@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // The expected value is an example from the public AWS documentation.

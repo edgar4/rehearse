@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 var accepted = time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)

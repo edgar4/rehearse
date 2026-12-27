@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
+	"github.com/edgar4/thawtest/internal/fixture"
 )
 
 // background starts serve or daemon and waits until it is ready.
@@ -96,7 +96,7 @@ func TestServeAndCancel(t *testing.T) {
 	if got := call("GET", "/runs/"+run.RunID); !strings.Contains(got, `"outcome":"cancelled"`) || !strings.Contains(got, `"leftovers":false`) {
 		t.Error(got)
 	}
-	if err := os.Rename(filepath.Join(s.dir, "rehearse.yaml"), filepath.Join(s.dir, "moved.yaml")); err != nil {
+	if err := os.Rename(filepath.Join(s.dir, "thawtest.yaml"), filepath.Join(s.dir, "moved.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if got := call("GET", "/plans"); !strings.Contains(got, "does not exist") || strings.Contains(got, s.dir) {

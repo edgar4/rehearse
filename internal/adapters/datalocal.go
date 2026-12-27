@@ -6,8 +6,8 @@ import (
 	"context"
 	"os"
 
-	"github.com/edgar4/rehearse/internal/workspace"
-	"github.com/edgar4/rehearse/pkg/sdk"
+	"github.com/edgar4/thawtest/internal/workspace"
+	"github.com/edgar4/thawtest/pkg/sdk"
 )
 
 var _ sdk.Environment = DataLocal{}

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/plugin"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Trial is what an adapter author wants to try out.
@@ -50,7 +50,7 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	tmp, err := os.MkdirTemp("", "rehearse-conformance-")
+	tmp, err := os.MkdirTemp("", "thawtest-conformance-")
 	if err != nil {
 		return nil, "", err
 	}

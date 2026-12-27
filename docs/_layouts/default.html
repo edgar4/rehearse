@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if page.home %}Rehearse: {{ page.title }}{% else %}{{ page.title }} | Rehearse{% endif %}</title>
+  <title>{% if page.home %}Thawtest: {{ page.title }}{% else %}{{ page.title }} | Thawtest{% endif %}</title>
   <meta name="description" content="{{ page.description | default: site.description | escape }}">
   <link rel="canonical" href="{{ page.url | replace: 'index.html', '' | absolute_url }}">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Rehearse">
+  <meta property="og:site_name" content="Thawtest">
   <meta property="og:title" content="{{ page.title | escape }}">
   <meta property="og:description" content="{{ page.description | default: site.description | escape }}">
   <meta property="og:url" content="{{ page.url | replace: 'index.html', '' | absolute_url }}">
@@ -20,7 +20,7 @@
 <body{% if page.home %} class="home"{% endif %}>
   <a class="skip" href="#content">Skip to the content</a>
   <header>
-    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Rehearse" width="142" height="28"></a>
+    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Thawtest" width="142" height="28"></a>
     <nav aria-label="Main">
       <a href="{{ '/start.html' | relative_url }}">Get started</a>
       <a href="{{ '/plans.html' | relative_url }}">Reference</a>
@@ -42,7 +42,7 @@
     {% endunless %}
   </div>
   <footer>
-    <p>Rehearse is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. <a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> · <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> · <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
+    <p>Thawtest is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. <a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> · <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> · <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
   </footer>
 </body>
 </html>

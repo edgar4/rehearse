@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/history"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/history"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 //go:embed assets

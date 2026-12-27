@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func open(t *testing.T) *Store {

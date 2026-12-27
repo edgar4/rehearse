@@ -15,10 +15,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/private"
-	"github.com/edgar4/rehearse/internal/rooted"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/private"
+	"github.com/edgar4/thawtest/internal/rooted"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Approvals are the decisions of the operator. They can be stored together

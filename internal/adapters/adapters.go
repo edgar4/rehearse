@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package adapters contains the sources, steps, checks and the local
-// environment that ship with Rehearse.
+// environment that ship with Thawtest.
 package adapters
 
 import (
 	"encoding/json"
 
-	"github.com/edgar4/rehearse/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/sdk"
 )
 
 const version = "0.1.0"

@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/builtin"
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/plugin"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/builtin"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/plugin"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func (c *cli) log() *slog.Logger { return slog.New(slog.NewTextHandler(c.stderr, nil)) }
