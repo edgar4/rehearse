@@ -2,7 +2,7 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.4 (2026-12-27)
 
 ### Added
 
@@ -10,7 +10,6 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - Notifications about scheduled runs that were refused, skipped or missed, and about runs without a report. They have the outcome `not-run`.
 - Notifications have an `id`.
 - `plans add --no-schedule` removes a schedule.
-
 - `init --backup` writes a plan for dumps of PostgreSQL, MySQL and MariaDB. It chooses the image that fits the dump and prints the commands to fetch and run it.
 
 ### Changed
