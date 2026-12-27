@@ -66,21 +66,27 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 
 	var out []Outcome
 	var diagnostics strings.Builder
-	versions := p.protocols()
-	for _, v := range versions {
+	var offers [][]string
+	for _, v := range p.protocols() {
+		offers = append(offers, []string{v})
+	}
+	if len(offers) > 1 {
+		offers = append(offers, p.protocols())
+	}
+	for _, offer := range offers {
 		one, m := *p, *m
-		m.ProtocolVersions, one.manifest = []string{v}, &m
+		m.ProtocolVersions, one.manifest = offer, &m
 		t := t
-		if v == plugin.ProtocolVersion1 && m.Permissions.ExecutionScoped {
-			t.Config = nil // It could not ask for anything.
+		if len(offer) > 1 || offer[0] == plugin.ProtocolVersion1 && m.Permissions.ExecutionScoped {
+			t.Config = nil // Tested already, or it could not ask for anything.
 		}
 		cases, err := one.conform(ctx, t, tmp, &diagnostics)
 		if err != nil {
 			return nil, "", err
 		}
 		for _, c := range cases {
-			if len(versions) > 1 {
-				c.Case = "protocol " + v + ": " + c.Case
+			if len(offers) > 1 {
+				c.Case = "protocol " + strings.Join(offer, " or ") + ": " + c.Case
 			}
 			out = append(out, c)
 		}
@@ -198,10 +204,19 @@ func (s *session) converse(ctx context.Context, f func(*session) error) error {
 		err = errors.Join(err, errors.New("it did not end after its input was closed"))
 	}
 	s.group.wait(grace)
-	s.cmd.Wait()
+	ended := make(chan struct{})
+	go func() { s.cmd.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(grace):
+		err = errors.Join(err, errors.New("it had to be killed, or left another process behind"))
+		s.group.kill()
+		<-ended
+	}
 	if !s.group.alone() {
 		err = errors.Join(err, errors.New("it left other processes behind"))
 	}
+	s.group.kill()
 	s.close()
 	return err
 }
@@ -240,15 +255,18 @@ func conformEnvironment(ctx context.Context, e location, config json.RawMessage,
 		return
 	}
 	record("proves its own environment", expect(id, sdk.OwnershipProven))
-	_, err = e.Prepare(ctx, sdk.PrepareRequest{Identity: other, MaxBytes: 1 << 20, MaxFiles: 100})
+	params, err := e.params(other)
 	if err == nil {
-		err = errors.New("another run got the same folder")
-	} else {
-		err = expect(id, sdk.OwnershipProven)
+		params.MaxBytes, params.MaxFiles = 1<<20, 100
+		if err = e.operation(ctx, plugin.MethodPrepare, params, &plugin.PrepareResult{}); err == nil {
+			err = errors.New("another run got the same folder")
+		} else {
+			err = expect(id, sdk.OwnershipProven)
+		}
 	}
 	record("does not hand out an environment twice", err)
 	record("does not prove an environment with another token", expect(other, sdk.OwnershipUnproven))
-	params, err := e.params(other)
+	params, err = e.params(other)
 	if err == nil {
 		// Whether this is an error or not, nothing may be deleted.
 		e.operation(ctx, plugin.MethodDestroy, params, &struct{}{})

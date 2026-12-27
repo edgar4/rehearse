@@ -17,6 +17,13 @@ import (
 // maxDumpdir limits the list of names in one folder.
 const maxDumpdir = 64 << 20
 
+// All names of one archive are in memory. A plan can have a million files at
+// most, but an older archive may list some that are gone.
+const (
+	maxListed      = 4_000_000
+	maxListedBytes = 512 << 20
+)
+
 func inconsistent(what string) error {
 	return spec.NewError(spec.CodeIntegrityMismatch, "the incremental archives do not fit together: "+what)
 }
@@ -103,6 +110,13 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 	l := &layer{files: listed}
 	from := ""
 	var below []string
+	names, size := 0, 0
+	count := func(name string) error {
+		if names, size = names+1, size+len(name); names > maxListed || size > maxListedBytes {
+			return spec.NewError(spec.CodeLimitExceeded, "an incremental archive lists too many files")
+		}
+		return nil
+	}
 	tr := tar.NewReader(r)
 	for n := 1; ; n++ {
 		h, err := tr.Next()
@@ -111,6 +125,9 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 		}
 		if err != nil {
 			return nil, damaged
+		}
+		if strings.HasPrefix(h.Name, "/") {
+			return nil, unsafeEntry(n, "has an absolute path")
 		}
 		name := strings.Trim(strings.TrimPrefix(h.Name, "./"), "/")
 		dump, isFolder := h.PAXRecords["GNU.dumpdir"]
@@ -132,12 +149,18 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 					}
 				}
 			}
+			if err := count(name); err != nil {
+				return nil, err
+			}
 			folders[name] = true
 			for entry := range strings.SplitSeq(strings.TrimRight(dump, "\x00"), "\x00") {
 				if entry == "" {
 					continue
 				}
 				child := path.Join(name, entry[1:])
+				if err := count(child); err != nil {
+					return nil, err
+				}
 				switch entry[0] {
 				case 'Y', 'N':
 					if strings.Contains(entry[1:], "/") {

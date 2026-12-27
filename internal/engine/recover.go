@@ -40,7 +40,7 @@ func (e *Engine) reconcile(ctx context.Context, id string) error {
 		return err
 	}
 	defer j.Close()
-	if st.Report != nil {
+	if st.Report != nil || st.Damaged {
 		return nil
 	}
 	ev := report.Evidence{

@@ -112,6 +112,15 @@ func TestRehearsalOnSeveralMachines(t *testing.T) {
 	if h := here.exec("history", "--rehearsals", "--state-dir", "state"); !strings.Contains(h.stdout, rep.RehearsalID) || !strings.Contains(h.stdout, "passed") {
 		t.Errorf("%+v", h)
 	}
+	stored := filepath.Join(here.dir, "state", "rehearsals", rep.RehearsalID+".json")
+	content := read(t, stored)
+	for _, change := range [][2]string{{`"planName": "shop-db"`, `"planName": "other"`}, {`"runId": "` + db.RunID, `"runId": "run-` + strings.Repeat("a", 26)}} {
+		here.write("state/rehearsals/"+rep.RehearsalID+".json", bytes.Replace(content, []byte(change[0]), []byte(change[1]), 1))
+		if r := here.exec("report", rep.RehearsalID, "--state-dir", "state"); r.exit == 0 {
+			t.Errorf("%s: the report of another run was accepted", change[0])
+		}
+	}
+	here.write("state/rehearsals/"+rep.RehearsalID+".json", content)
 	if p := here.exec("prune", "--older-than-days", "1", "--state-dir", "state"); p.exit != 0 || strings.Contains(p.stdout, rep.RehearsalID) {
 		t.Errorf("%+v", p)
 	}
@@ -191,6 +200,14 @@ func TestRehearsalNeverPassesWithoutProof(t *testing.T) {
 			}
 		})
 	}
+	t.Run("same machine after a broken connection", func(t *testing.T) {
+		t.Parallel()
+		here := site{t, t.TempDir()}
+		_, rep := here.rehearse("  members: [{id: x, machine: x, plan: slow}, {id: y, machine: x, plan: slow}]\n  policies: {maxDuration: 5m}\n", "--machine", "x="+slow.address("breaks"))
+		if y := memberByID(rep, "y"); y.Status != spec.StatusSkipped || !strings.Contains(y.Message, "did not answer") {
+			t.Errorf("%+v", y)
+		}
+	})
 	t.Run("stopped", func(t *testing.T) {
 		for name, stop := range map[string]func(*exec.Cmd) error{"interrupt": interrupt, "time limit": nil, "kill": func(c *exec.Cmd) error { return c.Process.Kill() }} {
 			t.Run(name, func(t *testing.T) {

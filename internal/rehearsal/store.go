@@ -33,25 +33,37 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 		return nil, nil, spec.NewError(spec.CodeReferenceInvalid, "there is no rehearsal with this ID")
 	}
 	var r spec.RehearsalReport
-	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b) {
+	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b, r.Members) {
 		return nil, nil, spec.NewError(spec.CodeJournalError, "the report of the rehearsal is damaged")
 	}
 	return b, &r, nil
 }
 
-// validMembers checks the reports inside of a report.
-func validMembers(b []byte) bool {
-	type member struct {
-		Status spec.Status
-		Report json.RawMessage
+// validMembers checks the reports inside of a report, and that they belong
+// there.
+func validMembers(b []byte, members []spec.MemberResult) bool {
+	var raw struct {
+		Members []struct{ Report json.RawMessage }
 	}
-	var r struct{ Members []member }
-	return json.Unmarshal(b, &r) == nil && !slices.ContainsFunc(r.Members, func(m member) bool {
-		return m.Report == nil && m.Status == spec.StatusPassed || m.Report != nil && schemas.ValidateReport(m.Report) != nil
-	})
+	if json.Unmarshal(b, &raw) != nil {
+		return false
+	}
+	for i, m := range members {
+		if m.Report == nil {
+			if m.Status == spec.StatusPassed {
+				return false
+			}
+			continue
+		}
+		if schemas.Validate(schemas.Report, raw.Members[i].Report) != nil || m.Report.RunID != m.RunID || m.Report.PlanName != m.Plan || statuses[m.Report.Outcome] != m.Status {
+			return false
+		}
+	}
+	return true
 }
 
-// List returns all readable reports, the newest first.
+// List returns all readable reports without those of their members, the newest
+// first.
 func List(s *journal.Store) ([]*spec.RehearsalReport, error) {
 	names, err := s.FileNames("rehearsals")
 	if err != nil {
@@ -60,6 +72,9 @@ func List(s *journal.Store) ([]*spec.RehearsalReport, error) {
 	out := []*spec.RehearsalReport{}
 	for _, name := range names {
 		if _, r, err := Read(s, strings.TrimSuffix(name, ".json")); err == nil {
+			for i := range r.Members {
+				r.Members[i].Report = nil
+			}
 			out = append(out, r)
 		}
 	}

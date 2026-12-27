@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -60,6 +63,9 @@ func main() {
 				ok(r.ID, fmt.Sprintf(`{"protocolVersion":"1","name":%q,"kind":%q,"version":%q,"capabilities":["execution.scoped"],"idempotent":true}`, m.Name, m.Kind, m.Version))
 				continue
 			}
+			if m.Name == "bad.oldest" {
+				slices.Reverse(p.ProtocolVersions)
+			}
 			ok(r.ID, fmt.Sprintf(`{"protocolVersion":%q,"name":%q,"kind":%q,"version":%q,"capabilities":[],"idempotent":true}`, p.ProtocolVersions[0], m.Name, m.Kind, m.Version))
 		case "validate":
 			ok(r.ID, `{}`)
@@ -71,7 +77,11 @@ func main() {
 				if p.Config.Note == "large" {
 					p.Config.Note, size = "log", 1<<53
 				}
-				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":%d}]}`, p.Target, p.Config.Note, size))
+				made := "2026-01-01T00:00:00Z"
+				if p.Config.Note == "undated" {
+					p.Config.Note, made = "log", "0001-01-01T00:00:00Z"
+				}
+				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"recoveredAt":%q,"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":%d}]}`, p.Target, made, p.Config.Note, size))
 				continue
 			}
 			ok(r.ID, `{"id":"p1","sizeBytes":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}`)
@@ -84,6 +94,10 @@ func main() {
 		default:
 			misbehave(r)
 		}
+	}
+	if m.Name == "bad.stubborn" {
+		signal.Ignore(syscall.SIGTERM)
+		time.Sleep(5 * time.Minute)
 	}
 }
 

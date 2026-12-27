@@ -328,6 +328,16 @@ func dumpdir(name, list string, files ...tar.Header) []byte {
 	return b.Bytes()
 }
 
+// dumpdirs has the list as content, as in the old format of GNU tar.
+func dumpdirs(name, list string) []byte {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	tw.WriteHeader(&tar.Header{Typeflag: 'D', Name: name, Mode: 0o700, Size: int64(len(list)), Format: tar.FormatGNU})
+	io.WriteString(tw, list)
+	tw.Close()
+	return b.Bytes()
+}
+
 func TestIncrementalArchivesAreNotTrusted(t *testing.T) {
 	var twins bytes.Buffer
 	tw := tar.NewWriter(&twins)
@@ -344,6 +354,7 @@ func TestIncrementalArchivesAreNotTrusted(t *testing.T) {
 		b    []byte
 		want spec.Code
 	}{
+		"absolute folder":     {dumpdir("/x/", "\x00"), spec.CodeUnsafePath},
 		"folder outside":      {dumpdir("../x/", "\x00"), spec.CodeUnsafePath},
 		"name with a slash":   {dumpdir("./", "Y../a\x00\x00"), spec.CodeUnsafePath},
 		"parent as a name":    {dumpdir("./", "Y..\x00\x00", tar.Header{Typeflag: tar.TypeReg, Name: "..", Mode: 0o600}), spec.CodeUnsafePath},
@@ -474,5 +485,15 @@ func TestStepsCannotShareADestination(t *testing.T) {
 		if made.Load() != 1 {
 			t.Fatalf("%d steps have the same destination", made.Load())
 		}
+	}
+}
+
+func TestListsOfNamesAreLimited(t *testing.T) {
+	_, w := space(t, 1<<20, 10)
+	if _, err := extractLayer(bytes.NewReader(dumpdirs("./", strings.Repeat("Na\x00", 1000))), w, "out", map[string]string{}); err != nil {
+		t.Errorf("a list: %v", err)
+	}
+	if _, err := extractLayer(bytes.NewReader(dumpdirs("./", strings.Repeat("Na\x00", maxListed+1))), w, "out", map[string]string{}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("an endless list: %v", err)
 	}
 }

@@ -150,6 +150,7 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 		log  string
 	}{
 		"other image":          {map[string]string{"mode": "other-image"}, spec.CodePolicyDenied, "only start an image"},
+		"refusal is hidden":    {map[string]string{"mode": "swallow"}, spec.CodePolicyDenied, ""},
 		"option in a target":   {map[string]string{"mode": "start", "target": "/in,readonly=false"}, spec.CodeConfigInvalid, ""},
 		"relative target":      {map[string]string{"mode": "start", "target": "in"}, spec.CodeConfigInvalid, ""},
 		"target upwards":       {map[string]string{"mode": "start", "target": "/a/../b"}, spec.CodeConfigInvalid, ""},

@@ -203,7 +203,10 @@ func milliseconds(d time.Duration) *int64 {
 	if d < 0 {
 		return nil
 	}
-	ms := int64((d + time.Millisecond - 1) / time.Millisecond)
+	ms := int64(d / time.Millisecond)
+	if d%time.Millisecond > 0 {
+		ms++
+	}
 	return &ms
 }
 

@@ -78,13 +78,18 @@ func startPrimary(t *testing.T, image string, incremental bool) *primary {
 func (p *primary) archive() string {
 	p.t.Helper()
 	name := p.sql("SELECT pg_walfile_name(pg_switch_wal())")
+	p.archived(name)
+	return name
+}
+
+func (p *primary) archived(name string) {
+	p.t.Helper()
 	for i := 0; exec.Command("docker", "exec", p.name, "test", "-e", "/tmp/backups/"+name+".gz").Run() != nil; i++ {
 		if i == 200 {
 			p.t.Fatal("the log was not archived")
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return name
 }
 
 // scripts repeats what was done already, and tries to replace it.
@@ -106,6 +111,29 @@ func (p *primary) scripts(segment string) {
 		p.t.Error("a backup was replaced")
 	}
 	p.exec("test", "-s", "/tmp/backups/full.tar.gz", "-a", "-s", "/tmp/backups/full.manifest")
+	if exec.Command("docker", "exec", "--user", "postgres", p.name, "sh", "/tmp/scripts/base-backup.sh", `a"b`).Run() == nil {
+		p.t.Error("an ID that breaks the catalog was accepted")
+	}
+	lost := `mkdir /tmp/lost && cd /tmp/lost && export BACKUPS=/tmp/lost && sh /tmp/scripts/archive-wal.sh /tmp/segment "$1" && rm catalog.list && `
+	if out, err := exec.Command("docker", "exec", "--user", "postgres", p.name, "sh", "-c", lost+
+		`sh /tmp/scripts/archive-wal.sh /tmp/segment "$1" && [ "$(wc -l < catalog.list)" = 1 ] && rm catalog.list && echo x > other && ! sh /tmp/scripts/archive-wal.sh other "$1"`, "sh", segment).CombinedOutput(); err != nil {
+		p.t.Errorf("a lost catalog: %v\n%s", err, out)
+	}
+}
+
+// failover promotes a copy of the server, which starts a new timeline, and
+// adds one row there.
+func (p *primary) failover() {
+	p.t.Helper()
+	p.exec("pg_basebackup", "--pgdata", "/tmp/second", "--checkpoint", "fast", "--write-recovery-conf")
+	p.exec("pg_ctl", "--pgdata", "/tmp/second", "--log", "/tmp/second.log", "--wait", "--options",
+		"-p 5433 -c archive_mode=on -c archive_command='sh /tmp/scripts/archive-wal.sh %p %f'", "start")
+	p.exec("pg_ctl", "--pgdata", "/tmp/second", "--wait", "promote")
+	second := func(query string) string {
+		return p.exec("psql", "--port", "5433", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1", "--command", query)
+	}
+	second("INSERT INTO t (name) VALUES ('h')")
+	p.archived(second("SELECT pg_walfile_name(pg_switch_wal())"))
 }
 
 // damaged gives the catalog with other content for one of its entries.
@@ -212,9 +240,19 @@ func TestApplicationPointInTime(t *testing.T) {
 			p.archive()
 			dir := filepath.Join(t.TempDir(), "backups")
 			containers(t, "cp", p.name+":/tmp/backups", dir)
-			var catalog spec.BackupCatalog
+			var catalog, later spec.BackupCatalog
 			if err := json.Unmarshal(read(t, filepath.Join(dir, "catalog.json")), &catalog); err != nil {
 				t.Fatal(err)
+			}
+			p.failover()
+			dir = filepath.Join(t.TempDir(), "later")
+			containers(t, "cp", p.name+":/tmp/backups", dir)
+			if err := json.Unmarshal(read(t, filepath.Join(dir, "catalog.json")), &later); err != nil {
+				t.Fatal(err)
+			}
+			history := slices.IndexFunc(later.Backups, func(e spec.CatalogEntry) bool { return e.ID == "00000002.history" })
+			if history < 1 || !later.Backups[history].RecoveredAt.Equal(later.Backups[history-1].RecoveredAt) || slices.ContainsFunc(later.Backups, func(e spec.CatalogEntry) bool { return strings.HasSuffix(e.ID, ".partial") }) {
+				t.Errorf("the start of a timeline: %+v", later.Backups)
 			}
 			last := slices.IndexFunc(catalog.Backups, func(e spec.CatalogEntry) bool {
 				return !slices.ContainsFunc(catalog.Backups, func(o spec.CatalogEntry) bool {
@@ -239,6 +277,7 @@ func TestApplicationPointInTime(t *testing.T) {
 				"everything":            {catalog.Backups, nil, "a,b,c,d,e,f,g", "", nil},
 				"a moment":              {catalog.Backups, &afterE, "a,b,c,d,e", "", nil},
 				"after the last change": {catalog.Backups, &afterG, "a,b,c,d,e,f,g", "", nil},
+				"after a failover":      {later.Backups, nil, "a,b,c,d,e,f,g,h", "", nil},
 				"a gap in the log":      {gap, nil, "", "gap", nil},
 				"a damaged end":         {damaged(catalog.Backups, last, cut), nil, "", "last segment", cut},
 				"a file is missing":     {damaged(catalog.Backups, full, partial), nil, "", "backup_manifest", partial},
@@ -310,6 +349,12 @@ func TestTargetTimeOfARun(t *testing.T) {
 		{[]string{"--target-time", "2026-01-31T01:59:59Z"}, 3, made.Add(-time.Second)},
 	} {
 		r, rep := s.run(tt.flags...)
+		if h := s.exec("history", "--format", "json", "--state-dir", "state"); tt.exit == 0 && tt.flags != nil {
+			var runs []struct{ BackupAgeMs int64 }
+			if err := json.Unmarshal([]byte(h.stdout), &runs); err != nil || len(runs) == 0 || time.Duration(runs[0].BackupAgeMs)*time.Millisecond < rep.StartedAt.Sub(made)-time.Second {
+				t.Errorf("age of the backup: %s, %v", h.stdout, err)
+			}
+		}
 		if r.exit != tt.exit || rep.RecoveryTarget == nil || !rep.RecoveryTarget.Equal(tt.at) {
 			t.Errorf("%v: exit %d, target %v\n%s", tt.flags, r.exit, rep.RecoveryTarget, r.stderr)
 		}

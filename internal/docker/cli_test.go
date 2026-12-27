@@ -110,3 +110,11 @@ func TestDiskOfAServiceIsMeasured(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeRequest(t *testing.T) {
+	fake(t, "sleep 0.1; head -c 300000 | wc -c")
+	s := &space{services: map[string]bool{"db": true}}
+	if out, err := s.Exchange(context.Background(), "db", 80, make([]byte, 300_000), 100); err != nil || strings.TrimSpace(string(out)) != "300000" {
+		t.Errorf("%q, %v", out, err)
+	}
+}

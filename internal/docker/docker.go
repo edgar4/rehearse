@@ -328,6 +328,9 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 		return err
 	}
 	if err := s.measure(ctx, svc); err != nil {
+		if ctx.Err() == nil {
+			s.stop(svc.Name, err)
+		}
 		return err
 	}
 	s.watching.Go(func() { s.watch(svc) })
@@ -591,9 +594,8 @@ func (s *space) Exchange(ctx context.Context, service string, port int, request 
 	closeInput := sync.OnceFunc(func() { out.Close() })
 	defer closeInput()
 	defer time.AfterFunc(exchangeTimeout, closeInput).Stop()
-	if _, err := out.Write(request); err != nil {
-		return nil, err
-	}
+	// A request can be larger than what fits into a pipe that nobody reads yet.
+	go out.Write(request)
 	answer := &capped{left: maxResponse, first: closeInput}
 	stdout, _, exit, err := start(ctx, in, answer, []string{"exec", "--interactive", s.name(probeName), "nc", "-w", exchangeSeconds, service, strconv.Itoa(port)})
 	if err != nil {

@@ -138,7 +138,7 @@ The plan is untrusted input to the host policy. What it needs outside its own wo
 |---|---|
 | `--allow-source-root DIR` | reading sources below this directory |
 | `--allow-endpoint URL` | connecting to this S3 endpoint |
-| `--credential NAME=FILE` | passing this secret to source adapters |
+| `--credential NAME=FILE` | passing this secret to sources, and to steps of plugins that ask for it in the plan |
 | `--dedicated-host` | starting containers; asserts that the host is set aside for recovery tests |
 | `--max-bytes` | not an approval but a limit: a plan with a larger `maxBytes` is refused |
 | `--trust-image IMAGE` | starting this image, by the exact digest in the plan |

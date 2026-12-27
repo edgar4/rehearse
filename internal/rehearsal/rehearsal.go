@@ -176,7 +176,8 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 			continue
 		}
 		running--
-		busy[r.Machines[u.member.Machine].Address] = false
+		// After a lost connection, the run could still be active there.
+		busy[r.Machines[u.member.Machine].Address] = u.result.Code == spec.CodeMachineUnavailable
 		if x := u.result.Report; x != nil {
 			b, err := json.Marshal(x)
 			if size += len(b); err != nil || size > maxReports {
@@ -206,6 +207,9 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 	for _, m := range order {
 		res := &e.Results[at[m.ID]]
 		res.Status, res.Code, res.Message = rest.Status, rest.Code, rest.Message
+		if ctx.Err() == nil && busy[r.Machines[m.Machine].Address] {
+			res.Message = "not run because its machine did not answer before"
+		}
 	}
 	return r.save(e, nil)
 }

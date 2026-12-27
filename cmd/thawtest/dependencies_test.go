@@ -127,7 +127,7 @@ func TestApplicationPostgresOnDisk(t *testing.T) {
 
 func TestApplicationThatFillsItsDiskIsStopped(t *testing.T) {
 	// The table is larger than the space, and grows inside the server.
-	dump := "CREATE TABLE big (b LONGBLOB);\nINSERT INTO big VALUES (REPEAT('x', 1000000));\n" + strings.Repeat("INSERT INTO big SELECT * FROM big;\n", 10)
+	dump := "CREATE TABLE big (b LONGBLOB);\n" + strings.Repeat("INSERT INTO big VALUES (REPEAT('x', 1000000));\n", 5000)
 	s, flags := containerPlan(t, zipped(t, dump), `
   steps:
     - {id: db, adapter: mysql.restore, config: {image: `+mariadbImage+`, service: db, database: app, source: backup, format: sql.gz, storage: disk, storageBytes: 268435456}}

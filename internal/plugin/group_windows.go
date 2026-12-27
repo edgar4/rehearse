@@ -50,8 +50,11 @@ func (g *group) wait(limit time.Duration) {
 }
 
 func (g *group) kill() {
-	windows.CloseHandle(g.process)
-	windows.CloseHandle(g.job)
+	if g.job != 0 {
+		windows.CloseHandle(g.process)
+		windows.CloseHandle(g.job)
+		g.process, g.job = 0, 0
+	}
 }
 
 // alone is not checked here: closing the job ends every process anyway.

@@ -5,6 +5,14 @@
 set -eu
 . "$(dirname "$0")/catalog.sh"
 
+for id; do
+  case $id in
+    '' | .* | *[!A-Za-z0-9._-]*)
+      echo "an ID may only have letters, digits and . _ -" >&2
+      exit 1
+      ;;
+  esac
+done
 type=full
 if [ -n "${2:-}" ]; then type=incremental; fi
 if [ -e "$dir/$1.tar.gz" ] || ! (set -C; : > "$dir/$1.manifest") 2> /dev/null; then

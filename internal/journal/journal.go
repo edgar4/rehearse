@@ -282,7 +282,9 @@ type State struct {
 	Lock   *Lock
 	Events []Event
 	Report *spec.Report
-	size   int64
+	// Damaged means that there is a report that cannot be used.
+	Damaged bool
+	size    int64
 }
 
 // Resource returns the resource that the run may have left behind, or nil.
@@ -306,6 +308,14 @@ func (s *State) Leftovers() bool {
 
 // Load reads a run without locking it.
 func (s *Store) Load(id string) (*State, error) {
+	st, err := s.load(id)
+	if err == nil && st.Damaged {
+		return nil, broken("the report is damaged")
+	}
+	return st, err
+}
+
+func (s *Store) load(id string) (*State, error) {
 	if !runID.MatchString(id) {
 		return nil, ErrNoRun
 	}
@@ -319,7 +329,7 @@ func (s *Store) Load(id string) (*State, error) {
 	}
 	if b, err = s.read(id, reportFile); err == nil {
 		if schemas.ValidateReport(b) != nil || json.Unmarshal(b, &st.Report) != nil || st.Report.RunID != id {
-			return nil, broken("the report is damaged")
+			st.Report, st.Damaged = nil, true
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, broken("the report cannot be read")
@@ -381,8 +391,9 @@ func parseEvents(b []byte) ([]Event, int64, error) {
 }
 
 // Resume takes over a run that is not active, dropping a cut-off last record.
+// A damaged report does not prevent it, because what is left behind has to go.
 func (s *Store) Resume(id string, now func() time.Time) (*Run, *State, error) {
-	if _, err := s.Load(id); err != nil {
+	if _, err := s.load(id); err != nil {
 		return nil, nil, err
 	}
 	f, err := s.acquire(id)
@@ -390,7 +401,7 @@ func (s *Store) Resume(id string, now func() time.Time) (*Run, *State, error) {
 		return nil, nil, err
 	}
 	r := &Run{id: id, lock: f, now: now}
-	st, err := s.Load(id)
+	st, err := s.load(id)
 	if err != nil {
 		r.Close()
 		return nil, nil, err

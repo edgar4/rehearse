@@ -48,7 +48,7 @@ func (a *approvals) flags(fs *flag.FlagSet) {
 	fs.Var(&a.roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
 	fs.Var(&a.images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
 	fs.Var(&a.endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
-	fs.Var(&a.credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
+	fs.Var(&a.credentials, "credential", "supply a credential to sources and plugin steps, as `NAME=FILE` (repeatable)")
 	fs.BoolVar(&a.dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
 	fs.Int64Var(&a.maxBytes, "max-bytes", 0, "refuse plans whose maxBytes is above this `number`; 0 allows any")
 }

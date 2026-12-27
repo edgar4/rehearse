@@ -223,7 +223,7 @@ func (s *session) request(ctx context.Context, method, operation string, params,
 // converseWith sends one request and waits for its answer. Until then, the
 // plugin may ask host for things. When ctx ends, the plugin gets a moment to
 // stop by itself.
-func (s *session) converseWith(ctx context.Context, method, operation string, params, result any, host *host) error {
+func (s *session) converseWith(ctx context.Context, method, operation string, params, result any, host *host) (failed error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -238,8 +238,14 @@ func (s *session) converseWith(ctx context.Context, method, operation string, pa
 	go func() { sent <- s.write(plugin.Message{ID: &id, Method: method, Params: b}) }()
 	busy, stop := context.WithCancel(ctx)
 	var asked sync.WaitGroup
-	defer asked.Wait()
-	defer stop()
+	defer func() {
+		stop()
+		asked.Wait()
+		// What a plugin was refused stays a refusal, whatever it says.
+		if host != nil && host.denied.Load() != nil {
+			failed = host.denied.Load()
+		}
+	}()
 	var late <-chan time.Time
 	cancelled := ctx.Done()
 	for {
@@ -292,12 +298,7 @@ func (s *session) converseWith(ctx context.Context, method, operation string, pa
 				return ctx.Err()
 			}
 			if f.m.Error != nil {
-				err := s.translate(f.m.Error)
-				// What a plugin was refused stays a refusal, whatever it says.
-				if host != nil && host.denied.Load() != nil {
-					err = host.denied.Load()
-				}
-				return err
+				return s.translate(f.m.Error)
 			}
 			if f.m.Result.Kind() != jsontext.KindBeginObject || plugin.Decode(f.m.Result, result) != nil {
 				return errProtocol

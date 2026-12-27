@@ -45,27 +45,20 @@ func (c *cli) migrate(args []string) error {
 		fmt.Fprintf(c.stdout, "%s would change from %s to %s. Nothing was written; repeat the command with --write.\n", file, from, spec.APIVersion)
 		return nil
 	}
-	if err := replaceFile(real, out); err != nil {
+	if err := overwrite(real, out); err != nil {
 		return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("%q cannot be written", file))
 	}
 	fmt.Fprintf(c.stdout, "Changed %s from %s to %s. If the plan is registered, register it again with: thawtest plans add\n", file, from, spec.APIVersion)
 	return nil
 }
 
-// replaceFile never leaves a half-written file and keeps permissions.
-func replaceFile(name string, content []byte) error {
-	info, err := os.Stat(name)
+// overwrite keeps the owner, the permissions and links of a file. The versions
+// have the same length, so only a few bytes in the middle change.
+func overwrite(name string, content []byte) error {
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(name), ".thawtest-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(content)
-	if err := errors.Join(err, f.Sync(), f.Close(), os.Chmod(f.Name(), info.Mode().Perm())); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), name)
+	_, err = f.WriteAt(content, 0)
+	return errors.Join(err, f.Truncate(int64(len(content))), f.Sync(), f.Close())
 }

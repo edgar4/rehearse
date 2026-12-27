@@ -36,7 +36,7 @@ def restore(params):
     ask("runtime.waitPort", {"service": service, "port": 6379})
     while True:
         code, output = run(service, ["redis-cli", "info", "persistence"])
-        if code == 0 and b"loading:0" in output:
+        if code == 0 and b"\nloading:0" in output:
             return
         time.sleep(0.2)
 

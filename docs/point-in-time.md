@@ -127,7 +127,7 @@ spec:
     skew: 1m
 ```
 
-- A source with transaction logs reaches the recovery point exactly. Two of them have a skew of 0.
+- A source whose transaction logs cover the recovery point reaches it exactly. Two of them have a skew of 0.
 - A source without logs has the time of its last backup, so the skew shows how much newer the database is than the files.
 - A larger skew than allowed is `OBJECTIVE_MISSED` (exit code 4). With `skew`, the RPO of several sources can be evaluated without a `consistencyGroup`.
 

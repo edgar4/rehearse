@@ -71,6 +71,9 @@ func run(ctx context.Context, p plugin.Params) error {
 		return rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image, Files: []plugin.ServiceFiles{{Path: "existing", Target: cfg.Target}}})
 	case "other-image":
 		return rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image + "0"})
+	case "swallow":
+		rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image + "0"})
+		return nil
 	case "artifact":
 		return exec(&plugin.Input{Artifact: "other"})
 	case "file":

@@ -7,7 +7,7 @@
     "2"
   ],
   "executable": "redis_restore.py",
-  "executableSha256": "13eb95274eeb7fe497982637a2225edf8deff367627b4688ace2d9d6b6f48579",
+  "executableSha256": "56dbc33a2a8a85730dfc69e1a9f889fbc3551776fc9156c99ff3d2201793d6ae",
   "platforms": [
     "linux/amd64",
     "linux/arm64",

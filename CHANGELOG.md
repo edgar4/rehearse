@@ -40,7 +40,7 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - Reports in the state folder are checked completely when they are read, so a damaged one never counts as passed.
 - A plan with very many failed optional checks gets its report.
 - A clock that is changed during a run no longer changes the recovery time.
-- `plugin test` ends if a plugin does not answer.
+- `plugin test` ends if a plugin does not answer or does not stop.
 - A run also cleans up if nobody reads its output any more, for example after `thawtest run | head`.
 
 ## 0.1.0-alpha.2 (2026-12-27)

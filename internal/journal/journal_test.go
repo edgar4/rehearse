@@ -141,6 +141,12 @@ func TestReportIsWrittenOnce(t *testing.T) {
 	if _, err := s.ReadReport(r.id); spec.CodeOf(err) != spec.CodeJournalError {
 		t.Errorf("a report without content: %v", err)
 	}
+	r.Close()
+	again, st, err := s.Resume(r.id, time.Now)
+	if err != nil || !st.Damaged || st.Report != nil {
+		t.Fatalf("cleanup needs the journal: %+v, %v", st, err)
+	}
+	again.Close()
 }
 
 func TestAppendStopsAfterFailure(t *testing.T) {

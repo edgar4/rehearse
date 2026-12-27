@@ -103,6 +103,11 @@ func load(s *journal.Store, id string) Entry {
 	if r := st.Report; r != nil {
 		e.State, e.ExitCode, e.FinishedAt = string(r.Outcome), &r.ExitCode, &r.FinishedAt
 		e.DurationMs, e.BackupAgeMs = r.RecoveryDurationMs, r.Objectives.RPO.ObservedMs
+		if e.BackupAgeMs != nil && r.RecoveryTarget != nil {
+			// The RPO counts from the recovery point, the age from the run.
+			age := *e.BackupAgeMs + r.StartedAt.Sub(*r.RecoveryTarget).Milliseconds()
+			e.BackupAgeMs = &age
+		}
 		e.Leftovers = st.Leftovers()
 	}
 	return e
