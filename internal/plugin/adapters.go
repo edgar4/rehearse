@@ -185,7 +185,7 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 
 func partsOf(in []plugin.Part) (out []spec.PointPart, ok bool) {
 	for _, x := range in {
-		if !identifier.MatchString(x.ID) || !slices.Contains([]string{spec.BackupFull, spec.BackupIncremental, spec.BackupLog}, x.Type) || !digest.MatchString(x.SHA256) || x.SizeBytes < 0 {
+		if !identifier.MatchString(x.ID) || !slices.Contains([]string{spec.BackupFull, spec.BackupIncremental, spec.BackupLog}, x.Type) || !digest.MatchString(x.SHA256) || x.SizeBytes < 0 || x.SizeBytes > 1<<53-1 {
 			return nil, false
 		}
 		out = append(out, spec.PointPart(x))

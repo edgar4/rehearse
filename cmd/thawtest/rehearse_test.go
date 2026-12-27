@@ -130,6 +130,9 @@ func TestRehearsalOnSeveralMachines(t *testing.T) {
 	if r := here.exec("rehearse", "--dry-run", "-f", example, "--machine", "db-host=local", "--machine", "web-host=local"); r.exit != 0 {
 		t.Errorf("the example: %+v", r)
 	}
+	if r := here.exec("rehearse", "--dry-run", "--target-time", "2999-01-01T00:00:00Z", "--machine", "a=local", "--machine", "b=local"); r.exit != 2 {
+		t.Errorf("a recovery point in the future: %+v", r)
+	}
 	if r := here.exec("rehearse", "--dry-run", "--machine", "a=local", "--machine", "b=local"); r.exit != 0 || strings.Index(r.stdout, "db: ") > strings.Index(r.stdout, "web: ") {
 		t.Errorf("%+v", r)
 	}

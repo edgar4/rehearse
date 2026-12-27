@@ -9,7 +9,10 @@ case $2 in *.backup) exit 0 ;; esac
 touch "$dir/catalog.list"
 # PostgreSQL repeats the command if it was interrupted.
 if grep -q "^{\"id\":\"$2\"" "$dir/catalog.list"; then
-  gzip -dc "$dir/$2.gz" | cmp -s - "$1" || { echo "there is another $2 in $dir" >&2; exit 1; }
+  if ! gzip -t "$dir/$2.gz" || ! gzip -dc "$dir/$2.gz" | cmp -s - "$1"; then
+    echo "$2 in $dir is damaged or different" >&2
+    exit 1
+  fi
   publish
   exit 0
 fi

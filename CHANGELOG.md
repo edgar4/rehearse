@@ -37,6 +37,10 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - A dump is read to its end, so damage after the part that a program uses is noticed.
 - Settings of plugins with a special role must be text. A list of endpoints was not checked against the approved ones.
 - `plugin seal` refuses links and replaces the manifest as a whole.
+- Reports in the state folder are checked completely when they are read, so a damaged one never counts as passed.
+- A plan with very many failed optional checks gets its report.
+- A clock that is changed during a run no longer changes the recovery time.
+- `plugin test` ends if a plugin does not answer.
 - A run also cleans up if nobody reads its output any more, for example after `thawtest run | head`.
 
 ## 0.1.0-alpha.2 (2026-12-27)

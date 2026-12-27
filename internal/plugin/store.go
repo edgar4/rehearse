@@ -82,6 +82,9 @@ func ReadManifest(path string) (*spec.Manifest, []byte, error) {
 
 // Seal writes the digest of the program into its manifest.
 func Seal(path string) error {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return invalid("the manifest must be a regular file, not a link")
+	}
 	m, raw, err := ReadManifest(path)
 	if err != nil {
 		return err

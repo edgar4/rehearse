@@ -33,6 +33,13 @@ func status(rep *spec.Report) map[string]spec.Status {
 	return out
 }
 
+// until waits for something that has to happen, however slow the machine is.
+func until(ok func() bool) {
+	for end := time.Now().Add(10 * time.Second); !ok() && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestTasksRunAtTheSameTime(t *testing.T) {
 	for _, limit := range []string{"1", "2", "4"} {
 		l := newLab(t)
@@ -42,6 +49,7 @@ func TestTasksRunAtTheSameTime(t *testing.T) {
 			n := now.Add(1)
 			for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
 			}
+			until(func() bool { return most.Load() >= int32(limit[0]-'0') })
 			time.Sleep(30 * time.Millisecond)
 			now.Add(-1)
 			return nil
@@ -62,8 +70,9 @@ func TestAFailedStepLetsRunningOnesFinish(t *testing.T) {
 	l.edits = []string{"  checks:\n", moreSteps("a", "b", "c<a", "d<b") + "  checks:\n", "maxParallel: 1", "maxParallel: 3"}
 	var n atomic.Int32
 	l.wrap = replace("archive.extract", fakeStep{f: func(context.Context) error {
-		if n.Add(1) == 1 {
-			time.Sleep(30 * time.Millisecond)
+		first := n.Add(1) == 1
+		until(func() bool { return n.Load() == 3 })
+		if first {
 			return spec.NewError(spec.CodeIntegrityMismatch, "damaged")
 		}
 		time.Sleep(100 * time.Millisecond)

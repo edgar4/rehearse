@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
@@ -24,13 +25,7 @@ func (ArchiveExtract) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return err
 	}
-	if _, err := req.Workspace.Stat(cfg.Destination); !errors.Is(err, fs.ErrNotExist) {
-		if err != nil {
-			return err
-		}
-		return spec.NewError(spec.CodeUnsafePath, "the destination already exists")
-	}
-	if err := req.Workspace.Mkdir(cfg.Destination); err != nil {
+	if err := newFolder(req.Workspace, cfg.Destination); err != nil {
 		return err
 	}
 	if cfg.Format == "tar.gz-incremental" {
@@ -47,6 +42,21 @@ func (ArchiveExtract) Run(ctx context.Context, req sdk.StepRequest) error {
 		return src.err
 	}
 	return err
+}
+
+var creating sync.Mutex
+
+// newFolder lets only one of several steps with the same destination pass.
+func newFolder(w sdk.Workspace, path string) error {
+	creating.Lock()
+	defer creating.Unlock()
+	if _, err := w.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return spec.NewError(spec.CodeUnsafePath, "the destination already exists")
+	}
+	return w.Mkdir(path)
 }
 
 // sourceReader remembers read failures, so that a disk error or a

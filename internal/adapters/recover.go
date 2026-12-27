@@ -54,6 +54,8 @@ read -r have < PG_VERSION
 [ "$have" = "$(postgres --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')" ] || exit 12
 [ ! -s tablespace_map ] && [ -z "$(ls -A pg_tblspc)" ] || exit 13`
 
+	verifyBackup = `[ -f "$1/backup_manifest" ] && pg_verifybackup --no-parse-wal --quiet "$1" > /dev/null 2>&1`
+
 	combineBackups = `command -v pg_combinebackup > /dev/null || exit 14
 pg_combinebackup "$@" -o thawtest > /dev/null 2>&1 && rm -rf "$@"`
 
@@ -71,14 +73,21 @@ echo "max_prepared_transactions = $(LC_ALL=C pg_controldata . | sed -n 's/^max_p
 pg_ctl start --silent --wait --timeout 86400 --pgdata "$PWD/thawtest" --log server.log --options "-c config_file=$PWD/server.conf" > /dev/null 2>&1
 # pg_ctl does not wait for the end of the recovery if hot_standby is off.
 while pg_ctl status --pgdata "$PWD/thawtest" > /dev/null; do
-  # A damaged record looks like the end of the log.
-  pg_isready --quiet && { ! grep -q 'incorrect resource manager data checksum' server.log || exit 16; exit 0; }
+  if pg_isready --quiet; then
+    # A damaged record looks like the end of the log.
+    ! grep -q 'incorrect resource manager data checksum' server.log || exit 16
+    ! grep -Eq 'LOG: .*(invalid|incorrect|unexpected pageaddr|out-of-|contrecord|too long|BKP|BLK|different database system)' server.log || exit 17
+    exit 0
+  fi
   sleep 0.2
 done
 grep -q 'before configured recovery target was reached' server.log && exit 15
 grep -q 'WAL ends before\|requested WAL segment\|could not locate a valid checkpoint\|could not locate required checkpoint\|requested recovery stop point is before' server.log && exit 16
 exit 1`
 )
+
+// endedEarly is no error if the log ended in what the backup itself contains.
+const endedEarly = 17
 
 var recoverErrors = map[int]error{
 	10: spec.NewError(spec.CodeIntegrityMismatch, "the full backup is not a data folder of PostgreSQL, as pg_basebackup makes it"),
@@ -96,9 +105,15 @@ var walFile = regexp.MustCompile(`^([0-9A-F]{8})(?:([0-9A-F]{16})|[0-9A-F]{16}\.
 // lastSegment gives the position that a complete replay has to reach.
 func lastSegment(logs []chainPart) (string, error) {
 	last, first := "", ""
-	known, used := map[string]bool{}, map[string]bool{}
+	known, used, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, x := range logs {
-		m := walFile.FindStringSubmatch(path.Base(x.File))
+		name := path.Base(x.File)
+		m := walFile.FindStringSubmatch(name)
+		file := strings.TrimSuffix(name, ".gz")
+		if seen[file] {
+			return "", spec.NewError(spec.CodeIntegrityMismatch, "two logs have the same name")
+		}
+		seen[file] = true
 		switch {
 		case m == nil:
 			return "", spec.NewError(spec.CodeIntegrityMismatch, "a log does not have the name of a file of the write-ahead log")
@@ -110,6 +125,9 @@ func lastSegment(logs []chainPart) (string, error) {
 			}
 			used[m[1]], last = true, max(last, m[2])
 		}
+	}
+	if last == "" && len(logs) > 0 {
+		return "", spec.NewError(spec.CodeIntegrityMismatch, "the logs have no segment of the write-ahead log")
 	}
 	for timeline := range used {
 		// Without this file, PostgreSQL would stay on the older timeline.
@@ -183,6 +201,11 @@ func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err := must("the full backup cannot be examined", examineBackup, nil, folders[0]); err != nil {
 		return err
 	}
+	for _, folder := range folders {
+		if err := must("a backup does not match its backup_manifest, or has none", verifyBackup, nil, folder); err != nil {
+			return err
+		}
+	}
 	if backups > 1 {
 		if err := must("the incremental backups cannot be combined with the full one", combineBackups, nil, folders...); err != nil {
 			return err
@@ -230,7 +253,7 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 			return err
 		}
 	}
-	if exit != 0 {
+	if exit != 0 && exit != endedEarly {
 		if known, ok := recoverErrors[exit]; ok {
 			return known
 		}
@@ -256,6 +279,9 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 		}
 		if reached < last {
 			return spec.NewError(spec.CodeIntegrityMismatch, "the write-ahead log has a gap, so not all of it was replayed")
+		}
+		if reached == last && exit == endedEarly {
+			return spec.NewError(spec.CodeIntegrityMismatch, "the last segment of the write-ahead log is damaged, so not all of it was replayed")
 		}
 	}
 	_, err = psql("CREATE ROLE " + reader + " LOGIN; GRANT pg_read_all_data TO " + reader)

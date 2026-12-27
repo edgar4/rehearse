@@ -73,6 +73,18 @@ func next(left []spec.Member, done map[string]bool) int {
 	})
 }
 
+// Target is the moment that was asked for, or else the one in the definition.
+func Target(def *spec.Rehearsal, target *time.Time, now time.Time) (*time.Time, error) {
+	var err error
+	if target == nil {
+		target, err = def.Spec.RecoveryPoint.At(now)
+	}
+	if err == nil && target != nil && target.After(now) {
+		err = invalid("the recovery point is in the future")
+	}
+	return target, err
+}
+
 // Run starts every member as soon as those it depends on have passed. A
 // machine runs one member at a time. The stored report is complete at any
 // moment, so an interrupted rehearsal shows what was started where.
@@ -82,13 +94,8 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 		return nil, err
 	}
 	start := r.Now()
-	if target == nil {
-		if target, err = def.Spec.RecoveryPoint.At(start); err != nil {
-			return nil, err
-		}
-	}
-	if target != nil && target.After(start) {
-		return nil, invalid("the recovery point is in the future")
+	if target, err = Target(def, target, start); err != nil {
+		return nil, err
 	}
 	digest, err := config.Digest(def)
 	if err != nil {
@@ -136,7 +143,9 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 	}
 	for {
 		for ctx.Err() == nil {
-			i := slices.IndexFunc(order, func(m spec.Member) bool { return !busy[m.Machine] && next([]spec.Member{m}, passed) == 0 })
+			i := slices.IndexFunc(order, func(m spec.Member) bool {
+				return !busy[r.Machines[m.Machine].Address] && next([]spec.Member{m}, passed) == 0
+			})
 			if i < 0 {
 				break
 			}
@@ -149,7 +158,7 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 				break
 			}
 			running++
-			busy[m.Machine] = true
+			busy[r.Machines[m.Machine].Address] = true
 			go func() {
 				result := r.Machines[m.Machine].run(ctx, m, target, log, func(runID string) { updates <- update{m, since(), runID, nil} })
 				updates <- update{m, since(), "", &result}
@@ -167,7 +176,7 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 			continue
 		}
 		running--
-		busy[u.member.Machine] = false
+		busy[r.Machines[u.member.Machine].Address] = false
 		if x := u.result.Report; x != nil {
 			b, err := json.Marshal(x)
 			if size += len(b); err != nil || size > maxReports {

@@ -33,10 +33,22 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 		return nil, nil, spec.NewError(spec.CodeReferenceInvalid, "there is no rehearsal with this ID")
 	}
 	var r spec.RehearsalReport
-	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id {
+	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b) {
 		return nil, nil, spec.NewError(spec.CodeJournalError, "the report of the rehearsal is damaged")
 	}
 	return b, &r, nil
+}
+
+// validMembers checks the reports inside of a report.
+func validMembers(b []byte) bool {
+	type member struct {
+		Status spec.Status
+		Report json.RawMessage
+	}
+	var r struct{ Members []member }
+	return json.Unmarshal(b, &r) == nil && !slices.ContainsFunc(r.Members, func(m member) bool {
+		return m.Report == nil && m.Status == spec.StatusPassed || m.Report != nil && schemas.ValidateReport(m.Report) != nil
+	})
 }
 
 // List returns all readable reports, the newest first.

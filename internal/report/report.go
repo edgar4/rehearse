@@ -112,9 +112,14 @@ func (v *verdict) important() []spec.Error {
 	return out[:min(len(out), maxCauses)]
 }
 
+// maxOptional keeps the limitations of a large plan short; the checks
+// themselves are all in the report.
+const maxOptional = 100
+
 // Build evaluates the evidence. Anything unknown stays unknown: only complete
 // and positive evidence leads to exit 0.
 func Build(e Evidence) *spec.Report {
+	optional := 0
 	l := e.Lock
 	r := &spec.Report{
 		SchemaVersion: spec.ReportVersion, RunID: l.RunID,
@@ -151,13 +156,18 @@ func Build(e Evidence) *spec.Report {
 				verified = verified && !t.Required
 				v.add(cause)
 			} else {
-				r.Limitations = append(r.Limitations, fmt.Sprintf("Optional check %s did not pass (%s).", t.ID, res.Code))
+				if optional++; optional <= maxOptional {
+					r.Limitations = append(r.Limitations, fmt.Sprintf("Optional check %s did not pass (%s).", t.ID, res.Code))
+				}
 			}
 		}
 		return out
 	}
 	r.Steps = collect("restore", l.Steps)
 	r.Checks = collect("verify", l.Checks)
+	if optional > maxOptional {
+		r.Limitations = append(r.Limitations, fmt.Sprintf("%d more optional checks did not pass.", optional-maxOptional))
+	}
 	verified = verified && !e.VerifiedAt.IsZero()
 
 	if verified {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/edgar4/thawtest/internal/private"
 	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 const (
@@ -317,7 +318,7 @@ func (s *Store) Load(id string) (*State, error) {
 		return nil, broken("the run lock is damaged")
 	}
 	if b, err = s.read(id, reportFile); err == nil {
-		if json.Unmarshal(b, &st.Report) != nil || st.Report == nil || st.Report.RunID != id {
+		if schemas.ValidateReport(b) != nil || json.Unmarshal(b, &st.Report) != nil || st.Report.RunID != id {
 			return nil, broken("the report is damaged")
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

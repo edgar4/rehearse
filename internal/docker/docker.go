@@ -327,24 +327,25 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 	if _, err = create(ctx, "start", s.name(svc.Name)); err != nil || len(svc.Disk) == 0 {
 		return err
 	}
-	if _, err := s.usage(ctx, svc); err != nil {
+	if err := s.measure(ctx, svc); err != nil {
 		return err
 	}
 	s.watching.Go(func() { s.watch(svc) })
 	return nil
 }
 
-// usage measures the disk folders of a service from the inside, because only
+var errDiskFull = spec.NewError(spec.CodeLimitExceeded, "a service filled more disk than its storageBytes allows and was stopped")
+
+// measure looks at the disk folders of a service from the inside, because only
 // its own user can read them.
-func (s *space) usage(ctx context.Context, svc sdk.Service) (map[string]int64, error) {
-	args := []string{"exec", s.name(svc.Name), "du", "-sk"}
+func (s *space) measure(ctx context.Context, svc sdk.Service) error {
+	args := []string{"exec", "--env", "LC_ALL=C", s.name(svc.Name), "du", "-sk"}
 	for _, d := range svc.Disk {
 		args = append(args, d.Target)
 	}
-	// Files can vanish while they are counted, which du reports as a failure.
-	out, _, err := docker(ctx, nil, controlOutput, args...)
+	out, diag, exit, err := start(ctx, nil, &capped{left: controlOutput}, args)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	used := map[string]int64{}
 	for line := range strings.Lines(string(out)) {
@@ -354,10 +355,23 @@ func (s *space) usage(ctx context.Context, svc sdk.Service) (map[string]int64, e
 			used[target] = n << 10
 		}
 	}
-	if len(used) != len(svc.Disk) {
-		return nil, spec.NewError(spec.CodeCapabilityUnavailable, "the size of a folder on disk cannot be measured; the image needs the program du")
+	for _, d := range svc.Disk {
+		if used[d.Target] > d.Bytes {
+			return errDiskFull
+		}
 	}
-	return used, nil
+	if len(used) != len(svc.Disk) || exit != 0 && !onlyVanished(diag) {
+		return spec.NewError(spec.CodeCapabilityUnavailable, "the size of a folder on disk cannot be measured; the image needs the program du, and the user of the service must be able to read the folder")
+	}
+	return nil
+}
+
+// onlyVanished tells files that were deleted while du counted from files that
+// it could not read.
+func onlyVanished(diag string) bool {
+	lines := strings.SplitAfter(diag, "\n")
+	complete := lines[:len(lines)-1]
+	return len(complete) > 0 && !slices.ContainsFunc(complete, func(l string) bool { return !strings.Contains(l, "No such file or directory") })
 }
 
 // watch stops a service that fills more disk than it may, or that cannot be
@@ -370,19 +384,19 @@ func (s *space) watch(svc sdk.Service) {
 		case <-time.After(time.Second):
 		}
 		ctx, cancel := context.WithTimeout(s.watched, 30*time.Second)
-		used, err := s.usage(ctx, svc)
+		err := s.measure(ctx, svc)
 		cancel()
-		if err != nil {
+		switch {
+		case err == nil:
+			failures = 0
+		case errors.Is(err, errDiskFull):
+			s.stop(svc.Name, err)
+			return
+		case s.watched.Err() != nil:
+			return
+		default:
 			if failures++; failures == 10 {
 				s.stop(svc.Name, spec.NewError(spec.CodeLimitExceeded, "a service was stopped because its folders on disk could not be measured any more"))
-				return
-			}
-			continue
-		}
-		failures = 0
-		for _, d := range svc.Disk {
-			if used[d.Target] > d.Bytes {
-				s.stop(svc.Name, spec.NewError(spec.CodeLimitExceeded, "a service filled more disk than its storageBytes allows and was stopped"))
 				return
 			}
 		}
@@ -390,9 +404,6 @@ func (s *space) watch(svc sdk.Service) {
 }
 
 func (s *space) stop(service string, why error) {
-	if s.watched.Err() != nil {
-		return
-	}
 	s.mu.Lock()
 	s.stopped[service] = why
 	s.mu.Unlock()

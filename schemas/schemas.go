@@ -200,3 +200,15 @@ func CheckSchema(schema []byte) error {
 	_, err := compile(schema)
 	return err
 }
+
+// ValidateReport checks the report of a run against the version that it names.
+func ValidateReport(document []byte) error {
+	var r struct{ SchemaVersion string }
+	if err := json.Unmarshal(document, &r); err != nil {
+		return err
+	}
+	if r.SchemaVersion == "1alpha1" {
+		return Validate(ReportV1Alpha1, document)
+	}
+	return Validate(Report, document)
+}

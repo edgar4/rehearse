@@ -3,8 +3,13 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -70,7 +75,7 @@ func startPrimary(t *testing.T, image string, incremental bool) *primary {
 }
 
 // archive closes the current segment and waits until it has been archived.
-func (p *primary) archive() {
+func (p *primary) archive() string {
 	p.t.Helper()
 	name := p.sql("SELECT pg_walfile_name(pg_switch_wal())")
 	for i := 0; exec.Command("docker", "exec", p.name, "test", "-e", "/tmp/backups/"+name+".gz").Run() != nil; i++ {
@@ -79,6 +84,91 @@ func (p *primary) archive() {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	return name
+}
+
+// scripts repeats what was done already, and tries to replace it.
+func (p *primary) scripts(segment string) {
+	p.t.Helper()
+	again := func(prepare string) error {
+		return exec.Command("docker", "exec", "--user", "postgres", p.name, "sh", "-c",
+			`cd /tmp/backups && gzip -dc "$1.gz" > /tmp/segment && cp "$1.gz" /tmp/good.gz && `+prepare+` && sh /tmp/scripts/archive-wal.sh /tmp/segment "$1"; exit=$?; cp /tmp/good.gz "$1.gz"; exit $exit`, "sh", segment).Run()
+	}
+	if err := again("true"); err != nil {
+		p.t.Errorf("archiving a segment again: %v", err)
+	}
+	for _, change := range []string{`echo x >> /tmp/segment`, `head -c -4 /tmp/good.gz > "$1.gz"`} {
+		if again(change) == nil {
+			p.t.Errorf("%s: accepted", change)
+		}
+	}
+	if exec.Command("docker", "exec", "--user", "postgres", p.name, "sh", "/tmp/scripts/base-backup.sh", "full").Run() == nil {
+		p.t.Error("a backup was replaced")
+	}
+	p.exec("test", "-s", "/tmp/backups/full.tar.gz", "-a", "-s", "/tmp/backups/full.manifest")
+}
+
+// damaged gives the catalog with other content for one of its entries.
+func damaged(entries []spec.CatalogEntry, i int, content []byte) []spec.CatalogEntry {
+	entries = slices.Clone(entries)
+	entries[i].SHA256, entries[i].SizeBytes = fmt.Sprintf("%x", sha256.Sum256(content)), int64(len(content))
+	return entries
+}
+
+// cutLog removes the last record of a segment.
+func cutLog(t *testing.T, b []byte) []byte {
+	b = unzip(t, b)
+	end := len(bytes.TrimRight(b, "\x00"))
+	clear(b[end-20 : end])
+	return zip(t, b)
+}
+
+// withoutTable removes a file of the database from a backup.
+func withoutTable(t *testing.T, b []byte) []byte {
+	var out bytes.Buffer
+	w, removed := tar.NewWriter(&out), false
+	for r := tar.NewReader(bytes.NewReader(unzip(t, b))); ; {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !removed && strings.HasPrefix(h.Name, "./base/") && h.Typeflag == tar.TypeReg {
+			removed = true
+			continue
+		}
+		if err := w.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(w, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Close()
+	return zip(t, out.Bytes())
+}
+
+func unzip(t *testing.T, b []byte) []byte {
+	r, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err = io.ReadAll(r); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func zip(t *testing.T, b []byte) []byte {
+	var out bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&out, gzip.BestSpeed)
+	w.Write(b)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }
 
 func (p *primary) insert(name string) time.Time {
@@ -101,7 +191,7 @@ func TestApplicationPointInTime(t *testing.T) {
 			p.insert("a")
 			p.exec("sh", "/tmp/scripts/base-backup.sh", "full")
 			p.insert("b")
-			p.archive()
+			p.scripts(p.archive())
 			if incremental {
 				p.insert("c")
 				p.exec("sh", "/tmp/scripts/base-backup.sh", "one", "full")
@@ -118,7 +208,7 @@ func TestApplicationPointInTime(t *testing.T) {
 			p.insert("g")
 			time.Sleep(1100 * time.Millisecond)
 			afterG := p.now()
-			time.Sleep(1100 * time.Millisecond)
+			time.Sleep(2100 * time.Millisecond)
 			p.archive()
 			dir := filepath.Join(t.TempDir(), "backups")
 			containers(t, "cp", p.name+":/tmp/backups", dir)
@@ -135,17 +225,23 @@ func TestApplicationPointInTime(t *testing.T) {
 			missing := slices.IndexFunc(gap, func(e spec.CatalogEntry) bool { return e.ID == gap[last].Parent })
 			gap[last].Parent = gap[missing].Parent
 			gap = slices.Delete(gap, missing, missing+1)
+			cut := cutLog(t, read(t, filepath.Join(dir, catalog.Backups[last].Path)))
+			full := slices.IndexFunc(catalog.Backups, func(e spec.CatalogEntry) bool { return e.Type == spec.BackupFull })
+			partial := withoutTable(t, read(t, filepath.Join(dir, catalog.Backups[full].Path)))
 
 			for name, tt := range map[string]struct {
 				entries  []spec.CatalogEntry
 				target   *time.Time
 				expected string
-				exit     int
+				problem  string
+				replace  []byte
 			}{
-				"everything":            {catalog.Backups, nil, "a,b,c,d,e,f,g", 0},
-				"a moment":              {catalog.Backups, &afterE, "a,b,c,d,e", 0},
-				"after the last change": {catalog.Backups, &afterG, "a,b,c,d,e,f,g", 0},
-				"a gap in the log":      {gap, nil, "", 1},
+				"everything":            {catalog.Backups, nil, "a,b,c,d,e,f,g", "", nil},
+				"a moment":              {catalog.Backups, &afterE, "a,b,c,d,e", "", nil},
+				"after the last change": {catalog.Backups, &afterG, "a,b,c,d,e,f,g", "", nil},
+				"a gap in the log":      {gap, nil, "", "gap", nil},
+				"a damaged end":         {damaged(catalog.Backups, last, cut), nil, "", "last segment", cut},
+				"a file is missing":     {damaged(catalog.Backups, full, partial), nil, "", "backup_manifest", partial},
 			} {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
@@ -162,7 +258,11 @@ func TestApplicationPointInTime(t *testing.T) {
 					plan := read(t, filepath.Join(s.dir, "thawtest.yaml"))
 					s.write("thawtest.yaml", []byte(strings.NewReplacer("{id: backup, adapter: filesystem, config: {path: fixtures/backup}}", "{id: backup, adapter: filesystem.chain, config: {catalog: fixtures/catalog.json}}", "maxBytes: 1073741824", "maxBytes: 4294967296").Replace(string(plan))))
 					for _, e := range tt.entries {
-						s.write("fixtures/"+e.Path, read(t, filepath.Join(dir, e.Path)))
+						content := read(t, filepath.Join(dir, e.Path))
+						if int64(len(content)) != e.SizeBytes {
+							content = tt.replace
+						}
+						s.write("fixtures/"+e.Path, content)
 					}
 					b, err := json.Marshal(spec.BackupCatalog{Version: "1", Backups: tt.entries})
 					if err != nil {
@@ -170,14 +270,18 @@ func TestApplicationPointInTime(t *testing.T) {
 					}
 					s.write("fixtures/catalog.json", b)
 					r, rep := s.run(flags...)
-					if r.exit != tt.exit || len(rep.RecoveryPoints) != 1 || len(rep.RecoveryPoints[0].Parts) < 2 {
+					exit := 0
+					if tt.problem != "" {
+						exit = 1
+					}
+					if r.exit != exit || len(rep.RecoveryPoints) != 1 || len(rep.RecoveryPoints[0].Parts) < 2 {
 						t.Fatalf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)
 					}
 					at := rep.RecoveryPoints[0].RecoveredAt
 					if tt.target != nil && !at.Equal(*tt.target) {
 						t.Errorf("recovered to %s instead of %s", at, tt.target)
 					}
-					if tt.exit != 0 && !strings.Contains(stepByID(rep, "db").Message, "gap") {
+					if !strings.Contains(stepByID(rep, "db").Message, tt.problem) {
 						t.Error(stepByID(rep, "db").Message)
 					}
 					if left := owned(t, rep.RunID); left != "" {

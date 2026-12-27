@@ -149,7 +149,7 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 		want spec.Code
 		log  string
 	}{
-		"other image":          {map[string]string{"mode": "other-image"}, spec.CodeAdapterError, "only start an image"},
+		"other image":          {map[string]string{"mode": "other-image"}, spec.CodePolicyDenied, "only start an image"},
 		"option in a target":   {map[string]string{"mode": "start", "target": "/in,readonly=false"}, spec.CodeConfigInvalid, ""},
 		"relative target":      {map[string]string{"mode": "start", "target": "in"}, spec.CodeConfigInvalid, ""},
 		"target upwards":       {map[string]string{"mode": "start", "target": "/a/../b"}, spec.CodeConfigInvalid, ""},

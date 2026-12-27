@@ -53,7 +53,7 @@ A dump that was cut off between two statements can load without an error. State 
 | `storage` | Behaviour |
 |---|---|
 | `memory` (default) | A tmpfs. It also counts against `memoryBytes` of the environment. |
-| `disk` | A labelled volume of the Docker engine, for databases that do not fit into memory. `storageBytes` counts against `maxBytes` of the plan. The size is measured every second; a service that exceeds it is stopped, and the run ends with `LIMIT_EXCEEDED`. It can write more until then. |
+| `disk` | A labelled volume of the Docker engine, for databases that do not fit into memory. `storageBytes` counts against `maxBytes` of the plan. The size is measured every second with the program `du` of the image, as the user of the service, who must be able to read the folder; a service that exceeds it is stopped, and the run ends with `LIMIT_EXCEEDED`. It can write more until then. |
 
 ## Checks
 

@@ -3,6 +3,8 @@
 package report
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +187,19 @@ func TestRecoveryPointsAreComparedWithTheTarget(t *testing.T) {
 		if _, err := Encode(r); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestManyOptionalChecksFitIntoAReport(t *testing.T) {
+	e := evidence()
+	for i := range 1022 {
+		id := fmt.Sprintf("c%d", i)
+		e.Lock.Checks = append(e.Lock.Checks, journal.Task{ID: id, Adapter: "file.exists", Category: "data"})
+		set(id, spec.StatusFailed, spec.CodeAssertionFailed)(&e)
+	}
+	r := Build(e)
+	r.RunID = "run-" + strings.Repeat("a", 26)
+	if _, err := Encode(r); err != nil || r.ExitCode != 0 || !slices.Contains(r.Limitations, "922 more optional checks did not pass.") {
+		t.Errorf("%v, exit %d, %d limitations", err, r.ExitCode, len(r.Limitations))
 	}
 }

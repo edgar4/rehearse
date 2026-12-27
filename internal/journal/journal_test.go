@@ -3,6 +3,7 @@
 package journal
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -117,7 +118,12 @@ func TestReportIsWrittenOnce(t *testing.T) {
 	if _, err := s.ReadReport(r.id); spec.CodeOf(err) != spec.CodeEvidenceUnknown {
 		t.Errorf("err = %v", err)
 	}
-	if err := r.WriteReport([]byte(`{"runId":"`+r.id+`"}`), []byte("<testsuite/>")); err != nil {
+	released, err := os.ReadFile("../../schemas/testdata/released/report.1alpha1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bytes.Replace(released, []byte("example-run-0042"), []byte(r.id), 1)
+	if err := r.WriteReport(b, []byte("<testsuite/>")); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.WriteReport([]byte(`{}`), nil); err == nil {
@@ -128,6 +134,12 @@ func TestReportIsWrittenOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(s.path(r.id, reportFile+".tmp")); !os.IsNotExist(err) {
 		t.Errorf("temporary file left behind: %v", err)
+	}
+	if err := os.WriteFile(s.path(r.id, reportFile), []byte(`{"runId":"`+r.id+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadReport(r.id); spec.CodeOf(err) != spec.CodeJournalError {
+		t.Errorf("a report without content: %v", err)
 	}
 }
 

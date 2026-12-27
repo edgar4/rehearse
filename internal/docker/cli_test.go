@@ -93,3 +93,20 @@ func TestARefusedServiceChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskOfAServiceIsMeasured(t *testing.T) {
+	svc := sdk.Service{Name: "db", Disk: []sdk.Scratch{{Target: "/data", Bytes: 10 << 10}}}
+	for script, want := range map[string]error{
+		`printf '10\t/data\n'`: nil,
+		`printf '11\t/data\n'`: errDiskFull,
+		`printf '4\t/data\n'; echo "du: /data/x: No such file or directory" >&2; exit 1`:                 nil,
+		`printf '4\t/data\n'; echo "du: cannot read directory '/data/y': Permission denied" >&2; exit 1`: spec.NewError(spec.CodeCapabilityUnavailable, ""),
+		`printf '4\t/data\n'; exit 1`: spec.NewError(spec.CodeCapabilityUnavailable, ""),
+		`exit 127`:                    spec.NewError(spec.CodeCapabilityUnavailable, ""),
+	} {
+		fake(t, script)
+		if err := (&space{}).measure(context.Background(), svc); spec.CodeOf(err) != spec.CodeOf(want) {
+			t.Errorf("%s: %v", script, err)
+		}
+	}
+}

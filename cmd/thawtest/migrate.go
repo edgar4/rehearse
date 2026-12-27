@@ -21,7 +21,12 @@ func (c *cli) migrate(args []string) error {
 	}); err != nil {
 		return err
 	}
-	data, err := readPlanFile(file, file)
+	// Resolved once, so that the file that is written is the one that was read.
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		real = file
+	}
+	data, err := readPlanFile(real, file)
 	if err != nil {
 		return err
 	}
@@ -40,19 +45,15 @@ func (c *cli) migrate(args []string) error {
 		fmt.Fprintf(c.stdout, "%s would change from %s to %s. Nothing was written; repeat the command with --write.\n", file, from, spec.APIVersion)
 		return nil
 	}
-	if err := replaceFile(file, out); err != nil {
+	if err := replaceFile(real, out); err != nil {
 		return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("%q cannot be written", file))
 	}
 	fmt.Fprintf(c.stdout, "Changed %s from %s to %s. If the plan is registered, register it again with: thawtest plans add\n", file, from, spec.APIVersion)
 	return nil
 }
 
-// replaceFile never leaves a half-written file and keeps links and permissions.
+// replaceFile never leaves a half-written file and keeps permissions.
 func replaceFile(name string, content []byte) error {
-	name, err := filepath.EvalSymlinks(name)
-	if err != nil {
-		return err
-	}
 	info, err := os.Stat(name)
 	if err != nil {
 		return err

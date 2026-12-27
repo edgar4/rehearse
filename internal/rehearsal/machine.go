@@ -4,6 +4,7 @@ package rehearsal
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,6 +25,9 @@ type Machine struct {
 	SSH      []string
 	Program  string
 	StateDir string
+	// Address tells whether two names mean the same machine; it is empty for
+	// this one.
+	Address string
 }
 
 var (
@@ -38,7 +42,8 @@ var (
 // sshOptions never ask a question, never accept an unknown machine, and give
 // the other machine no way back.
 var sshOptions = []string{"-T", "-x", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
-	"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no"}
+	"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no",
+	"-o", "ControlMaster=no", "-o", "ControlPath=none"}
 
 func invalid(format string, args ...any) error {
 	return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf(format, args...))
@@ -61,7 +66,7 @@ func ParseMachine(s, self, stateDir, program string) (string, Machine, error) {
 	if err != nil || u.Scheme != "ssh" || !host.MatchString(u.Hostname()) || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", Machine{}, invalid("the address of the machine %s must look like ssh://user@host:port/state-folder", id)
 	}
-	m := Machine{SSH: append([]string{}, sshOptions...), Program: program}
+	m := Machine{SSH: append([]string{}, sshOptions...), Program: program, Address: strings.ToLower(u.Hostname()) + ":" + cmp.Or(u.Port(), "22")}
 	if u.User != nil {
 		if _, set := u.User.Password(); set || !user.MatchString(u.User.Username()) {
 			return "", Machine{}, invalid("the address of the machine %s has a password or an unusual user name; ssh finds keys by itself", id)

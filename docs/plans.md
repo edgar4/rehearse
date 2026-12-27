@@ -84,7 +84,7 @@ Sources are discovered and copied one after the other, before the first step. In
 | | `file.sha256` | digest of a file. With `recordActual: true`, a mismatch puts the actual digest into the report. Leave it off for sensitive files with few possible contents, because those can be guessed from a digest. |
 | | `http.status` | status code of a GET; redirects are not followed |
 | | `http.json` | value at a JSON Pointer (RFC 6901), compared in canonical form |
-| | `sql.query` | single result of a read-only query in PostgreSQL, compared as text |
+| | `sql.query` | result of a read-only query in PostgreSQL, compared as text |
 | | `mysql.query` | the same for MySQL and MariaDB |
 | | `container.check` | output of a program in a service, compared as text |
 

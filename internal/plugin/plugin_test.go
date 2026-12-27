@@ -343,6 +343,9 @@ func TestRecoveryPointOfAPlugin(t *testing.T) {
 		if p, err := discover("log"); err != nil || p.ID != want || len(p.Parts) != 1 || p.Parts[0].Type != spec.BackupLog {
 			t.Errorf("protocol %s: %+v, %v", protocol, p, err)
 		}
+		if _, err := discover("large"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+			t.Errorf("protocol %s, impossible size: %v", protocol, err)
+		}
 		if _, err := discover("differential"); spec.CodeOf(err) != spec.CodePluginProtocolError {
 			t.Errorf("protocol %s, unknown type: %v", protocol, err)
 		}
@@ -398,7 +401,19 @@ func TestSamplesConform(t *testing.T) {
 	}
 	all("go", Trial{Manifest: buildSample(t), Config: json.RawMessage(`{}`)})
 
-	cases, _, err := s.Conform(context.Background(), Trial{Manifest: write(t, bad("verify", nil), badProgram), Config: json.RawMessage(`{"mode":"exit"}`), Workspace: dir})
+	both := bad("verify", func(m manifest) { m["manifestVersion"], m["protocolVersions"] = "2", []string{"1", "2"} })
+	path := write(t, both, badProgram)
+	own := filepath.Join(filepath.Dir(path), "manifest.json") // where the program looks for its name
+	if err := os.Rename(path, own); err != nil {
+		t.Fatal(err)
+	}
+	cases, _, err := s.Conform(context.Background(), Trial{Manifest: own, Config: json.RawMessage(`{"mode":"good"}`), Workspace: dir})
+	for _, name := range []string{"protocol 1: passes with the sample", "protocol 2: passes with the sample"} {
+		if err != nil || !slices.Contains(cases, Outcome{Case: name, Passed: true}) {
+			t.Errorf("%s: %+v, %v", name, cases, err)
+		}
+	}
+	cases, _, err = s.Conform(context.Background(), Trial{Manifest: write(t, bad("verify", nil), badProgram), Config: json.RawMessage(`{"mode":"exit"}`), Workspace: dir})
 	if err != nil || !slices.ContainsFunc(cases, func(o Outcome) bool { return !o.Passed }) {
 		t.Errorf("a bad plugin conforms: %+v, %v", cases, err)
 	}
@@ -446,6 +461,13 @@ func TestSealing(t *testing.T) {
 	}
 	if !canLink(t) {
 		return
+	}
+	link := filepath.Join(filepath.Dir(path), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seal(link); err == nil {
+		t.Error("a link instead of a manifest was replaced")
 	}
 	program := filepath.Join(filepath.Dir(path), "bad.exe")
 	if err := errors.Join(os.Rename(program, program+"2"), os.Symlink(program+"2", program)); err != nil {

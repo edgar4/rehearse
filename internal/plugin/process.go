@@ -292,7 +292,12 @@ func (s *session) converseWith(ctx context.Context, method, operation string, pa
 				return ctx.Err()
 			}
 			if f.m.Error != nil {
-				return s.translate(f.m.Error)
+				err := s.translate(f.m.Error)
+				// What a plugin was refused stays a refusal, whatever it says.
+				if host != nil && host.denied.Load() != nil {
+					err = host.denied.Load()
+				}
+				return err
 			}
 			if f.m.Result.Kind() != jsontext.KindBeginObject || plugin.Decode(f.m.Result, result) != nil {
 				return errProtocol

@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,7 +67,7 @@ func TestChoiceOfAChain(t *testing.T) {
 		"exactly a backup":     {at(10), "f1 w1", 10, true},
 		"between two logs":     {at(13), "f1 w1 w2", 13, true},
 		"exactly a log":        {at(15), "f1 w1 w2", 15, true},
-		"backup without a log": {at(35), "f1 i1", 20, false},
+		"backup without a log": {at(35), "f1 i1", 20, true},
 		"after the last log":   {at(50), "f1 i1 i2 w4", 45, true},
 		"in the last log":      {at(44), "f1 i1 i2 w4", 44, true},
 	} {
@@ -158,7 +160,7 @@ func TestChainSources(t *testing.T) {
 	}
 	put("catalog.json", encode(t, entry("base", "full", "w1", 1), entry("w1", "log", "", 2), entry("w2", "log", "w1", 9)))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/backups/daily/"))))
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/backups/daily//"))))
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -172,7 +174,7 @@ func TestChainSources(t *testing.T) {
 		config string
 	}{
 		"filesystem": {FilesystemChain{}, `{"catalog": ` + string(path) + `}`},
-		"s3":         {S3Chain{}, `{"endpoint": "` + srv.URL + `", "region": "us-east-1", "bucket": "backups", "catalog": "daily/catalog.json", "credential": "k"}`},
+		"s3":         {S3Chain{}, `{"endpoint": "` + srv.URL + `", "region": "us-east-1", "bucket": "backups", "catalog": "daily//catalog.json", "credential": "k"}`},
 	} {
 		secret := func(string) ([]byte, error) { return []byte(`{"accessKeyId":"a","secretAccessKey":"b"}`), nil }
 		for _, id := range []string{"base", "w1", "w2"} {
@@ -396,7 +398,8 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 	}
 	path, _ := json.Marshal(filepath.Join(dir, "catalog.json"))
 	stopped := at(4).Add(-time.Second)
-	// The commands: unpack twice, examine, combine, examine, logs, configure, start.
+	// The commands: unpack twice, examine, verify twice, combine, examine, logs,
+	// configure, start.
 	for name, tt := range map[string]struct {
 		target   *time.Time
 		exits    []int
@@ -404,19 +407,22 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		want     spec.Code
 		commands int
 	}{
-		"complete":                  {nil, nil, "00000000000000A2", "", 10},
-		"stopped at the target":     {&stopped, nil, "", "", 9},
-		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 12},
-		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 11},
-		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 9},
+		"complete":                  {nil, nil, "00000000000000A2", "", 12},
+		"stopped at the target":     {&stopped, nil, "", "", 11},
+		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 14},
+		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 13},
+		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 11},
+		"backup is not complete":    {nil, []int{0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 5},
+		"last segment is damaged":   {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A2", spec.CodeIntegrityMismatch, 11},
+		"ends in the backup itself": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A3", "", 12},
 		"broken archive":            {nil, []int{0, 2}, "", spec.CodeIntegrityMismatch, 2},
 		"other version":             {nil, []int{0, 0, 12}, "", spec.CodeConfigInvalid, 3},
 		"tablespaces":               {nil, []int{0, 0, 13}, "", spec.CodeCapabilityUnavailable, 3},
-		"no pg_combinebackup":       {nil, []int{0, 0, 0, 14}, "", spec.CodeCapabilityUnavailable, 4},
-		"broken log":                {nil, []int{0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 6},
-		"log does not go far":       {nil, []int{0, 0, 0, 0, 0, 0, 0, 16}, "", spec.CodeIntegrityMismatch, 8},
-		"server does not start":     {nil, []int{0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 8},
-		"user is no superuser here": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 2}, "", spec.CodeAdapterError, 9},
+		"no pg_combinebackup":       {nil, []int{0, 0, 0, 0, 0, 14}, "", spec.CodeCapabilityUnavailable, 6},
+		"broken log":                {nil, []int{0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 8},
+		"log does not go far":       {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 16}, "", spec.CodeIntegrityMismatch, 10},
+		"server does not start":     {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 10},
+		"user is no superuser here": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}, "", spec.CodeAdapterError, 11},
 	} {
 		w, _, err := fetched(t, FilesystemChain{}, `{"catalog": `+string(path)+`}`, tt.target, nil)
 		if err != nil {
@@ -436,6 +442,7 @@ func TestNamesOfLogs(t *testing.T) {
 		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",
 		"": "", a + " 00000002.history " + b: "00000000000000A2", b: "00000000000000A2",
 		a + " " + b: "error", a + ".partial": "error", "log-" + a: "error", a + ".zst": "error",
+		a + " " + a + ".gz": "error", "00000002.history": "error", a + ".00000028.backup": "error",
 	} {
 		var logs []chainPart
 		for _, name := range strings.Fields(names) {
@@ -447,6 +454,25 @@ func TestNamesOfLogs(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%q: %q, %v", names, got, err)
+		}
+	}
+}
+
+func TestStepsCannotShareADestination(t *testing.T) {
+	_, w := space(t, 1<<20, 1000)
+	for i := range 50 {
+		var made atomic.Int32
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if newFolder(w, fmt.Sprintf("out/%d", i)) == nil {
+					made.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if made.Load() != 1 {
+			t.Fatalf("%d steps have the same destination", made.Load())
 		}
 	}
 }

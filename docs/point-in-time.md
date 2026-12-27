@@ -73,7 +73,8 @@ The newest full or incremental backup that is not after the recovery point is se
 - `storageBytes` has to hold the unpacked backups, the logs and the database at the same time. With incremental backups, that is about twice the size of the database.
 - The configuration of the original server is not used. This includes `postgresql.auto.conf` and `shared_preload_libraries`.
 - Connections need no password, as with `postgres.restore`. `user` names a superuser in the backup if it is not `postgres`.
-- PostgreSQL treats a missing segment or a damaged record as the end of the log. The step therefore compares the end of the replay with the last segment and looks for damaged records. It fails with `INTEGRITY_MISMATCH` if there is one, if a log has an unknown name, or if the `.history` file of a newer timeline is missing.
+- PostgreSQL treats a missing segment or a damaged record as the end of the log. The step therefore compares the end of the replay with the last segment and looks for damaged records. It fails with `INTEGRITY_MISMATCH` if there is one, if a log has an unknown name or appears twice, or if the `.history` file of a newer timeline is missing.
+- `pg_verifybackup` compares every backup with its `backup_manifest` first. A backup without this file is refused.
 - The replay always stops at the recovery point, even if the times in the catalog are too early.
 
 ### Making the backups

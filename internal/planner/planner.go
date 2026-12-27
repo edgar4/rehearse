@@ -285,7 +285,7 @@ func property(cfg json.RawMessage, key string) string {
 func textOrAbsent(cfg json.RawMessage, key string) bool {
 	var m map[string]json.RawMessage
 	var s *string
-	return json.Unmarshal(cfg, &m) == nil && (m[key] == nil || json.Unmarshal(m[key], &s) == nil && s != nil)
+	return json.Unmarshal(cfg, &m) == nil && (m[key] == nil || json.Unmarshal(m[key], &s) == nil)
 }
 
 // Properties returns the text values of these config properties.

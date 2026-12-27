@@ -66,12 +66,38 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 
 	var out []Outcome
 	var diagnostics strings.Builder
-	try := func(name string, f func(*session) error) {
+	versions := p.protocols()
+	for _, v := range versions {
+		one, m := *p, *m
+		m.ProtocolVersions, one.manifest = []string{v}, &m
+		t := t
+		if v == plugin.ProtocolVersion1 && m.Permissions.ExecutionScoped {
+			t.Config = nil // It could not ask for anything.
+		}
+		cases, err := one.conform(ctx, t, tmp, &diagnostics)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, c := range cases {
+			if len(versions) > 1 {
+				c.Case = "protocol " + v + ": " + c.Case
+			}
+			out = append(out, c)
+		}
+	}
+	return out, diagnostics.String(), nil
+}
+
+// conform tests the only protocol version of p.
+func (p *installed) conform(ctx context.Context, t Trial, tmp string, diagnostics *strings.Builder) ([]Outcome, error) {
+	d := p.desc
+	var out []Outcome
+	try := func(name string, f func(context.Context, *session) error) {
 		c, cancel := context.WithTimeout(ctx, 3*startTimeout)
 		defer cancel()
 		x, err := p.launch("run-conformance")
 		if err == nil {
-			err = x.converse(c, f)
+			err = x.converse(c, func(x *session) error { return f(c, x) })
 			diagnostics.Write(x.diagnostics.b)
 		}
 		o := Outcome{Case: name, Passed: err == nil}
@@ -80,23 +106,13 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 		}
 		out = append(out, o)
 	}
-	hello := func(x *session) error { return x.handshake(ctx) }
+	hello := func(ctx context.Context, x *session) error { return x.handshake(ctx) }
 	try("describes itself like the manifest", hello)
-	if versions := p.protocols(); len(versions) > 1 {
-		for _, v := range versions {
-			try("speaks protocol "+v+" alone", func(x *session) error {
-				one, m := *x.p, *x.p.manifest
-				m.ProtocolVersions, one.manifest = []string{v}, &m
-				x.p = &one
-				return hello(x)
-			})
-		}
-	}
-	try("refuses unknown protocol versions", func(x *session) error {
+	try("refuses unknown protocol versions", func(ctx context.Context, x *session) error {
 		return refused(x.request(ctx, plugin.MethodInitialize, "", plugin.InitializeParams{ProtocolVersions: []string{"0"}, RunID: x.runID}, &plugin.InitializeResult{}))
 	})
-	try("refuses unknown methods and goes on", func(x *session) error {
-		if err := hello(x); err != nil {
+	try("refuses unknown methods and goes on", func(ctx context.Context, x *session) error {
+		if err := hello(ctx, x); err != nil {
 			return err
 		}
 		if err := refused(x.request(ctx, "unknown.method", "op", plugin.Params{OperationID: "op", RunID: x.runID, Deadline: time.Now().Add(time.Minute)}, &struct{}{})); err != nil {
@@ -108,8 +124,8 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 		{"ends or complains after a malformed line", `{"jsonrpc":`},
 		{"ends or complains after a repeated key", `{"jsonrpc":"2.0","jsonrpc":"2.0","id":"x","method":"shutdown"}`},
 	} {
-		try(bad[0], func(x *session) error {
-			if err := hello(x); err != nil {
+		try(bad[0], func(ctx context.Context, x *session) error {
+			if err := hello(ctx, x); err != nil {
 				return err
 			}
 			io.WriteString(x.in, bad[1]+"\n")
@@ -128,7 +144,7 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 	try("ends when its input ends", hello)
 
 	if t.Config == nil {
-		return out, diagnostics.String(), nil
+		return out, nil
 	}
 	record := func(name string, err error) bool {
 		o := Outcome{Case: name, Passed: err == nil}
@@ -141,7 +157,7 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 	for _, key := range d.WorkspacePaths {
 		if path := p.property(t.Config, key); path != "" {
 			if err := sdk.CheckPath(path); err != nil {
-				return nil, "", invalid("the sample has a path in " + key + " that a plan could not have: " + err.Error())
+				return nil, invalid("the sample has a path in " + key + " that a plan could not have: " + err.Error())
 			}
 		}
 	}
@@ -155,7 +171,7 @@ func (s *Store) Conform(ctx context.Context, t Trial) ([]Outcome, string, error)
 	default:
 		conformTask(c, p, t, tmp, record)
 	}
-	return out, diagnostics.String(), nil
+	return out, nil
 }
 
 // converse also checks that the process ends by itself and leaves no other.
@@ -194,7 +210,7 @@ func refused(err error) error {
 	if err == nil {
 		return errors.New("the request was accepted")
 	}
-	if spec.CodeOf(err) == spec.CodePluginProtocolError {
+	if spec.CodeOf(err) == spec.CodePluginProtocolError || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return nil
@@ -224,6 +240,13 @@ func conformEnvironment(ctx context.Context, e location, config json.RawMessage,
 		return
 	}
 	record("proves its own environment", expect(id, sdk.OwnershipProven))
+	_, err = e.Prepare(ctx, sdk.PrepareRequest{Identity: other, MaxBytes: 1 << 20, MaxFiles: 100})
+	if err == nil {
+		err = errors.New("another run got the same folder")
+	} else {
+		err = expect(id, sdk.OwnershipProven)
+	}
+	record("does not hand out an environment twice", err)
 	record("does not prove an environment with another token", expect(other, sdk.OwnershipUnproven))
 	params, err := e.params(other)
 	if err == nil {
@@ -283,7 +306,7 @@ func conformTask(ctx context.Context, p *installed, t Trial, tmp string, record 
 		}
 		if h != nil {
 			// Without a real service, the assertion itself cannot be judged.
-			if r.Status == "failed" && spec.CodeOf(err) == r.Code {
+			if r.Status == "failed" && r.Code != spec.CodePluginProtocolError && spec.CodeOf(err) == r.Code {
 				err = nil
 			}
 			record("reaches a result", err)

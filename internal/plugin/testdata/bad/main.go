@@ -67,7 +67,11 @@ func main() {
 			ok(r.ID, `{"capabilities":[]}`)
 		case "source.discover":
 			if p.Config.Mode == "parts" {
-				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":5}]}`, p.Target, p.Config.Note))
+				size := 5
+				if p.Config.Note == "large" {
+					p.Config.Note, size = "log", 1<<53
+				}
+				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":%d}]}`, p.Target, p.Config.Note, size))
 				continue
 			}
 			ok(r.ID, `{"id":"p1","sizeBytes":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}`)
@@ -75,6 +79,8 @@ func main() {
 			ok(r.ID, `{}`)
 			return
 		case "cancel":
+		case "unknown.method":
+			say(`{"jsonrpc":"2.0","id":%q,"error":{"code":-32601,"message":"unknown"}}`, r.ID)
 		default:
 			misbehave(r)
 		}

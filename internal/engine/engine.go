@@ -51,6 +51,7 @@ type run struct {
 	plan     *planner.Plan
 	host     Host
 	lock     *journal.Lock
+	start    time.Time // of the lock, with the monotonic clock
 	journal  *journal.Run
 	user     context.Context // cancelled only by the user
 	evidence report.Evidence
@@ -96,7 +97,8 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 	if err := host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes); err != nil {
 		return nil, err
 	}
-	lock, err := e.newLock(p, host)
+	start := e.Now()
+	lock, err := e.newLock(p, host, start.UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +114,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 		accepted(lock.RunID)
 	}
 	r := &run{
-		Engine: e, plan: p, host: host, lock: lock, journal: j, user: ctx, points: map[string]sdk.Point{},
+		Engine: e, plan: p, host: host, start: start, lock: lock, journal: j, user: ctx, points: map[string]sdk.Point{},
 		evidence: report.Evidence{Lock: lock, Results: map[string]spec.TaskResult{}},
 		env:      p.Adapter(p.Recovery.Spec.Environment.Adapter).(sdk.Environment),
 	}
@@ -124,7 +126,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 	return r.finish()
 }
 
-func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
+func (e *Engine) newLock(p *planner.Plan, host Host, start time.Time) (*journal.Lock, error) {
 	policy, err := host.Digest()
 	if err != nil {
 		return nil, spec.NewError(spec.CodeJournalError, "the local policy cannot be recorded")
@@ -150,7 +152,7 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 	for _, c := range p.Recovery.Spec.Checks {
 		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
 	}
-	l.AcceptedAt = e.Now().UTC()
+	l.AcceptedAt = start
 	if l.Target = p.Target; l.Target == nil {
 		l.Target, err = p.Recovery.Spec.RecoveryPoint.At(l.AcceptedAt)
 	}
@@ -287,7 +289,8 @@ func (r *run) work(ctx context.Context) {
 		passed[f.task.ID] = true
 		if f.task.Required {
 			if left--; left == 0 {
-				r.evidence.VerifiedAt = r.Now()
+				// Measured so that a changed clock has no effect.
+				r.evidence.VerifiedAt = r.lock.AcceptedAt.Add(r.Now().Sub(r.start))
 			}
 		}
 	}

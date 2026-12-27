@@ -132,7 +132,7 @@ thawtest plugin install manifest.json --approve
 thawtest plugin remove example.text-contains
 ```
 
-`plugin test` starts the program and tries correct and wrong messages in every protocol version that it lists, and with a sample config the operation itself. `--backup` supplies a backup for a step, and `--credential NAME=FILE` a secret. For a plugin with `executionScoped` the containers are simulated: every program succeeds and prints nothing. Test the rest with a real plan.
+`plugin test` starts the program and tries correct and wrong messages, and with a sample config the operation itself, in every protocol version that it lists. `--backup` supplies a backup for a step, and `--credential NAME=FILE` a secret. For a plugin with `executionScoped` the containers are simulated: every program succeeds and prints nothing. Test the rest with a real plan.
 
 To update an installed plugin, remove it first. Plans that are registered for schedules have to be registered again.
 

@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/edgar4/thawtest/pkg/sdk"
@@ -112,14 +113,14 @@ func choose(c *spec.BackupCatalog, target *time.Time) (*chain, string, error) {
 		e = parent
 	}
 	slices.Reverse(entries)
-	out, group := &chain{Version: "1", RecoveredAt: last.RecoveredAt.UTC()}, last.ConsistencyGroup
+	out, group := &chain{Version: "1", RecoveredAt: last.RecoveredAt.UTC(), Target: target}, last.ConsistencyGroup
 	if last.FirstLog != "" {
 		log, ok := byID[last.FirstLog]
 		if !ok || log.Type != spec.BackupLog {
 			return nil, "", badCatalog("the first log of a backup is missing")
 		}
 		// What is replayed decides, even if the backup itself claims to be newer.
-		out.RecoveredAt, out.Target, group = log.RecoveredAt.UTC(), target, ""
+		out.RecoveredAt, group = log.RecoveredAt.UTC(), ""
 		for ; ok && len(entries) <= maxChainParts; log, ok = next[log.ID] {
 			entries = append(entries, log)
 			if log.RecoveredAt.After(out.RecoveredAt) {
@@ -299,7 +300,7 @@ func (S3Chain) Fetch(ctx context.Context, req sdk.FetchRequest) error {
 		return err
 	}
 	return fetchChain(ctx, req, func(p string) (io.ReadCloser, error) {
-		c.Key = path.Join(path.Dir(c.Catalog), p)
+		c.Key = c.Catalog[:strings.LastIndex(c.Catalog, "/")+1] + p
 		res, err := c.request(ctx, http.MethodGet, req.Credential, s3Version{})
 		if err != nil {
 			return nil, err
