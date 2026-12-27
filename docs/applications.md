@@ -1,6 +1,7 @@
 ---
 title: Application recovery
-description: Restore PostgreSQL and files into isolated Docker containers and verify the running application.
+headline: Restore an application from a backup in Docker
+description: Restore a database and files into isolated Docker containers, start the application on them, and check over HTTP and SQL that it works.
 ---
 
 # Application recovery

@@ -1,5 +1,6 @@
 ---
 title: Security review
+headline: Security review and threat model
 description: Review of Thawtest against its threat model, with controls, tests, findings and open points.
 ---
 

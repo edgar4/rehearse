@@ -14,6 +14,8 @@
 
 [Documentation](https://thawtest.edgar.co.ke/) · [Get started](https://thawtest.edgar.co.ke/start.html) · [Plans](https://thawtest.edgar.co.ke/plans.html) · [Applications](https://thawtest.edgar.co.ke/applications.html) · [Plugins](https://thawtest.edgar.co.ke/plugins.html)
 
+Guides: [test a PostgreSQL backup](https://thawtest.edgar.co.ke/test-postgresql-backup.html) · [test a MySQL backup](https://thawtest.edgar.co.ke/test-mysql-backup.html) · [automate restore tests](https://thawtest.edgar.co.ke/automate-restore-tests.html) · [compare tools](https://thawtest.edgar.co.ke/compare.html)
+
 </div>
 
 Thawtest is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again. Your backup and your live systems are not changed.

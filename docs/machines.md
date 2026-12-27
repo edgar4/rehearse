@@ -1,5 +1,6 @@
 ---
 title: Several machines
+headline: Test disaster recovery on several machines
 description: Run registered recovery plans on several machines over SSH, as one rehearsal with one report.
 ---
 

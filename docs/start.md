@@ -1,6 +1,7 @@
 ---
 title: Get started
-description: Install Thawtest, run the demo, and test your own backup in a few minutes.
+headline: Install Thawtest and test your first backup
+description: Install Thawtest on Linux, macOS or Windows, run the demo, and test a backup of your own files or database in a few minutes.
 ---
 
 # Get started

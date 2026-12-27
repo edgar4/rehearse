@@ -1,6 +1,7 @@
 ---
 title: Plan reference
-description: Schema, adapters, policies, objectives and approvals of a Thawtest recovery plan.
+headline: Recovery plan reference
+description: Every field of a Thawtest recovery plan in YAML, with its default. Sources, restore steps, checks, limits, RTO, RPO and approvals.
 ---
 
 # Plan reference

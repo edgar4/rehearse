@@ -1,5 +1,6 @@
 ---
 title: Schedules and API
+headline: Schedule restore tests
 description: Cron schedules, status for monitoring, the local dashboard and REST API, webhooks and Prometheus metrics.
 ---
 

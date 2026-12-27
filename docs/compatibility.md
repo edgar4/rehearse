@@ -1,5 +1,6 @@
 ---
 title: Compatibility
+headline: Platforms, versions and migration
 description: Versions of the formats that Thawtest uses, how to migrate plans, the deprecation policy, and the platforms it runs on.
 ---
 

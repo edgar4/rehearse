@@ -1,5 +1,6 @@
 ---
 title: Results and reports
+headline: Restore test reports and exit codes
 description: Outcomes, exit codes, error codes, report format, crash recovery and the state directory.
 ---
 

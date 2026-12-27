@@ -1,5 +1,6 @@
 ---
 title: Design decisions
+headline: Architecture decision records
 description: The architecture decision records of Thawtest, with their status and consequences.
 ---
 

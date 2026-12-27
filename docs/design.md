@@ -1,5 +1,6 @@
 ---
 title: Architecture
+headline: How isolated restore tests work
 description: The execution model of Thawtest, from admission and the write-ahead journal to verification and teardown.
 ---
 
