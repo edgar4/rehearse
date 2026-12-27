@@ -119,6 +119,10 @@ func (p *primary) scripts(segment string) {
 		`sh /tmp/scripts/archive-wal.sh /tmp/segment "$1" && [ "$(wc -l < catalog.list)" = 1 ] && rm catalog.list && echo x > other && ! sh /tmp/scripts/archive-wal.sh other "$1"`, "sh", segment).CombinedOutput(); err != nil {
 		p.t.Errorf("a lost catalog: %v\n%s", err, out)
 	}
+	if out, err := exec.Command("docker", "exec", "--user", "postgres", p.name, "sh", "-c", `cd /tmp/lost && export BACKUPS=/tmp/lost && printf '{"id":"%s","type":"lo' "$1" > catalog.list &&
+sh /tmp/scripts/archive-wal.sh /tmp/segment "$1" && [ "$(grep -c '"id"' catalog.json)" = 1 ] && grep -q '"type":"log"' catalog.json && [ "$(stat -c %a "$1.gz" catalog.json | sort -u)" = 600 ]`, "sh", segment).CombinedOutput(); err != nil {
+		p.t.Errorf("a line that was cut off: %v\n%s", err, out)
+	}
 }
 
 // failover promotes a copy of the server, which starts a new timeline, and
@@ -371,5 +375,9 @@ func TestTargetTimeOfARun(t *testing.T) {
 		if r, _ := s.run("--target-time", bad); r.exit != 2 {
 			t.Errorf("%s: %+v", bad, r)
 		}
+	}
+	s = setup(t, fixture.Default, made, "        metadata: fixtures/backup.metadata.json\n", "")
+	if r, _ := s.run("--target-time", "2026-01-31T09:30:00Z"); r.exit != 2 || !strings.Contains(r.stderr, "metadata") {
+		t.Errorf("a source without a time: %+v", r)
 	}
 }

@@ -138,6 +138,7 @@ func (p *installed) conform(ctx context.Context, t Trial, tmp string, diagnostic
 			x.in.Close()
 			select {
 			case f := <-x.frames:
+				x.over = f.err != nil
 				if f.err != nil && f.err != io.EOF || f.m != nil && f.m.Error == nil {
 					return errors.New("it answered as if the message were valid")
 				}
@@ -186,6 +187,10 @@ func (s *session) converse(ctx context.Context, f func(*session) error) error {
 	s.in.Close()
 	quick := make(chan struct{})
 	go func() {
+		if s.over {
+			close(quick)
+			return
+		}
 		for {
 			select {
 			case x := <-s.frames:
@@ -260,9 +265,7 @@ func conformEnvironment(ctx context.Context, e location, config json.RawMessage,
 	params, err := e.params(other)
 	if err == nil {
 		params.MaxBytes, params.MaxFiles = 1<<20, 100
-		if err = e.operation(ctx, plugin.MethodPrepare, params, &plugin.PrepareResult{}); err == nil {
-			err = errors.New("another run got the same folder")
-		} else {
+		if err = refused(e.operation(ctx, plugin.MethodPrepare, params, &plugin.PrepareResult{})); err == nil {
 			err = expect(id, sdk.OwnershipProven)
 		}
 	}

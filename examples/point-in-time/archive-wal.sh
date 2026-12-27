@@ -7,9 +7,8 @@ set -eu
 
 # The next timeline has everything that is in a .partial file.
 case $2 in *.backup | *.partial) exit 0 ;; esac
-touch "$dir/catalog.list"
 listed=
-if grep -q "^{\"id\":\"$2\"" "$dir/catalog.list"; then listed=yes; fi
+if grep -q "^{\"id\":\"$2\".*}\$" "$dir/catalog.list"; then listed=yes; fi
 if [ -n "$listed" ] || [ -e "$dir/$2.gz" ]; then
   # PostgreSQL repeats the command if it was interrupted.
   if ! gzip -t "$dir/$2.gz" || ! gzip -dc "$dir/$2.gz" | cmp -s - "$1"; then
@@ -27,7 +26,7 @@ if [ -n "$listed" ]; then
   exit 0
 fi
 
-previous=$(grep '","type":"log"' "$dir/catalog.list" | tail -n 1)
+previous=$(grep '","type":"log".*}$' "$dir/catalog.list" | tail -n 1)
 case $2 in
   *.history)
     # It starts a timeline and has no changes.

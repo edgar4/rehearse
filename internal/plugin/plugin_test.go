@@ -429,6 +429,10 @@ func TestSamplesConform(t *testing.T) {
 			t.Errorf("%s: %+v", name, cases)
 		}
 	}
+	both["name"] = "bad.strict"
+	if cases := conform(both, `{"mode":"good"}`); !slices.Contains(cases, Outcome{Case: "protocol 2: ends or complains after a malformed line", Passed: true}) {
+		t.Errorf("a plugin that ends at once: %+v", cases)
+	}
 	both["name"] = "bad.oldest"
 	if cases := conform(both, `{"mode":"good"}`); !slices.ContainsFunc(cases, func(o Outcome) bool {
 		return o.Case == "protocol 2 or 1: describes itself like the manifest" && !o.Passed

@@ -50,7 +50,9 @@ func main() {
 	in.Buffer(nil, 1<<21)
 	for in.Scan() {
 		var r message
-		json.Unmarshal(in.Bytes(), &r)
+		if json.Unmarshal(in.Bytes(), &r) != nil && m.Name == "bad.strict" {
+			return
+		}
 		p := r.Params
 		switch r.Method {
 		case "initialize":

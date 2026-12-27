@@ -4,11 +4,13 @@ package adapters
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"regexp"
 	"strings"
@@ -106,6 +108,7 @@ var walFile = regexp.MustCompile(`^([0-9A-F]{8})(?:([0-9A-F]{16})|[0-9A-F]{16}\.
 // replay has to reach.
 func lastSegment(logs []chainPart) (newest, last string, err error) {
 	first, on := "", ""
+	begins, ends := map[string]string{}, map[string]string{}
 	known, used, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, x := range logs {
 		name := path.Base(x.File)
@@ -124,17 +127,12 @@ func lastSegment(logs []chainPart) (newest, last string, err error) {
 			if first == "" {
 				first = m[1]
 			}
-			used[m[1]], newest = true, max(newest, m[1])
-			// An old primary may have gone on after a failover.
-			if m[1] > on {
-				on, last = m[1], ""
-			}
-			if m[1] == on {
-				last = max(last, m[2])
-			}
+			used[m[1]], newest, on = true, max(newest, m[1]), max(on, m[1])
+			begins[m[1]] = min(cmp.Or(begins[m[1]], m[2]), m[2])
+			ends[m[1]] = max(ends[m[1]], m[2])
 		}
 	}
-	if last == "" && len(logs) > 0 {
+	if on == "" && len(logs) > 0 {
 		return "", "", spec.NewError(spec.CodeIntegrityMismatch, "the logs have no segment of the write-ahead log")
 	}
 	for timeline := range used {
@@ -142,8 +140,12 @@ func lastSegment(logs []chainPart) (newest, last string, err error) {
 		if timeline != first && !known[timeline] {
 			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "the .history file of a timeline is missing in the logs")
 		}
+		// Both can have the segment in which the timeline changed.
+		if ends[timeline] > begins[on] && timeline != on {
+			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "an old primary went on after a failover; the catalog must not list logs that the newer timeline does not contain")
+		}
 	}
-	return newest, last, nil
+	return newest, ends[on], nil
 }
 
 func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
@@ -201,8 +203,20 @@ func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 		if err != nil {
 			return err
 		}
-		err = must("a backup of the chain cannot be unpacked", unpackBackup, in, folder)
-		if err = errors.Join(in.failure(), err); err != nil {
+		r, w := io.Pipe()
+		checked := make(chan error, 1)
+		go func() {
+			err := copyBackup(w, in)
+			w.CloseWithError(err)
+			checked <- err
+		}()
+		err = must("a backup of the chain cannot be unpacked", unpackBackup, r, folder)
+		r.Close()
+		bad := <-checked
+		if errors.Is(bad, io.ErrClosedPipe) {
+			bad = nil
+		}
+		if err = errors.Join(in.failure(), bad, err); err != nil {
 			return err
 		}
 	}
@@ -305,6 +319,54 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 	}
 	_, err = psql("CREATE ROLE " + reader + " LOGIN; GRANT pg_read_all_data TO " + reader)
 	return err
+}
+
+// maxBackupFiles is also the most that a plan can allow in its workspace.
+const maxBackupFiles = 1_000_000
+
+// copyBackup passes on only files and folders below the root of an archive.
+func copyBackup(w io.Writer, r io.Reader) error {
+	tr, tw := tar.NewReader(r), tar.NewWriter(w)
+	seen := map[string]bool{}
+	for n := 1; ; n++ {
+		h, err := tr.Next()
+		if err == io.EOF {
+			if err := drain(r); err != nil {
+				return err
+			}
+			return tw.Close()
+		}
+		if err != nil && !errors.Is(err, tar.ErrInsecurePath) {
+			return damaged
+		}
+		name := path.Clean(h.Name)
+		switch {
+		case n > maxBackupFiles:
+			return spec.NewError(spec.CodeLimitExceeded, "a backup has more than a million files")
+		case h.Typeflag == tar.TypeSymlink && path.Dir(name) == "pg_tblspc":
+			return recoverErrors[13]
+		case h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir:
+			return unsafeEntry(n, "is neither a file nor a folder")
+		case err != nil || !fs.ValidPath(name):
+			return unsafeEntry(n, "has an unsafe path")
+		case seen[name]:
+			return unsafeEntry(n, "is there twice")
+		}
+		seen[name] = true
+		if name == "." {
+			continue
+		}
+		// Every tar program understands this format.
+		if err := tw.WriteHeader(&tar.Header{Typeflag: h.Typeflag, Name: name, Mode: h.Mode & 0o777, Size: h.Size, Format: tar.FormatGNU}); err != nil {
+			return err
+		}
+		if _, err := io.Copy(tw, tr); err != nil {
+			if errors.Is(err, io.ErrClosedPipe) {
+				return err
+			}
+			return damaged
+		}
+	}
 }
 
 func (c *openedChain) packLogs(ctx context.Context, w io.Writer, from int) error {

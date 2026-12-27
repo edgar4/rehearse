@@ -38,7 +38,8 @@ type Plan struct {
 	Warnings     []string
 	Images       []string // container images that must be trusted
 	// Target replaces the recovery point that the plan states.
-	Target *time.Time
+	Target  *time.Time
+	undated error // why no recovery point is possible
 	// DedicatedHost tells whether the operator must set this machine aside.
 	DedicatedHost bool
 
@@ -58,6 +59,15 @@ type Task struct {
 
 // Adapter returns a resolved adapter by name.
 func (p *Plan) Adapter(name string) sdk.Adapter { return p.resolved[name] }
+
+// Aim replaces the recovery point of the plan, unless target is nil.
+func (p *Plan) Aim(target *time.Time) error {
+	if target != nil && p.undated != nil {
+		return p.undated
+	}
+	p.Target = target
+	return nil
+}
 
 func fail(code spec.Code, task, format string, args ...any) error {
 	return &spec.Error{Code: code, Message: fmt.Sprintf(format, args...), Stage: "validate", TaskID: task}
@@ -87,8 +97,9 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 			return nil, err
 		}
 		if d.PointTimeKey != "" && property(src.Config, d.PointTimeKey) == "" {
+			p.undated = fail(spec.CodeConfigInvalid, src.ID, "source %q needs %s, because a recovery point was requested", src.ID, d.PointTimeKey)
 			if s.RecoveryPoint != nil {
-				return nil, fail(spec.CodeConfigInvalid, src.ID, "source %q needs %s, because the plan has a recoveryPoint", src.ID, d.PointTimeKey)
+				return nil, p.undated
 			}
 			if s.Objectives != nil && s.Objectives.RPO > 0 {
 				p.warn("source %q has no %s, so the age of the backup is unknown and the rpo objective cannot pass", src.ID, d.PointTimeKey)

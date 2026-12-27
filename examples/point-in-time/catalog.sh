@@ -3,6 +3,12 @@
 # which Thawtest learns which backups and logs belong together.
 
 dir=${BACKUPS:-/backups}
+# Backups have everything that is in the database.
+umask 077
+
+# A full disk can leave a part of a line, which publish ignores.
+touch "$dir/catalog.list"
+if [ -n "$(tail -c 1 "$dir/catalog.list")" ]; then echo >> "$dir/catalog.list"; fi
 
 # add ID TYPE FILE TIME MORE stores one entry.
 add() {
@@ -21,7 +27,7 @@ publish() {
     lines=$(wc -l < "$dir/catalog.list")
     {
       echo '{"version":"1","backups":['
-      head -n "$lines" "$dir/catalog.list" | sed '$!s/$/,/'
+      head -n "$lines" "$dir/catalog.list" | grep '}$' | sed '$!s/$/,/'
       echo ']}'
     } > "$dir/.catalog.$$"
     sync "$dir/.catalog.$$"

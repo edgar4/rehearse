@@ -95,6 +95,7 @@ type session struct {
 	next     int
 	progress int
 	asked    int
+	over     bool         // the plugin closed its output
 	open     atomic.Int32 // requests of the plugin without a complete answer
 	// Diagnostics is what the plugin wrote to standard error. It is shown to
 	// adapter authors and never recorded.

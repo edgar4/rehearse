@@ -215,7 +215,9 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	p.Target = target
+	if err := p.Aim(target); err != nil {
+		return err
+	}
 	if err := c.plugins(dir).Verify(p.Adapters); err != nil {
 		return err
 	}

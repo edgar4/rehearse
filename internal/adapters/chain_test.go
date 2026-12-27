@@ -124,12 +124,15 @@ func TestCatalogsAreChecked(t *testing.T) {
 	log := entry("w", "log", "", 1)
 	log.FirstLog = "w"
 	for name, text := range map[string]string{
-		"not JSON": `{`, "duplicate key": `{"version":"1","version":"1","backups":[]}`, "empty": `{"version":"1","backups":[]}`, "other version": strings.Replace(string(encode(t, entry("a", "full", "", 1))), `"1"`, `"2"`, 1),
+		"not JSON": `{`, "duplicate key": `{"version":"1","version":"1","backups":[]}`, "empty": `{"version":"1","backups":[]}`,
 		"full with parent": string(encode(t, full)), "log with a first log": string(encode(t, log)), "incremental without parent": string(encode(t, entry("a", "incremental", "", 1))),
 	} {
 		if _, err := readCatalog(strings.NewReader(text)); spec.CodeOf(err) != spec.CodeAdapterError {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	if _, err := readCatalog(strings.NewReader(`{"version":"2","more":{}}`)); spec.CodeOf(err) != spec.CodeVersionUnsupported {
+		t.Errorf("a newer version: %v", err)
 	}
 	if _, err := readCatalog(strings.NewReader(`{"version":"1","backups":[],"/srv/secret/backup":1}`)); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("the error shows the catalog: %v", err)
@@ -407,8 +410,9 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		{ID: "f", Type: "full", FirstLog: "1", Path: "f"}, {ID: "i", Type: "incremental", Parent: "f", FirstLog: "1", Path: "i"},
 		{ID: "1", Type: "log", Path: log + "1"}, {ID: "2", Type: "log", Parent: "1", Path: log + "2"},
 	} {
-		e.RecoveredAt, e.SHA256, e.SizeBytes = *at(i + 1), sum([]byte(e.Path)), int64(len(e.Path))
-		if err := os.WriteFile(filepath.Join(dir, e.Path), []byte(e.Path), 0o600); err != nil {
+		content := files(tar.Header{Typeflag: tar.TypeReg, Name: "PG_VERSION"})
+		e.RecoveredAt, e.SHA256, e.SizeBytes = *at(i + 1), sum(content), int64(len(content))
+		if err := os.WriteFile(filepath.Join(dir, e.Path), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		entries = append(entries, e)
@@ -466,7 +470,9 @@ func TestNamesOfLogs(t *testing.T) {
 	const a, b = "0000000100000000000000A1", "0000000200000000000000A2"
 	for names, want := range map[string]string{
 		// The old primary went on after the failover.
-		a + " " + a[:22] + "A9 00000002.history " + b: "00000000000000A2", a + " 00000002.history": "00000000000000A1",
+		a + " " + a[:22] + "A9 00000002.history " + b: "error",
+		// Both have the segment in which the primary changed.
+		a + " " + a[:23] + "2 00000002.history " + b: "00000000000000A2", a + " 00000002.history": "00000000000000A1",
 		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",
 		"": "", a + " 00000002.history " + b: "00000000000000A2", b: "00000000000000A2",
 		a + " " + b: "error", a + ".partial": "error", "log-" + a: "error", a + ".zst": "error",
@@ -530,6 +536,44 @@ func TestFormerNamesOfFoldersAreLimited(t *testing.T) {
 	for folder, want := range map[string]string{"": "", "d/e/": "a/c/e/", "bb/": "bb/", "b/": "a/"} {
 		if got, err := l.before(folder); got != want || err != nil {
 			t.Errorf("%q was %q, %v", folder, got, err)
+		}
+	}
+}
+
+func files(all ...tar.Header) []byte {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	for _, h := range all {
+		h.Mode = 0o600
+		tw.WriteHeader(&h)
+	}
+	tw.Close()
+	return b.Bytes()
+}
+
+func TestPhysicalBackupsAreNotTrusted(t *testing.T) {
+	file := tar.Header{Typeflag: tar.TypeReg, Name: "./base/1"}
+	var out bytes.Buffer
+	if err := copyBackup(&out, bytes.NewReader(files(tar.Header{Typeflag: tar.TypeDir, Name: "./"}, tar.Header{Typeflag: tar.TypeDir, Name: "./base/"}, file))); err != nil {
+		t.Error(err)
+	}
+	if h, err := tar.NewReader(&out).Next(); err != nil || h.Name != "base" && h.Name != "base/" || h.Typeflag != tar.TypeDir {
+		t.Errorf("%+v, %v", h, err)
+	}
+	for name, tt := range map[string]struct {
+		archive []byte
+		want    spec.Code
+	}{
+		"link":       {files(tar.Header{Typeflag: tar.TypeSymlink, Name: "base", Linkname: "/etc"}), spec.CodeUnsafePath},
+		"hard link":  {files(file, tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "base/1"}), spec.CodeUnsafePath},
+		"tablespace": {files(tar.Header{Typeflag: tar.TypeSymlink, Name: "./pg_tblspc/1", Linkname: "/data"}), spec.CodeCapabilityUnavailable},
+		"outside":    {files(tar.Header{Typeflag: tar.TypeReg, Name: "../x"}), spec.CodeUnsafePath},
+		"absolute":   {files(tar.Header{Typeflag: tar.TypeReg, Name: "/x"}), spec.CodeUnsafePath},
+		"twice":      {files(file, tar.Header{Typeflag: tar.TypeReg, Name: "base/1"}), spec.CodeUnsafePath},
+		"cut off":    {files(file, file)[:700], spec.CodeIntegrityMismatch},
+	} {
+		if err := copyBackup(io.Discard, bytes.NewReader(tt.archive)); spec.CodeOf(err) != tt.want {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

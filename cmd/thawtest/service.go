@@ -75,7 +75,9 @@ func (c *cli) plansRun(args []string) error {
 	if digest != "" && digest != p.Digest {
 		return spec.NewError(spec.CodePolicyDenied, "the registered plan is not the expected one")
 	}
-	p.Target = target
+	if err := p.Aim(target); err != nil {
+		return err
+	}
 	c.warn(p)
 	ctx, stop := interruptible()
 	defer stop()

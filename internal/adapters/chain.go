@@ -65,6 +65,10 @@ func readCatalog(r io.Reader) (*spec.BackupCatalog, error) {
 	if !jsontext.Value(b).IsValid() {
 		return nil, badCatalog("it is not a JSON document")
 	}
+	var made struct{ Version string }
+	if json.Unmarshal(b, &made) == nil && made.Version != "" && made.Version != "1" {
+		return nil, spec.NewError(spec.CodeVersionUnsupported, "the backup catalog has a version that this program does not know")
+	}
 	// The error of the schema can quote the catalog.
 	if schemas.Validate(schemas.BackupCatalog, b) != nil {
 		return nil, badCatalog("it does not match the schema of a catalog")
