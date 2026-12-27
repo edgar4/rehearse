@@ -40,8 +40,8 @@ func writeJSON(w io.Writer, v any) error {
 	return e.Encode(v)
 }
 
-// readPlan mentions the file only by the given name.
-func readPlan(file, name string) (*spec.RecoveryPlan, error) {
+// readPlanFile mentions the file only by the given name.
+func readPlanFile(file, name string) ([]byte, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		reason := "it cannot be opened"
@@ -54,6 +54,14 @@ func readPlan(file, name string) (*spec.RecoveryPlan, error) {
 	data, err := io.ReadAll(io.LimitReader(f, config.MaxPlanBytes+1))
 	if err != nil {
 		return nil, spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf("cannot read the plan file %q", name))
+	}
+	return data, nil
+}
+
+func readPlan(file, name string) (*spec.RecoveryPlan, error) {
+	data, err := readPlanFile(file, name)
+	if err != nil {
+		return nil, err
 	}
 	return config.Decode(name, data)
 }

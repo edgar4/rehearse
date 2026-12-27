@@ -13,7 +13,7 @@ These are non-negotiable. A change that breaks one is not accepted, and no decis
 |---|---|---|
 | Portability | No mandatory cloud provider, database or container runtime. | ADR 005, 006, 009, 016 |
 | Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007 |
-| Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 010 |
+| Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 010, 019 |
 | Safety | Recovery environments are isolated from production. | ADR 005, 006, 015 |
 | Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017 |
 | Transparency | Every recovery stage produces measurable evidence. | ADR 008, 011, 014 |
@@ -22,7 +22,7 @@ These are non-negotiable. A change that breaks one is not accepted, and no decis
 
 ## Decision records
 
-Architecture decision records (ADRs). All were accepted on 2026-12-26 and describe what is implemented, unless the status says otherwise. A decision is changed by a new, dated record that names the one it replaces, never by an implementation change alone.
+Architecture decision records (ADRs). Unless noted, they were accepted on 2026-12-26. They describe what is implemented, unless the status says otherwise. A decision is changed by a new, dated record that names the one it replaces, never by an implementation change alone.
 
 | ADR | Decision | Reason | Consequence |
 |---|---|---|---|
@@ -44,6 +44,7 @@ Architecture decision records (ADRs). All were accepted on 2026-12-26 and descri
 | 016 | The core supports Linux, macOS and Windows; adapters state their own [platforms](compatibility.md#platforms) | portability without weakening isolation to the lowest common level | what a platform cannot enforce is refused |
 | 017 | Standard library where practical | less to audit | three direct dependencies: YAML, JSON Schema and `golang.org/x/sys` |
 | 018 | The history index is a JSON file, not SQLite. Replaces the index part of the proposed ADR 009 | a list of runs needs no queries, and SQLite would be the largest dependency | reconsider if listing becomes slow with thousands of runs |
+| 019 | Released formats are frozen. Older plans run unchanged under their own schema, and `migrate` edits the file instead of converting in memory. Accepted on 2026-12-27 | a digest identifies what was approved, and must not depend on the version of the program | the model has to be able to express every readable version |
 
 ## Name, licence and scope
 

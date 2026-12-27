@@ -1,0 +1,91 @@
+# Restores a small synthetic application with its database and one uploaded
+# file, starts it without any network access, and checks that it really works.
+# This needs a Docker engine on a machine that is set aside for such tests.
+apiVersion: thawtest/v1alpha1
+kind: RecoveryPlan
+metadata:
+  name: application-demo
+spec:
+  scope: application
+  sources:
+    - id: backup
+      adapter: filesystem
+      config:
+        path: fixtures/application.tar.gz
+        metadata: fixtures/application.metadata.json
+  environment:
+    adapter: docker.isolated
+    config:
+      probeImage: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028 # 1.37
+  steps:
+    - id: extract
+      adapter: archive.extract
+      config:
+        source: backup
+        destination: restored
+        format: tar.gz
+    - id: database
+      adapter: postgres.restore
+      dependsOn: [extract]
+      config:
+        image: postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 # 17-alpine
+        service: db
+        database: app
+        file: restored/database.sql
+        format: sql
+    - id: application
+      adapter: container.start
+      dependsOn: [database]
+      config:
+        image: python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e # 3.13-alpine
+        service: web
+        port: 8080
+        command: [python3, /restored/app.py]
+        env:
+          DATABASE_HOST: db
+          UPLOADS: /restored/uploads
+        files: restored
+        filesTarget: /restored
+  checks:
+    - id: health
+      adapter: http.status
+      config:
+        service: web
+        port: 8080
+        path: /health
+    - id: record
+      adapter: sql.query
+      config:
+        service: db
+        database: app
+        query: SELECT count(*) FROM documents
+        expected: "1"
+    - id: document
+      adapter: http.json
+      config:
+        service: web
+        port: 8080
+        path: /documents/1
+        pointer: /available
+        expected: true
+  objectives:
+    rto: 5m
+    rpo: 24h
+  policies:
+    workload: trusted-workload
+    productionAccess: deny
+    requiredCapabilities:
+      - workspace.containment
+      - cleanup.ownership
+      - limits.bytes
+      - limits.files
+      - execution.scoped
+      - network.egress-deny
+      - limits.cpu
+      - limits.memory
+    maxDuration: 10m
+    cleanupTimeout: 2m
+    maxBytes: 104857600
+    maxFiles: 1000
+  cleanup:
+    strategy: always

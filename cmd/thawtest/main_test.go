@@ -16,7 +16,7 @@ func TestRun(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{"version", []string{"version"}, 0, "spec thawtest/v1alpha1\nplugin protocol 1\n", ""},
+		{"version", []string{"version"}, 0, "plans thawtest/v1alpha2, also reads thawtest/v1alpha1\nreports 1alpha2\nplugin protocol 1\n", ""},
 		{"help", []string{"--help"}, 0, "Usage:", ""},
 		{"no command", nil, 2, "", "Usage:"},
 		{"unknown command", []string{"restore"}, 2, "", `unknown command "restore"`},

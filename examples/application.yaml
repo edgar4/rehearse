@@ -1,7 +1,7 @@
 # Restores a small synthetic application with its database and one uploaded
 # file, starts it without any network access, and checks that it really works.
 # This needs a Docker engine on a machine that is set aside for such tests.
-apiVersion: thawtest/v1alpha1
+apiVersion: thawtest/v1alpha2
 kind: RecoveryPlan
 metadata:
   name: application-demo

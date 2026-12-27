@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thawtest External Adapter Manifest 1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "manifestVersion": {
+      "const": "1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+      "maxLength": 128
+    },
+    "kind": {
+      "enum": [
+        "source",
+        "environment",
+        "step",
+        "verify",
+        "report"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "protocolVersions": {
+      "type": "array",
+      "items": {
+        "const": "1"
+      },
+      "minItems": 1,
+      "maxItems": 1,
+      "uniqueItems": true
+    },
+    "executable": {
+      "type": "string",
+      "minLength": 1
+    },
+    "executableSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+/[a-z0-9]+$"
+      },
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+        "maxLength": 128
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "requiresCapabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+        "maxLength": 128
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "idempotent": {
+      "type": "boolean"
+    },
+    "category": {
+      "enum": [
+        "data",
+        "infrastructure",
+        "application"
+      ]
+    },
+    "configSchema": {
+      "type": "object"
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readWorkspace": {
+          "type": "boolean"
+        },
+        "writeWorkspace": {
+          "type": "boolean"
+        },
+        "sourceRead": {
+          "type": "boolean"
+        },
+        "network": {
+          "type": "boolean"
+        },
+        "executionScoped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "readWorkspace",
+        "writeWorkspace",
+        "sourceRead",
+        "network",
+        "executionScoped"
+      ]
+    }
+  },
+  "required": [
+    "manifestVersion",
+    "name",
+    "kind",
+    "version",
+    "protocolVersions",
+    "executable",
+    "executableSha256",
+    "platforms",
+    "capabilities",
+    "requiresCapabilities",
+    "idempotent",
+    "configSchema",
+    "permissions"
+  ]
+}

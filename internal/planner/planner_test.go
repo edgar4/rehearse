@@ -111,3 +111,37 @@ func TestWarnings(t *testing.T) {
 		t.Errorf("warnings = %q", p.Warnings)
 	}
 }
+
+// The digests were calculated by v0.1.0-alpha.2. Registered plans are bound to
+// them, so an unchanged plan must keep its digest in every later version.
+func TestReleasedPlansKeepTheirDigest(t *testing.T) {
+	reg, err := registry.New(builtin.All("")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"filesystem.v1alpha1.yaml":  "ffe78e26389bfa99c53dcb5fe6d2597b001bcf71ec9310650f69bbd8c149dc84",
+		"application.v1alpha1.yaml": "efd95ad7e59a28884421429f54a5c1a739f9e66cf0257e86ff32a3d7bbe67bde",
+	} {
+		b, err := os.ReadFile("../../schemas/testdata/released/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := config.Decode(name, b)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		p, err := Build(r, reg)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if p.Digest != want {
+			t.Errorf("%s: digest %s, want %s", name, p.Digest, want)
+		}
+		if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "thawtest migrate") {
+			t.Errorf("%s: warnings = %v", name, p.Warnings)
+		}
+	}
+}

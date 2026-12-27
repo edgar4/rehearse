@@ -1,0 +1,388 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thawtest RecoveryPlan v1alpha2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "thawtest/v1alpha2"
+    },
+    "kind": {
+      "const": "RecoveryPlan"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "maxProperties": 32
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "enum": [
+            "data",
+            "application"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "adapter": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "maxLength": 128
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "config": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "adapter",
+              "config"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "adapter": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+              "maxLength": 128
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "config": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "adapter",
+            "config"
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "adapter": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "maxLength": 128
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "config": {
+                "type": "object"
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                },
+                "minItems": 0,
+                "maxItems": 1024,
+                "uniqueItems": true,
+                "default": []
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+                "maxLength": 24
+              }
+            },
+            "required": [
+              "id",
+              "adapter",
+              "config"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 1024
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "adapter": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "maxLength": 128
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "config": {
+                "type": "object"
+              },
+              "required": {
+                "type": "boolean",
+                "default": true
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+                "maxLength": 24
+              }
+            },
+            "required": [
+              "id",
+              "adapter",
+              "config"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 1024
+        },
+        "objectives": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rto": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            },
+            "rpo": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            }
+          },
+          "required": [],
+          "minProperties": 1
+        },
+        "policies": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workload": {
+              "enum": [
+                "data-only",
+                "trusted-workload"
+              ]
+            },
+            "productionAccess": {
+              "const": "deny"
+            },
+            "requiredCapabilities": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "maxLength": 128
+              },
+              "uniqueItems": true,
+              "maxItems": 64
+            },
+            "maxDuration": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            },
+            "cleanupTimeout": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+              "maxLength": 24
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "maxFiles": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "maxParallel": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "default": 1
+            }
+          },
+          "required": [
+            "workload",
+            "productionAccess",
+            "requiredCapabilities",
+            "maxDuration",
+            "maxBytes",
+            "maxFiles"
+          ]
+        },
+        "cleanup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "strategy": {
+              "const": "always"
+            }
+          },
+          "required": [
+            "strategy"
+          ]
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "json",
+              "junit"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "default": [
+            "json"
+          ]
+        }
+      },
+      "required": [
+        "scope",
+        "sources",
+        "environment",
+        "steps",
+        "checks",
+        "policies",
+        "cleanup"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "data"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "policies": {
+                "properties": {
+                  "workload": {
+                    "const": "data-only"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "const": "application"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "policies": {
+                "properties": {
+                  "workload": {
+                    "const": "trusted-workload"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "checks": {
+              "contains": {
+                "type": "object",
+                "anyOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "required"
+                      ]
+                    }
+                  },
+                  {
+                    "properties": {
+                      "required": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "required"
+                    ]
+                  }
+                ]
+              },
+              "minContains": 1
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ]
+}

@@ -33,9 +33,9 @@ func invalid(format string, args ...any) error {
 	return &spec.Error{Code: spec.CodeConfigInvalid, Message: fmt.Sprintf(format, args...), Stage: "validate"}
 }
 
-// Decode parses one plan. Files named *.json are read as JSON and everything
-// else as YAML 1.2.
-func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
+func isJSON(name string) bool { return strings.EqualFold(filepath.Ext(name), ".json") }
+
+func parsePlan(name string, data []byte) (map[string]any, error) {
 	if len(data) > MaxPlanBytes {
 		return nil, invalid("the plan is larger than %d bytes", MaxPlanBytes)
 	}
@@ -43,7 +43,7 @@ func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
 		return nil, invalid("the plan is not valid UTF-8")
 	}
 	parse := parseYAML
-	if strings.EqualFold(filepath.Ext(name), ".json") {
+	if isJSON(name) {
 		parse = parseJSON
 	}
 	tree, err := parse(data)
@@ -54,15 +54,38 @@ func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
 	if !ok {
 		return nil, invalid("the plan must be a mapping")
 	}
-	if v, ok := top["apiVersion"].(string); ok && v != spec.APIVersion {
-		return nil, &spec.Error{Code: spec.CodeVersionUnsupported, Stage: "validate",
-			Message: "this version of Thawtest only reads plans with apiVersion " + spec.APIVersion}
+	return top, nil
+}
+
+// planSchemas lists the versions that can be run. An older plan keeps its
+// apiVersion and its meaning, and with them its digest.
+var planSchemas = map[string]string{spec.APIVersion: schemas.Plan, spec.APIVersionV1Alpha1: schemas.PlanV1Alpha1}
+
+func unsupported(message string) error {
+	return &spec.Error{Code: spec.CodeVersionUnsupported, Message: message, Stage: "validate"}
+}
+
+// Decode parses one plan. Files named *.json are read as JSON and everything
+// else as YAML 1.2.
+func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
+	tree, err := parsePlan(name, data)
+	if err != nil {
+		return nil, err
+	}
+	schema := schemas.Plan
+	if v, ok := tree["apiVersion"].(string); ok {
+		if schema, ok = planSchemas[v]; !ok {
+			if v == rehearseV1Alpha1 {
+				return nil, unsupported("the plan was written for " + v + "; change it with: thawtest migrate --write -f FILE")
+			}
+			return nil, unsupported("this version of Thawtest reads plans with apiVersion " + spec.APIVersion + " or " + spec.APIVersionV1Alpha1 + "; a newer plan needs a newer version")
+		}
 	}
 	doc, err := json.Marshal(tree)
 	if err != nil {
 		return nil, invalid("the plan cannot be represented as JSON")
 	}
-	if err := schemas.Validate(schemas.Plan, doc); err != nil {
+	if err := schemas.Validate(schema, doc); err != nil {
 		return nil, invalid("%s", err)
 	}
 	var plan spec.RecoveryPlan

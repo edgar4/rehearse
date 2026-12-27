@@ -19,19 +19,24 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
-//go:embed v1alpha1/*.json
+//go:embed v1alpha1/*.json v1alpha2/*.json
 var files embed.FS
 
 const (
-	Plan           = "recovery-plan.schema.json"
-	Report         = "report.schema.json"
-	Manifest       = "adapter-manifest.schema.json"
-	SourceMetadata = "source-metadata.schema.json"
+	Plan           = "v1alpha2/recovery-plan.schema.json"
+	Report         = "v1alpha2/report.schema.json"
+	Manifest       = "v1alpha2/adapter-manifest.schema.json"
+	SourceMetadata = "v1alpha2/source-metadata.schema.json"
+	BuiltinConfigs = "v1alpha2/builtin-configs.json"
+
+	// Released versions never change.
+	PlanV1Alpha1   = "v1alpha1/recovery-plan.schema.json"
+	ReportV1Alpha1 = "v1alpha1/report.schema.json"
 )
 
 // Bytes returns one embedded document by file name.
 func Bytes(name string) ([]byte, error) {
-	return fs.ReadFile(files, "v1alpha1/"+name)
+	return fs.ReadFile(files, name)
 }
 
 var (

@@ -43,7 +43,7 @@ thawtest report RUN_ID
 thawtest report RUN_ID --format junit
 ```
 
-The JSON report follows a published [schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems. With `outputs: [junit]` in the plan, every run also writes it to `runs/RUN_ID/junit.xml` in the state directory and prints the path to stderr.
+The JSON report follows a published [schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems. With `outputs: [junit]` in the plan, every run also writes it to `runs/RUN_ID/junit.xml` in the state directory and prints the path to stderr.
 
 Messages are fixed strings. Restored content, secrets, host paths and entry names of archives are never included. The only exception is the checksum that `file.sha256` records with `recordActual: true`.
 

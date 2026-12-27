@@ -7,8 +7,9 @@ package spec
 import "encoding/json"
 
 const (
-	APIVersion = "thawtest/v1alpha1"
-	PlanKind   = "RecoveryPlan"
+	APIVersion         = "thawtest/v1alpha2"
+	APIVersionV1Alpha1 = "thawtest/v1alpha1"
+	PlanKind           = "RecoveryPlan"
 
 	ScopeData        = "data"
 	ScopeApplication = "application"
