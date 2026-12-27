@@ -111,14 +111,22 @@ func (c *cli) plansAdd(args []string) error {
 	var file, stateDir string
 	var s service.Schedule
 	var a approvals
+	unscheduled := false
 	if _, err := c.parse("plans add", args, 0, func(fs *flag.FlagSet) {
 		fileFlag(fs, &file)
 		stateFlag(fs, &stateDir)
 		a.flags(fs)
-		fs.StringVar(&s.Cron, "schedule", "", "run at these times while the daemon runs: `\"MINUTE HOUR DAY MONTH WEEKDAY\"`")
-		fs.StringVar(&s.Timezone, "timezone", "UTC", "`zone` of the schedule, for example Europe/Berlin")
+		fs.StringVar(&s.Cron, "schedule", "", "run at these times while the daemon runs: `\"MINUTE HOUR DAY MONTH WEEKDAY\"`; without it, a plan keeps the schedule it has")
+		fs.StringVar(&s.Timezone, "timezone", "", "`zone` of the schedule, for example Europe/Berlin (default UTC)")
+		fs.BoolVar(&unscheduled, "no-schedule", false, "remove the schedule that the plan has")
 	}); err != nil {
 		return err
+	}
+	if s.Cron == "" && s.Timezone != "" {
+		return usageError("--timezone needs --schedule")
+	}
+	if s.Cron != "" && unscheduled {
+		return usageError("--schedule and --no-schedule exclude each other")
 	}
 	file, err := filepath.Abs(file)
 	if err != nil {
@@ -132,23 +140,40 @@ func (c *cli) plansAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := engine.Admit(p, host); err != nil {
+		return err
+	}
 	store, _, err := openStore(stateDir)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 	var schedule *service.Schedule
-	if s.Cron != "" {
-		s.Enabled = true
+	if s.Cron != "" || unscheduled {
+		s.Enabled = s.Cron != ""
 		schedule = &s
 	}
-	if err := (service.Plans{Store: store}).Register(p, file, host.Approvals, schedule, time.Now()); err != nil {
+	r, err := (service.Plans{Store: store}).Register(p, file, host.Approvals, schedule, time.Now())
+	if err != nil {
 		return err
 	}
 	c.warn(p)
-	fmt.Fprintf(c.stdout, "Registered %s with these approvals. If the plan or a plugin it uses changes, register it again.\n", p.Recovery.Metadata.Name)
+	fmt.Fprintf(c.stdout, "Registered %s with these approvals. If the plan or a plugin it uses changes, register it again.\n", r.ID)
+	switch next := r.Schedule.Next(time.Now()); {
+	case r.Schedule == nil:
+		fmt.Fprintln(c.stdout, "It has no schedule.")
+	case next.IsZero():
+		fmt.Fprintf(c.stdout, "Its schedule %s is turned off.\n", scheduleText(r.Schedule))
+	default:
+		fmt.Fprintf(c.stdout, "Schedule: %s, next on %s while the daemon runs.\n", scheduleText(r.Schedule), next.Format(minuteFormat))
+	}
+	fmt.Fprintf(c.stdout, "Test it now: thawtest plans run %s\n", r.ID)
 	return nil
 }
+
+const minuteFormat = "2006-01-02 15:04 MST"
+
+func scheduleText(s *service.Schedule) string { return s.Cron + " " + s.Timezone }
 
 func (c *cli) plansList(args []string) error {
 	var stateDir, format string
@@ -175,7 +200,7 @@ func (c *cli) plansList(args []string) error {
 	for _, p := range plans {
 		when := "none"
 		if p.Schedule != nil {
-			when = p.Schedule.Cron + " " + p.Schedule.Timezone
+			when = scheduleText(p.Schedule)
 			if !p.Schedule.Enabled {
 				when += " (off)"
 			}
@@ -203,6 +228,71 @@ func (c *cli) plansRemove(args []string) error {
 	return nil
 }
 
+// status is for a monitor that notices when the daemon itself is gone.
+func (c *cli) status(args []string) error {
+	var stateDir, format string
+	var maxAge time.Duration
+	if _, err := c.parse("status", args, 0, func(fs *flag.FlagSet) {
+		stateFlag(fs, &stateDir)
+		formatFlag(fs, &format)
+		fs.DurationVar(&maxAge, "max-age", 0, "also fail if the last passed run of a plan is older than this `time`, for example 26h")
+	}); err != nil {
+		return err
+	}
+	if err := checkFormat(format); err != nil {
+		return err
+	}
+	if maxAge < 0 {
+		return usageError("--max-age must not be negative")
+	}
+	e, err := c.openEngine(stateDir)
+	if err != nil {
+		return err
+	}
+	defer e.Store.Close()
+	dir, err := stateDirOr(stateDir)
+	if err != nil {
+		return err
+	}
+	list, err := (&service.Service{Engine: e, Plans: service.Plans{Store: e.Store}, Now: time.Now, Load: c.loader(e, dir)}).Health(maxAge)
+	if err != nil {
+		return err
+	}
+	if format == "json" {
+		if err := writeJSON(c.stdout, list); err != nil {
+			return err
+		}
+	} else if len(list) == 0 {
+		fmt.Fprintln(c.stdout, "No plan is registered. Register one: thawtest plans add")
+	}
+	bad := len(list) == 0
+	for _, h := range list {
+		bad = bad || !h.OK
+		if format == "json" {
+			continue
+		}
+		state, passed := "OK", "never"
+		if !h.OK {
+			state = "PROBLEM"
+		}
+		if h.LastPassed != nil {
+			passed = h.LastPassed.Format(minuteFormat)
+		}
+		fmt.Fprintf(c.stdout, "%s: %s, last passed: %s", h.Plan, state, passed)
+		if h.NextRun != nil {
+			fmt.Fprintf(c.stdout, ", next run: %s", h.NextRun.Format(minuteFormat))
+		}
+		fmt.Fprintln(c.stdout)
+		for _, p := range h.Problems {
+			fmt.Fprintf(c.stdout, "  %s\n", p)
+		}
+	}
+	if bad {
+		return exitError(1)
+	}
+	return nil
+}
+
 func (c *cli) serve(args []string) error  { return c.service("serve", "127.0.0.1:7331", args) }
 func (c *cli) daemon(args []string) error { return c.service("daemon", "", args) }
 
@@ -226,20 +316,13 @@ func (c *cli) service(name, listen string, args []string) error {
 		return usageError("--notify-secret and --notify-always need --notify")
 	}
 	log := c.log()
-	var notifier *service.Notifier
-	if notify != "" {
-		var secret []byte
-		if secretFile != "" {
-			b, err := os.ReadFile(secretFile)
-			if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-				return usageError("the file of --notify-secret cannot be read or is empty")
-			}
-			secret = []byte(strings.TrimSpace(string(b)))
+	var secret []byte
+	if secretFile != "" {
+		b, err := os.ReadFile(secretFile)
+		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+			return usageError("the file of --notify-secret cannot be read or is empty")
 		}
-		var err error
-		if notifier, err = service.NewNotifier(notify, always, secret, log); err != nil {
-			return err
-		}
+		secret = []byte(strings.TrimSpace(string(b)))
 	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {
@@ -260,6 +343,13 @@ func (c *cli) service(name, listen string, args []string) error {
 	defer only.Close()
 	if err := service.Forget(e.Store); err != nil {
 		return err
+	}
+	var notifier *service.Notifier
+	if notify != "" {
+		if notifier, err = service.NewNotifier(notify, always, secret, e.Store, log); err != nil {
+			return err
+		}
+		notifier.Start()
 	}
 
 	s := &service.Service{Engine: e, Plans: service.Plans{Store: e.Store}, Notify: notifier, Now: time.Now, Log: log,

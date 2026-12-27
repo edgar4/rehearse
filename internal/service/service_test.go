@@ -13,7 +13,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -119,7 +121,7 @@ func (l *lab) register(s *Schedule) {
 		l.t.Fatal(err)
 	}
 	l.id = p.Recovery.Metadata.Name
-	if err := l.Plans.Register(p, l.file(), policy.Approvals{SourceRoots: []string{filepath.Join(l.dir, "fixtures")}}, s, l.now); err != nil {
+	if _, err := l.Plans.Register(p, l.file(), policy.Approvals{SourceRoots: []string{filepath.Join(l.dir, "fixtures")}}, s, l.now); err != nil {
 		l.t.Fatal(err)
 	}
 }
@@ -605,35 +607,239 @@ func TestOnlyThisMachineIsServed(t *testing.T) {
 	}
 }
 
-func TestNotifications(t *testing.T) {
-	var bodies, signatures []string
-	fail := 1
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail > 0 {
-			fail--
+type inbox struct {
+	*httptest.Server
+	mu         sync.Mutex
+	down       bool
+	bodies     []string
+	signatures []string
+}
+
+func newInbox(t *testing.T) *inbox {
+	in := &inbox{}
+	in.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		if in.down {
 			w.WriteHeader(500)
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
-		bodies, signatures = append(bodies, string(b)), append(signatures, r.Header.Get("X-Thawtest-Signature"))
+		in.bodies, in.signatures = append(in.bodies, string(b)), append(in.signatures, r.Header.Get("X-Thawtest-Signature"))
 	}))
-	defer srv.Close()
-	n, err := NewNotifier(srv.URL, false, []byte("secret"), slog.New(slog.DiscardHandler))
+	t.Cleanup(in.Close)
+	return in
+}
+
+func (in *inbox) set(down bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.down = down
+}
+
+// notifier makes the service report to the inbox, as after a restart.
+func (l *lab) notifier(in *inbox, always bool) *Notifier {
+	l.t.Helper()
+	n, err := NewNotifier(in.URL, always, []byte("secret"), l.Plans.Store, slog.New(slog.DiscardHandler))
 	if err != nil {
-		t.Fatal(err)
+		l.t.Fatal(err)
 	}
-	n.pause = 0
-	n.send(&spec.Report{ExitCode: 0})
-	if len(bodies) != 0 {
-		t.Error("a passed run was sent")
+	n.pause = time.Millisecond
+	n.Start()
+	return n
+}
+
+func (l *lab) pendingFiles() int {
+	names, err := l.Plans.Store.FileNames("notifications")
+	if err != nil {
+		l.t.Fatal(err)
 	}
-	n.send(&spec.Report{ExitCode: 1, Outcome: spec.OutcomeFailed, Checks: []spec.TaskResult{{Message: "canary"}}})
-	if len(bodies) != 1 || !strings.Contains(bodies[0], `"outcome":"failed"`) || strings.Contains(bodies[0], "canary") || !strings.HasPrefix(signatures[0], "sha256=") {
-		t.Errorf("%v %v", bodies, signatures)
+	return len(names)
+}
+
+func TestNotifications(t *testing.T) {
+	l, in := newLab(t), newInbox(t)
+	failed := &spec.Report{ExitCode: 1, Outcome: spec.OutcomeFailed, Checks: []spec.TaskResult{{Message: "canary"}}}
+
+	in.set(true)
+	n := l.notifier(in, false)
+	n.begin("run-a", "p")
+	n.finish("run-a", "p", &spec.Report{}, nil)
+	n.begin("run-b", "p")
+	n.finish("run-b", "p", failed, nil)
+	n.begin("run-c", "p")
+	n.close()
+	if got := l.pendingFiles(); len(in.bodies) != 0 || got != 2 {
+		t.Fatalf("%d waiting, sent %v", got, in.bodies)
 	}
+
+	in.set(false)
+	l.notifier(in, false).close()
+	if len(in.bodies) != 2 || l.pendingFiles() != 0 {
+		t.Fatalf("%d waiting, sent %v", l.pendingFiles(), in.bodies)
+	}
+	all := strings.Join(in.bodies, "\n")
+	for _, want := range []string{`"id":"run-b"`, `"outcome":"failed"`, `"id":"run-c"`, `"outcome":"not-run"`, `"reason":"no-report"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("%s is missing in %s", want, all)
+		}
+	}
+	if strings.Contains(all, "canary") || !strings.HasPrefix(in.signatures[0], "sha256=") {
+		t.Errorf("%s %v", all, in.signatures)
+	}
+
+	old, _ := json.Marshal(pending{Plan: "p", Since: time.Now().Add(-8 * 24 * time.Hour), Body: json.RawMessage(`{}`)})
+	l.Plans.Store.WriteFile("notifications/old.json", old)
+	l.Plans.Store.WriteFile("notifications/bad.json", []byte("{"))
+	in.set(true)
+	l.notifier(in, false).close()
+	if got := l.pendingFiles(); got != 0 {
+		t.Errorf("%d notification(s) are kept for ever", got)
+	}
+
 	for _, u := range []string{"http://example.com/x", "ftp://example.com", "https://user:pw@example.com", "x"} {
-		if _, err := NewNotifier(u, false, nil, nil); err == nil {
+		if _, err := NewNotifier(u, false, nil, nil, nil); err == nil {
 			t.Errorf("%s was accepted", u)
 		}
 	}
+}
+
+func TestRunsThatDidNotStartAreReported(t *testing.T) {
+	l, in := newLab(t), newInbox(t)
+	l.Notify = l.notifier(in, false)
+	added := at(t, "2026-05-04T12:00:00Z")
+	l.now = added
+	l.register(&Schedule{Cron: "0 3 * * *", Timezone: "UTC", Enabled: true})
+	expect := func(result, due string) {
+		t.Helper()
+		if o, err := l.Plans.last(l.id); err != nil || o.Result != result || !o.At.Equal(at(t, due)) {
+			t.Errorf("recorded %+v, %v; want %s at %s", o, err, result, due)
+		}
+	}
+
+	l.missed(added.Add(time.Hour), true)
+	if o, _ := l.Plans.last(l.id); o.Result != "" {
+		t.Errorf("reported before it was due: %+v", o)
+	}
+	l.missed(added.Add(48*time.Hour), true)
+	expect("missed", "2026-05-06T03:00:00Z")
+	l.missed(added.Add(48*time.Hour), true)
+
+	due := at(t, "2026-05-07T03:00:00Z")
+	if got := l.collect(due, nil); len(got) != 1 {
+		t.Fatal(got)
+	}
+	l.missed(due.Add(time.Minute), false)
+	expect("started", "2026-05-07T03:00:00Z")
+	l.missed(due.Add(time.Minute), true)
+	expect("missed", "2026-05-07T03:00:00Z")
+
+	due = due.Add(24 * time.Hour)
+	l.collect(due, []string{l.id})
+	expect("skipped", "2026-05-08T03:00:00Z")
+
+	due = due.Add(24 * time.Hour)
+	text, _ := os.ReadFile(l.file())
+	os.WriteFile(l.file(), bytes.Replace(text, []byte("maxBytes: 1"), []byte("maxBytes: 2"), 1), 0o600)
+	l.collect(due, nil)
+	if !l.scheduled(l.id) {
+		t.Error("a refused plan keeps waiting")
+	}
+	expect("refused", "2026-05-09T03:00:00Z")
+	os.WriteFile(l.file(), text, 0o600)
+
+	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
+	l.collect(due.Add(time.Minute), nil)
+	l.collect(due.Add(2*time.Minute), nil)
+	l.Close()
+	var reasons []string
+	for _, b := range in.bodies {
+		var v notification
+		if err := json.Unmarshal([]byte(b), &v); err != nil || v.Plan != l.id || v.Outcome != "not-run" || v.DueAt.IsZero() || strings.Contains(b, l.dir) {
+			t.Errorf("%s, %v", b, err)
+		}
+		reasons = append(reasons, v.Reason)
+	}
+	slices.Sort(reasons)
+	if want := []string{"damaged", "missed", "missed", "refused", "skipped"}; !slices.Equal(reasons, want) {
+		t.Errorf("reported %v, want %v", reasons, want)
+	}
+}
+
+func TestSchedulesAreKept(t *testing.T) {
+	l := newLab(t)
+	s := &Schedule{Cron: "0 3 * * *", Timezone: "UTC", Enabled: true}
+	first := l.now
+	l.register(s)
+	l.now = first.Add(time.Hour)
+	l.register(nil)
+	r, err := l.Plans.Get(l.id)
+	if err != nil || r.Schedule == nil || *r.Schedule != *s || !r.ScheduledAt.Equal(first) || !r.AddedAt.Equal(l.now) {
+		t.Errorf("%+v, %v", r, err)
+	}
+	changed := *s
+	changed.Cron = "0 4 * * *"
+	l.register(&changed)
+	if r, _ = l.Plans.Get(l.id); !r.ScheduledAt.Equal(l.now) {
+		t.Errorf("a changed schedule counts from %s", r.ScheduledAt)
+	}
+	l.register(&Schedule{})
+	if r, _ = l.Plans.Get(l.id); r.Schedule != nil {
+		t.Errorf("not removed: %+v", r.Schedule)
+	}
+	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
+	p, _ := l.Load(l.file())
+	if _, err := l.Plans.Register(p, l.file(), policy.Approvals{}, nil, l.now); err == nil {
+		t.Error("the schedule of a damaged registration was dropped silently")
+	}
+	l.register(s)
+}
+
+func TestHealth(t *testing.T) {
+	l := newLab(t)
+	check := func(maxAge time.Duration, want ...string) {
+		t.Helper()
+		got, err := l.Health(maxAge)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		if h := got[0]; h.OK != (len(want) == 0) || len(h.Problems) != len(want) {
+			t.Errorf("problems %q, want %q", h.Problems, want)
+		} else {
+			for i, w := range want {
+				if !strings.Contains(h.Problems[i], w) {
+					t.Errorf("problem %q, want %q", h.Problems[i], w)
+				}
+			}
+		}
+	}
+	check(0, "no run has passed yet")
+	if _, err := l.Start(l.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	l.wait()
+	check(time.Hour)
+	l.register(&Schedule{Cron: "0 3 * * *", Timezone: "UTC", Enabled: true})
+	check(0)
+	l.now = l.now.Add(26 * time.Hour)
+	check(25*time.Hour, "in the last 25h", "last due")
+
+	l.now = time.Now()
+	text, _ := os.ReadFile(l.file())
+	os.WriteFile(l.file(), append(text, "\nnonsense: 1\n"...), 0o600)
+	check(0, "it cannot run")
+	os.WriteFile(l.file(), text, 0o600)
+
+	l.hold = make(chan struct{})
+	id, err := l.Start(l.id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	l.Cancel(id)
+	l.wait()
+	check(0, "the last run ended as")
+
+	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
+	check(0, "damaged")
 }

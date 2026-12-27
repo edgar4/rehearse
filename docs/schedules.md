@@ -1,6 +1,6 @@
 ---
 title: Schedules and API
-description: Cron schedules, the local dashboard and REST API, webhooks and Prometheus metrics.
+description: Cron schedules, status for monitoring, the local dashboard and REST API, webhooks and Prometheus metrics.
 ---
 
 # Schedules and API
@@ -12,7 +12,7 @@ thawtest plans add --allow-source-root /backups --schedule "30 3 * * *" --timezo
 thawtest daemon --listen 127.0.0.1:7331
 ```
 
-`plans add` stores the plan's path and digest together with the approvals. If the plan or a plugin changes, the plan is blocked until it is registered again. `thawtest plans run NAME` runs it once without the service.
+`plans add` stores the plan's path and digest together with the approvals, and refuses a plan that needs an approval you did not give. If the plan or a plugin changes, the plan is blocked until it is registered again. It then keeps its schedule, unless you pass `--schedule` or `--no-schedule`. `thawtest plans run NAME` runs it once without the service, which also tests files, credentials and Docker.
 
 `daemon` runs the scheduler in the foreground, and serves the dashboard and API only with `--listen`. `serve` does the opposite: dashboard and API, no scheduler. Use systemd, launchd or similar to keep the daemon running.
 
@@ -22,7 +22,24 @@ Five-field cron expressions (minute, hour, day of month, month, day of week) in 
 
 - **DST:** local times that do not exist are skipped; local times that occur twice fire once.
 - **Overlap:** a run is skipped while the previous one of the same plan is active.
-- **Missed runs:** there is no catch-up after downtime.
+- **Missed runs:** there is no catch-up after downtime. The latest one of each plan is recorded as missed, and reported, once the daemon runs again.
+
+## Status
+
+`thawtest status` tells for every registered plan when it last passed, when it is next due and what is wrong. It exits with 0 only if at least one plan is registered and every plan:
+
+- can run, so neither the plan nor its plugins have changed
+- passed in its last finished run
+- passed since its schedule was last due, with one hour of grace
+- passed within `--max-age`, if given
+
+Otherwise it exits with 1. It reads the stored runs and does not need the daemon, so a monitoring system or cron can call it to notice that the daemon itself has stopped:
+
+```sh
+thawtest status --max-age 26h
+```
+
+`--format json` prints the same as a list.
 
 ## Access
 
@@ -55,7 +72,19 @@ Plans cannot be registered through the API, because that would allow a web page 
 
 ## Webhooks
 
-`--notify URL` posts a JSON object with `runId`, `plan`, `outcome`, `exitCode`, `cleanup`, `startedAt` and `finishedAt` for every run that did not pass. `--notify-always` includes passed runs. HTTPS is required except on loopback. Delivery is attempted three times.
+`--notify URL` posts a JSON object with `id`, `runId`, `plan`, `outcome`, `exitCode`, `cleanup`, `startedAt` and `finishedAt` for every run of the service that did not pass. `--notify-always` includes passed runs. HTTPS is required except on loopback.
+
+If there is no result, `outcome` is `not-run` and `reason` tells why. An error code follows in `code` if there is one, and scheduled runs have `dueAt` instead of the times of the run:
+
+| `reason` | Meaning |
+|---|---|
+| `refused` | the scheduled run could not start, for example because the plan was changed |
+| `skipped` | the previous run of the plan was still active |
+| `missed` | the daemon or the machine was not running |
+| `damaged` | the registration cannot be read, so its schedule is not known |
+| `no-report` | the run began, but its report could not be stored |
+
+A notification stays in the state directory until the receiver answers with a 2xx status. It is repeated after 2 seconds, then at growing intervals of up to 10 minutes, also after a restart, and given up after 7 days. The same one can arrive twice; `id` identifies it.
 
 With `--notify-secret FILE`, the header `X-Thawtest-Signature` contains `sha256=` and the hex HMAC-SHA256 of the body.
 

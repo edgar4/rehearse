@@ -22,7 +22,7 @@ var assets embed.FS
 var marks = map[string]string{
 	"passed": "✓", "completed": "✓", "ready": "✓", "satisfied": "✓", "started": "✓",
 	"failed": "✕", "error": "!", "violation": "!", "incomplete": "!", "damaged": "!", "refused": "!", "overdue": "!", "blocked": "!",
-	"inconclusive": "?", "unknown": "?", "skipped": "–", "cancelled": "■", "active": "…",
+	"inconclusive": "?", "unknown": "?", "skipped": "–", "missed": "!", "cancelled": "■", "active": "…",
 }
 
 type badge struct{ Mark, Text, Class string }

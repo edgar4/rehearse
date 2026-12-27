@@ -166,7 +166,7 @@ func decode(r *http.Request, v any) error {
 }
 
 func (s *Server) setSchedule(id string, x Schedule) error {
-	return s.Service.Plans.SetSchedule(id, x)
+	return s.Service.Plans.SetSchedule(id, x, s.Service.Now())
 }
 
 type planView struct {
@@ -201,7 +201,7 @@ type scheduleView struct {
 
 func (s *Server) view(p Registered, runs []history.Entry) planView {
 	v := planView{ID: p.ID, SHA256: p.SHA256, Status: "ready", Schedule: s.scheduleView(p)}
-	since := p.AddedAt
+	since := p.scheduledSince()
 	for i := range runs {
 		if runs[i].Plan != p.ID {
 			continue
@@ -290,10 +290,8 @@ func (s *Server) scheduleView(p Registered) *scheduleView {
 	if o, err := s.Service.Plans.last(p.ID); err == nil && o.Key != "" {
 		v.Last = &o
 	}
-	if c, err := parseCron(p.Schedule.Cron, p.Schedule.Timezone); err == nil && p.Schedule.Enabled {
-		if next := c.next(s.Service.Now()); !next.IsZero() {
-			v.Next = &next
-		}
+	if next := p.Schedule.Next(s.Service.Now()).UTC(); !next.IsZero() {
+		v.Next = &next
 	}
 	return v
 }

@@ -35,7 +35,7 @@ code, pre { font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wr
 pre { padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); white-space: pre-wrap; }
 .badge { display: inline-block; white-space: nowrap; font-weight: 600; }
 .passed, .completed, .ready, .satisfied, .started { color: var(--good); }
-.failed, .error, .violation, .incomplete, .damaged, .refused, .overdue, .blocked { color: var(--bad); }
+.failed, .error, .violation, .incomplete, .damaged, .refused, .missed, .overdue, .blocked { color: var(--bad); }
 .inconclusive, .unknown, .skipped, .cancelled { color: var(--warn); }
 .result { font-size: 20px; }
 .result .dim { font-size: 16px; }

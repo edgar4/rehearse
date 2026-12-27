@@ -2,6 +2,26 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## Unreleased
+
+### Added
+
+- `thawtest status` tells whether every registered plan passed lately, with an exit code for monitoring. It does not need the daemon.
+- Notifications about scheduled runs that were refused, skipped or missed, and about runs without a report. They have the outcome `not-run`.
+- Notifications have an `id`.
+- `plans add --no-schedule` removes a schedule.
+
+### Changed
+
+- `plans add` keeps the schedule of a plan that is registered again, and shows when it is next due. Before, it removed the schedule without saying so.
+- `plans add` refuses a plan that needs an approval you did not give. Before, only the run failed.
+- `plans add --timezone` needs `--schedule`.
+- Notifications are kept until they are delivered, for up to 7 days and across restarts. Before, they were lost after three attempts.
+
+### Fixed
+
+- The daemon no longer logs a clock jump when a run ends while another plan is waiting.
+
 ## 0.1.0-alpha.3 (2026-12-27)
 
 ### Added
