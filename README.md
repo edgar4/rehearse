@@ -54,7 +54,9 @@ thawtest init --backup /backups/site.tar.gz
 thawtest run --allow-source-root /backups
 ```
 
-The first command writes a plan, `thawtest.yaml`. Add the files that matter to you, and keep it with your code. [Get started](docs/start.md) shows how.
+The first command writes a plan, `thawtest.yaml`. Add what matters to you, and keep it with your code.
+
+It works the same for a dump of a PostgreSQL, MySQL or MariaDB database. That needs Docker, and `init` tells you which image to fetch first. [Get started](docs/start.md) shows how.
 
 ## What it can test
 

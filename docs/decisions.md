@@ -52,6 +52,7 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 024 | Several sources have a common RPO if the plan limits the time between their recovery points (`objectives.skew`). Extends ADR 014. Accepted on 2026-12-27 | few systems can prove a common snapshot, but the distance can always be measured | the spread is reported on its own and is no proof of consistency |
 | 025 | Rehearsals on several machines start registered plans through the installed `ssh` and collect their reports. Accepted on 2026-12-27 | no agent, port, account or certificate of our own; approvals stay where the backups are | a member is one complete run, so members cannot connect to each other; a report from another machine is a statement of that machine |
 | 026 | Scheduled runs that did not happen are recorded and reported, but not made up for. Notifications are stored until they are delivered. Accepted on 2026-12-27 | silence must not look like success | delivery is at least once, so receivers use `id`; only `thawtest status`, called from outside, notices that the daemon is gone |
+| 027 | `init` chooses the image for a database dump from a list of official images in the program, pinned by digest. Accepted on 2026-12-27 | a plan needs a digest, and `init` must work without network access or a registry | every release has to update the list; dumps from newer servers are refused |
 
 ## Name, licence and scope
 

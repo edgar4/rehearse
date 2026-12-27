@@ -5,7 +5,7 @@ description: Schema, adapters, policies, objectives and approvals of a Thawtest 
 
 # Plan reference
 
-A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml), [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) and [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml), which has several data stores. To run plans on several machines as one test, see [rehearsals](machines.md).
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one for an archive or a database dump. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml), [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) and [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml), which has several data stores. To run plans on several machines as one test, see [rehearsals](machines.md).
 
 `thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest and the execution order. Neither opens a source.
 

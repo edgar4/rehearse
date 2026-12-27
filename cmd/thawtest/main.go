@@ -33,7 +33,7 @@ type command struct {
 
 var commands = []command{
 	{"demo", "[--state-dir DIR]", "try it with a small made-up backup", (*cli).demo},
-	{"init", "[--backup FILE.tar.gz] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
+	{"init", "[--backup FILE] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
 	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
 	{"migrate", "[-f FILE] [--write]", "change a plan to the newest plan version", (*cli).migrate},
 	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},

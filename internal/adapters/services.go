@@ -14,11 +14,13 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/dump"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
@@ -32,6 +34,7 @@ const (
 
 	maxHTTPResponse = 1 << 20
 	maxSQLResult    = 64 << 10
+	maxSchema       = 64 << 20
 
 	// reader is a database role that may look at everything and change nothing.
 	reader = "thawtest_reader"
@@ -146,11 +149,11 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err != nil {
 		return err
 	}
-	dump, err := openInput(ctx, req.Workspace, cfg.Source, cfg.File, cfg.Format == "sql.gz")
+	in, err := openInput(ctx, req.Workspace, cfg.Source, cfg.File, cfg.Format == "sql.gz")
 	if err != nil {
 		return err
 	}
-	defer dump.Close()
+	defer in.Close()
 
 	const socket = "/var/run/postgresql"
 	if err := rt.StartService(ctx, stored(sdk.Service{
@@ -170,21 +173,53 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 	}
 
 	psql := []string{"psql", "--username", "postgres", "--dbname", cfg.Database, "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1"}
+	named, err := openInput(ctx, req.Workspace, cfg.Source, cfg.File, cfg.Format == "sql.gz")
+	if err != nil {
+		return err
+	}
+	defer named.Close()
+	if err := createRoles(ctx, rt, psql, cfg.Service, named, cfg.Format == "custom"); err != nil {
+		return err
+	}
 	load := append(psql, "--single-transaction", "--output", "/dev/null")
 	if cfg.Format == "custom" {
 		load = []string{"pg_restore", "--username", "postgres", "--dbname", cfg.Database, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges"}
 	}
-	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, Command: load, Stdin: dump, MaxOutput: maxSQLResult})
-	if err = errors.Join(err, dump.failure()); err != nil {
+	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, Command: load, Stdin: in, MaxOutput: maxSQLResult})
+	if err = errors.Join(err, in.failure()); err != nil {
 		return err
 	}
 	if res.ExitCode != 0 {
 		return spec.NewError(spec.CodeIntegrityMismatch, "PostgreSQL could not restore the dump")
 	}
 	res, err = rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, MaxOutput: maxSQLResult,
-		Command: append(psql, "--command", "CREATE ROLE "+reader+" LOGIN; GRANT pg_read_all_data TO "+reader)})
+		Command: append(psql, "--command", "CREATE ROLE "+reader+" LOGIN BYPASSRLS; GRANT pg_read_all_data TO "+reader)})
 	if err == nil && res.ExitCode != 0 {
 		err = spec.NewError(spec.CodeAdapterError, "the read-only role for checks could not be created")
+	}
+	return err
+}
+
+// createRoles adds what an empty server lacks: the owners and grantees that the
+// dump names. None of them can log in.
+func createRoles(ctx context.Context, rt sdk.Runtime, psql []string, service string, in io.Reader, custom bool) error {
+	if custom {
+		// Only access policies still name roles. If this fails, so does the restore.
+		res, err := rt.Exec(ctx, sdk.ExecRequest{Service: service, Stdin: in, MaxOutput: maxSchema,
+			Command: []string{"pg_restore", "--schema-only", "--no-owner", "--no-privileges", "--file", "-"}})
+		if err != nil {
+			return err
+		}
+		in = bytes.NewReader(res.Stdout)
+	}
+	roles := dump.Roles(in)
+	if err := ctx.Err(); err != nil || len(roles) == 0 {
+		return err
+	}
+	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: service, MaxOutput: maxSQLResult,
+		Command: slices.Concat(psql, []string{"--command", "CREATE ROLE " + strings.Join(roles, "; CREATE ROLE ")})})
+	if err == nil && res.ExitCode != 0 {
+		err = spec.NewError(spec.CodeAdapterError, "the roles that the dump names could not be created")
 	}
 	return err
 }
