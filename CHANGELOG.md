@@ -2,7 +2,7 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.6 (2026-12-27)
 
 ### Added
 

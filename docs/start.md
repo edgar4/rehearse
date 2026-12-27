@@ -14,9 +14,9 @@ Set `system` to `darwin_arm64` (Mac with Apple silicon), `darwin_amd64` (Mac wit
 
 ```sh
 system=darwin_arm64
-curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.5/thawtest_0.1.0-alpha.5_$system.tar.gz | tar xz
+curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.6/thawtest_0.1.0-alpha.6_$system.tar.gz | tar xz
 sudo mkdir -p /usr/local/bin
-sudo mv thawtest_0.1.0-alpha.5_$system/thawtest /usr/local/bin/
+sudo mv thawtest_0.1.0-alpha.6_$system/thawtest /usr/local/bin/
 ```
 
 On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/thawtest/releases) and put `thawtest.exe` into a folder on your `PATH`.
