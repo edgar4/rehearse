@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/edgar4/thawtest/pkg/spec"
@@ -35,6 +37,27 @@ func TestReleasedSchemasNeverChange(t *testing.T) {
 		}
 		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
 			t.Errorf("%s was changed after its release", name)
+		}
+	}
+}
+
+// Later versions can have more adapters, but no other settings for these.
+func TestReleasedSettingsNeverChange(t *testing.T) {
+	released, err := os.ReadFile("testdata/released/builtin-configs.v1alpha2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := Bytes(BuiltinConfigs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, now map[string]any
+	if err := errors.Join(json.Unmarshal(released, &before), json.Unmarshal(current, &now)); err != nil || len(before) == 0 {
+		t.Fatal(err)
+	}
+	for name := range before {
+		if !reflect.DeepEqual(before[name], now[name]) {
+			t.Errorf("the settings of %s were changed after their release", name)
 		}
 	}
 }

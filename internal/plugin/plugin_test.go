@@ -546,8 +546,12 @@ func TestReinstalledPluginIsNotTheApprovedOne(t *testing.T) {
 
 func TestSamplesAreRegularFiles(t *testing.T) {
 	dir := t.TempDir()
-	if err := exec.Command("mkfifo", filepath.Join(dir, "pipe")).Run(); err != nil {
-		t.Skip("no named pipes here")
+	if runtime.GOOS == "windows" {
+		if err := os.Mkdir(filepath.Join(dir, "pipe"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := exec.Command("mkfifo", filepath.Join(dir, "pipe")).Run(); err != nil {
+		t.Fatal(err)
 	}
 	s := &trialSpace{trial: Trial{Workspace: dir, Artifact: filepath.Join(dir, "pipe")}}
 	if _, err := s.Open("pipe"); spec.CodeOf(err) != spec.CodeUnsafePath {

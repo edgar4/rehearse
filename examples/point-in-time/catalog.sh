@@ -21,13 +21,16 @@ add() {
   ) 9> "$dir/.lock"
 }
 
-# publish writes catalog.json from the newest entries. A catalog can have
-# 100000 at most.
+# publish writes catalog.json from all backups and the newest logs, because a
+# catalog can have 100000 entries at most.
 publish() {
   sync "$dir/catalog.list"
   {
     echo '{"version":"1","backups":['
-    grep '}$' "$dir/catalog.list" | tail -n 50000 | sed '$!s/$/,/'
+    {
+      grep '","type":"[fi].*}$' "$dir/catalog.list" || :
+      grep '","type":"log".*}$' "$dir/catalog.list" | tail -n 50000
+    } | sed '$!s/$/,/'
     echo ']}'
   } > "$dir/.catalog"
   sync "$dir/.catalog"
