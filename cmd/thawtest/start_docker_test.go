@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,9 @@ func TestApplicationFromInit(t *testing.T) {
 		for _, image := range images {
 			t.Run(image.name[:strings.Index(image.name, "@")+15], func(t *testing.T) {
 				t.Parallel()
+				if strings.HasPrefix(image.name, "postgis/") && runtime.GOARCH != "amd64" {
+					t.Skip("the image exists only for amd64")
+				}
 				needImages(t, image.name, busybox)
 				server := containers(t, "run", "--detach", "--rm", "--env", "POSTGRES_HOST_AUTH_METHOD=trust", "--env", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", "--env", "MYSQL_DATABASE=app", image.name)
 				stop := func() { exec.Command("docker", "rm", "--force", "--volumes", server).Run() }
