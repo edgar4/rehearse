@@ -18,6 +18,7 @@ make fuzz                                                 # every fuzz test for 
 make bench                                                # restores 100 MB and 1 GB; needs 3 GB of free disk space
 THAWTEST_BENCH_COLD=1 make bench                          # empties the disk cache before each run; Linux with sudo only
 THAWTEST_TEST_DOCKER=1 go test -run Application ./cmd/thawtest   # needs Docker
+THAWTEST_TEST_DOWNLOAD=1 go test -run Download ./cmd/thawtest    # needs Docker without the images of the example
 ```
 
 The container tests use the images named in `examples/application.yaml`. Pull them first. The tests create only resources with the label of their own run and remove them again.

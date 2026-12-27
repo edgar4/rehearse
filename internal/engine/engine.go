@@ -19,6 +19,7 @@ import (
 	"github.com/edgar4/thawtest/internal/planner"
 	"github.com/edgar4/thawtest/internal/registry"
 	"github.com/edgar4/thawtest/internal/report"
+	"github.com/edgar4/thawtest/internal/workspace"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
@@ -224,7 +225,7 @@ func (r *run) execute(ctx context.Context) {
 			return
 		}
 	}
-	if !r.prepare(ctx) {
+	if !r.prepare(ctx) || !r.fits(ctx) {
 		return
 	}
 	for i, src := range s.Sources {
@@ -334,6 +335,30 @@ func (r *run) discover(ctx context.Context, src spec.Source) bool {
 	}
 	r.evidence.Points = append(r.evidence.Points, public)
 	return r.record(journal.Event{Type: journal.EventPoint, Point: &public})
+}
+
+// fits reports whether the disk has room for the copies of the backups.
+func (r *run) fits(ctx context.Context) bool {
+	w, ok := r.space.(sdk.LocalWorkspace)
+	if !ok {
+		return true
+	}
+	var need uint64
+	for _, p := range r.points {
+		need += uint64(p.SizeBytes)
+	}
+	free, known := workspace.Free(w.Dir())
+	if !known || need <= free {
+		return true
+	}
+	const message = "the disk with the workspace has less free space than the backups need"
+	if runtime.GOOS == "darwin" {
+		// The system can delete caches and snapshots that count as used here.
+		r.Log.Warn(message)
+		return true
+	}
+	r.fail(ctx, spec.NewError(spec.CodeLimitExceeded, message), "fetch", "")
+	return false
 }
 
 func (r *run) prepare(ctx context.Context) bool {

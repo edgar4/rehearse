@@ -2,6 +2,12 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## Unreleased
+
+### Added
+
+- A run ends before it copies anything if the backups are larger than the free disk space. On macOS, which can free space by itself, it only warns.
+
 ## 0.1.0-alpha.5 (2026-12-27)
 
 ### Added

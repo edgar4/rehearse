@@ -78,6 +78,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Download images from their registry after an approval
+        run: go test -v -run DownloadAfterApproval ./cmd/thawtest
+        env:
+          THAWTEST_TEST_DOWNLOAD: "1"
       - name: Fetch the images of the tests by digest
         run: grep -ohE '[a-z/]+@sha256:[0-9a-f]{64}' examples/*.yaml cmd/thawtest/*.go | sort -u | xargs -n 1 docker pull --quiet
       - run: go test -v -run Application ./cmd/thawtest

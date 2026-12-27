@@ -119,7 +119,7 @@ A backup that restored once can be broken tomorrow. Keep the plan in version con
 | `PostgreSQL could not restore the dump` | The dump is damaged, or needs an extension that the image lacks. Name another one with `init --image`. |
 | `an image of the plan is not on this machine` | Run `thawtest run` at a terminal and agree to the download, or use `docker pull`. |
 | `this image does not exist for the processor of this machine` | Test on a machine with another processor, or name another image with `init --image`. |
-| `LIMIT_EXCEEDED` | Raise `maxBytes`, `maxFiles` or, for a database, `storageBytes` in the plan. |
+| `LIMIT_EXCEEDED` | Raise `maxBytes`, `maxFiles` or, for a database, `storageBytes` in the plan. If the message is about free space, free some, or choose a state folder on another disk with `--state-dir`. |
 | `TIMEOUT` | Raise `maxDuration`, or the `timeout` of the step. |
 | `INCONCLUSIVE` | Something could not be determined, often the [age of the backup](plans.md#recovery-point-metadata). |
 
