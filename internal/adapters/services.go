@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 var workload = []string{sdk.CapExecutionScoped, sdk.CapNetworkEgressDeny, sdk.CapLimitsCPU, sdk.CapLimitsMemory}
@@ -34,7 +34,7 @@ const (
 	maxSQLResult    = 64 << 10
 
 	// reader is a database role that may look at everything and change nothing.
-	reader = "rehearse_reader"
+	reader = "thawtest_reader"
 )
 
 func runtimeOf(w sdk.Workspace) (sdk.Runtime, error) {
@@ -98,7 +98,7 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err := rt.StartService(ctx, sdk.Service{
 		Name: cfg.Service, Image: cfg.Image, User: "postgres",
 		Env: map[string]string{
-			"POSTGRES_DB": cfg.Database, "PGDATA": "/var/lib/postgresql/rehearse",
+			"POSTGRES_DB": cfg.Database, "PGDATA": "/var/lib/postgresql/thawtest",
 			// Only services of this run can connect, and nothing in the copy
 			// is worth a password that would have to be stored in the plan.
 			"POSTGRES_HOST_AUTH_METHOD": "trust",
@@ -221,7 +221,7 @@ func get(ctx context.Context, w sdk.Workspace, raw json.RawMessage) (cfg httpCon
 		return cfg, nil, err
 	}
 	request := "GET " + cfg.Path + " HTTP/1.1\r\nHost: " + cfg.Service + ":" + strconv.Itoa(cfg.Port) +
-		"\r\nUser-Agent: rehearse\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+		"\r\nUser-Agent: thawtest\r\nAccept: */*\r\nConnection: close\r\n\r\n"
 	answer, err := rt.Exchange(ctx, cfg.Service, cfg.Port, []byte(request), maxHTTPResponse)
 	if err != nil {
 		return cfg, nil, err

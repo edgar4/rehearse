@@ -30,15 +30,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/adapters"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/adapters"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const (
-	labelRun   = "io.rehearse.run"
-	labelToken = "io.rehearse.token"
-	probeName  = "rehearse-probe"
+	labelRun   = "io.thawtest.run"
+	labelToken = "io.thawtest.token"
+	probeName  = "thawtest-probe"
 
 	// minEngine is the first version that can keep the host's own address out
 	// of a network.

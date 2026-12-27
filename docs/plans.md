@@ -1,13 +1,13 @@
 ---
 title: Plan reference
-description: Schema, adapters, policies, objectives and approvals of a Rehearse recovery plan.
+description: Schema, adapters, policies, objectives and approvals of a Thawtest recovery plan.
 ---
 
 # Plan reference
 
-A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/recovery-plan.schema.json). `rehearse init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/rehearse/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/rehearse/blob/main/examples/application.yaml).
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml).
 
-`rehearse validate` parses and resolves a plan. `rehearse plan` also prints its digest and the execution order. Neither opens a source.
+`thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest and the execution order. Neither opens a source.
 
 ## Parsing
 
@@ -53,7 +53,7 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 
 ## Adapters
 
-`rehearse adapters list` prints the installed adapters, including [plugins](plugins.md). The config schemas of the built-in ones are in [builtin-configs.json](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/builtin-configs.json).
+`thawtest adapters list` prints the installed adapters, including [plugins](plugins.md). The config schemas of the built-in ones are in [builtin-configs.json](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/builtin-configs.json).
 
 | Kind | Adapter | Behaviour |
 |---|---|---|
@@ -72,7 +72,7 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 
 ## Recovery point metadata
 
-The RPO needs the time of the data. Rehearse does not derive it from file timestamps, because copying changes them. With `filesystem`, let the backup job write a sidecar file and name it in `config.metadata`:
+The RPO needs the time of the data. Thawtest does not derive it from file timestamps, because copying changes them. With `filesystem`, let the backup job write a sidecar file and name it in `config.metadata`:
 
 ```json
 {"pointId": "2026-01-31", "recoveredAt": "2026-01-31T02:00:00Z", "sha256": "…"}
@@ -100,7 +100,7 @@ A source that changes between discovery and fetch ends the run with `SOURCE_CHAN
 ```
 
 ```sh
-rehearse run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential backup-reader=reader.json
+thawtest run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential backup-reader=reader.json
 ```
 
 - Requests are path-style and signed with AWS Signature Version 4. HTTPS is required except on loopback. Redirects are not followed and proxy variables are ignored.
@@ -112,7 +112,7 @@ rehearse run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential
 
 ## Approvals
 
-The plan is untrusted input to the host policy. What it needs outside its own workspace has to be granted on the command line, or with `rehearse plans add` for scheduled runs:
+The plan is untrusted input to the host policy. What it needs outside its own workspace has to be granted on the command line, or with `thawtest plans add` for scheduled runs:
 
 | Flag | Grants |
 |---|---|

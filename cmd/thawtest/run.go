@@ -21,14 +21,14 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/engine"
-	"github.com/edgar4/rehearse/internal/history"
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/internal/report"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/engine"
+	"github.com/edgar4/thawtest/internal/history"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/internal/report"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 type list []string
@@ -85,7 +85,7 @@ func interruptible() (context.Context, context.CancelFunc) {
 }
 
 func stateFlag(fs *flag.FlagSet, dir *string) {
-	fs.StringVar(dir, "state-dir", "", "`folder` for run records (default: rehearse in the user data folder)")
+	fs.StringVar(dir, "state-dir", "", "`folder` for run records (default: thawtest in the user data folder)")
 }
 
 func defaultStateDir() (string, error) {
@@ -95,11 +95,11 @@ func defaultStateDir() (string, error) {
 	}
 	switch runtime.GOOS {
 	case "windows":
-		return filepath.Join(cmp.Or(os.Getenv("LocalAppData"), filepath.Join(home, "AppData", "Local")), "rehearse"), nil
+		return filepath.Join(cmp.Or(os.Getenv("LocalAppData"), filepath.Join(home, "AppData", "Local")), "thawtest"), nil
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "rehearse"), nil
+		return filepath.Join(home, "Library", "Application Support", "thawtest"), nil
 	}
-	return filepath.Join(cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "rehearse"), nil
+	return filepath.Join(cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), "thawtest"), nil
 }
 
 func stateDirOr(dir string) (string, error) {
@@ -263,9 +263,9 @@ func summarize(w io.Writer, r *spec.Report) {
 		}
 	}
 	if r.Cleanup.Status == spec.CleanupIncomplete {
-		fmt.Fprintf(w, "\nRestored data is still on this machine. Try: rehearse cleanup %s", r.RunID)
+		fmt.Fprintf(w, "\nRestored data is still on this machine. Try: thawtest cleanup %s", r.RunID)
 	}
-	fmt.Fprintf(w, "\nReport: rehearse report %s\n", r.RunID)
+	fmt.Fprintf(w, "\nReport: thawtest report %s\n", r.RunID)
 }
 
 func (c *cli) report(args []string) error {
@@ -401,7 +401,7 @@ func (c *cli) adapters(args []string) error {
 		return err
 	}
 	if pos[0] != "list" {
-		return usageError("the only action is: rehearse adapters list")
+		return usageError("the only action is: thawtest adapters list")
 	}
 	if err := checkFormat(format); err != nil {
 		return err

@@ -23,12 +23,12 @@ func TestCheckPath(t *testing.T) {
 }
 
 func TestPublicPackagesDoNotImportInternals(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "github.com/edgar4/rehearse/pkg/...").Output()
+	out, err := exec.Command("go", "list", "-deps", "github.com/edgar4/thawtest/pkg/...").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for dep := range strings.FieldsSeq(string(out)) {
-		if strings.HasPrefix(dep, "github.com/edgar4/rehearse/") && !strings.HasPrefix(dep, "github.com/edgar4/rehearse/pkg/") {
+		if strings.HasPrefix(dep, "github.com/edgar4/thawtest/") && !strings.HasPrefix(dep, "github.com/edgar4/thawtest/pkg/") {
 			t.Errorf("pkg depends on %s", dep)
 		}
 	}

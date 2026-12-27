@@ -11,7 +11,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Adapter is an adapter in its own program. Only the functions of its kind

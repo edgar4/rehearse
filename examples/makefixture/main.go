@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
+	"github.com/edgar4/thawtest/internal/fixture"
 )
 
 func main() {

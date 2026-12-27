@@ -20,15 +20,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/workspace"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/workspace"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 var badProgram []byte
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "rehearse-bad-plugin-")
+	dir, err := os.MkdirTemp("", "thawtest-bad-plugin-")
 	if err != nil {
 		panic(err)
 	}
@@ -97,7 +97,7 @@ func TestInstallRefusals(t *testing.T) {
 	t.Parallel()
 	change := func(key string, v any) func(manifest) { return func(m manifest) { m[key] = v } }
 	schema := func(role string) any {
-		return map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "string", "x-rehearse-role": role}}}
+		return map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "string", "x-thawtest-role": role}}}
 	}
 	for name, tt := range map[string]struct {
 		m       manifest
@@ -205,7 +205,7 @@ func space(t *testing.T) *workspace.Workspace {
 }
 
 func TestMisbehavior(t *testing.T) {
-	t.Setenv("REHEARSE_SECRET", "x")
+	t.Setenv("THAWTEST_SECRET", "x")
 	_, a, log := install(t, bad("verify", nil))
 	w := space(t)
 	verify := func(run, mode, note string, timeout time.Duration) error {
@@ -322,7 +322,7 @@ func TestSourceIsCheckedIndependently(t *testing.T) {
 func TestStepOutputFollowsTheRules(t *testing.T) {
 	t.Parallel()
 	m := bad("step", func(m manifest) {
-		m["configSchema"] = map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "x-rehearse-role": "source-id"}}}
+		m["configSchema"] = map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string", "x-thawtest-role": "source-id"}}}
 	})
 	_, a, _ := install(t, m)
 	for mode, want := range map[string]spec.Code{

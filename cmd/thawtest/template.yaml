@@ -1,10 +1,10 @@
 # Restores one archive into a private temporary folder and checks the result.
 # Adjust the paths, the check and the limits, then run:
 #
-#   rehearse validate
-#   rehearse run --allow-source-root FOLDER_WITH_THE_BACKUP
+#   thawtest validate
+#   thawtest run --allow-source-root FOLDER_WITH_THE_BACKUP
 #
-apiVersion: rehearse/v1alpha1
+apiVersion: thawtest/v1alpha1
 kind: RecoveryPlan
 metadata:
   name: my-backup

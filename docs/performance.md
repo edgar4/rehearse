@@ -26,7 +26,7 @@ GitHub assigns different processors. Earlier single runs with a warm cache resto
 
 ```sh
 make bench                         # warm cache
-REHEARSE_BENCH_COLD=1 make bench   # empties the disk cache first; Linux with sudo
+THAWTEST_BENCH_COLD=1 make bench   # empties the disk cache first; Linux with sudo
 ```
 
 The time of a run on your machine is `recoveryDurationMs` in its [report](results.md#reports).

@@ -19,8 +19,8 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 const (
@@ -56,7 +56,7 @@ func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
 	}
 	if v, ok := top["apiVersion"].(string); ok && v != spec.APIVersion {
 		return nil, &spec.Error{Code: spec.CodeVersionUnsupported, Stage: "validate",
-			Message: "this version of Rehearse only reads plans with apiVersion " + spec.APIVersion}
+			Message: "this version of Thawtest only reads plans with apiVersion " + spec.APIVersion}
 	}
 	doc, err := json.Marshal(tree)
 	if err != nil {

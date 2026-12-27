@@ -1,4 +1,4 @@
-apiVersion: rehearse/v1alpha1
+apiVersion: thawtest/v1alpha1
 kind: RecoveryPlan
 metadata:
   name: filesystem-demo
@@ -33,7 +33,7 @@ spec:
       required: true
       config:
         path: recovered/ready.txt
-        expected: bc44b570a15c7ef06bee27f237b32a74350a8c0367e2fd1245d6a6cb20661321
+        expected: 038df817e3f2f21f9b565e151e560a5085eb57464efded690e24d817f631c9a0
     - id: nested-present
       adapter: file.exists
       required: true

@@ -11,12 +11,12 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
-const defaultPlanFile = "rehearse.yaml"
+const defaultPlanFile = "thawtest.yaml"
 
 func fileFlag(fs *flag.FlagSet, file *string) {
 	fs.StringVar(file, "f", defaultPlanFile, "plan `file`")

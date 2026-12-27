@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Rehearse RecoveryPlan v1alpha1",
+  "title": "Thawtest RecoveryPlan v1alpha1",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "apiVersion": {
-      "const": "rehearse/v1alpha1"
+      "const": "thawtest/v1alpha1"
     },
     "kind": {
       "const": "RecoveryPlan"

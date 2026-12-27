@@ -8,11 +8,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/edgar4/rehearse/internal/adapters"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/internal/adapters"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var update = flag.Bool("update", false, "rewrite schemas/v1alpha1/builtin-configs.json")

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 func example(t testing.TB) string {
@@ -190,7 +190,7 @@ func TestNormalizeConfig(t *testing.T) {
 
 func FuzzDecode(f *testing.F) {
 	f.Add("p.yaml", []byte(example(f)))
-	f.Add("p.json", []byte(`{"apiVersion":"rehearse/v1alpha1"}`))
+	f.Add("p.json", []byte(`{"apiVersion":"thawtest/v1alpha1"}`))
 	f.Fuzz(func(t *testing.T, name string, data []byte) {
 		if p, err := Decode(name, data); err == nil {
 			if _, err := Digest(p); err != nil {

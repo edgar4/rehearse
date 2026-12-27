@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package builtin lists the adapters that ship with Rehearse.
+// Package builtin lists the adapters that ship with Thawtest.
 package builtin
 
 import (
-	"github.com/edgar4/rehearse/internal/adapters"
-	"github.com/edgar4/rehearse/internal/docker"
-	"github.com/edgar4/rehearse/pkg/sdk"
+	"github.com/edgar4/thawtest/internal/adapters"
+	"github.com/edgar4/thawtest/internal/docker"
+	"github.com/edgar4/thawtest/pkg/sdk"
 )
 
 // All returns every built-in adapter. Workspaces are created in workspaceDir,

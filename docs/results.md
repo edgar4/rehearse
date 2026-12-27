@@ -38,12 +38,12 @@ This is the mapping during a run. `CONFIG_INVALID`, `REFERENCE_INVALID` and `VER
 ## Reports
 
 ```sh
-rehearse history
-rehearse report RUN_ID
-rehearse report RUN_ID --format junit
+thawtest history
+thawtest report RUN_ID
+thawtest report RUN_ID --format junit
 ```
 
-The JSON report follows a published [schema](https://github.com/edgar4/rehearse/blob/main/schemas/v1alpha1/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems. With `outputs: [junit]` in the plan, every run also writes it to `runs/RUN_ID/junit.xml` in the state directory and prints the path to stderr.
+The JSON report follows a published [schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/report.schema.json). It contains the digests of plan, policy and adapters, the recovery points, the result and duration of every task, RTO and RPO with target and observed value, and the state of the cleanup. JUnit is a projection of it for CI systems. With `outputs: [junit]` in the plan, every run also writes it to `runs/RUN_ID/junit.xml` in the state directory and prints the path to stderr.
 
 Messages are fixed strings. Restored content, secrets, host paths and entry names of archives are never included. The only exception is the checksum that `file.sha256` records with `recordActual: true`.
 
@@ -61,8 +61,8 @@ Every run has a write-ahead journal. The intent to create a resource is synced t
 The next command that opens the state directory writes the missing report for an interrupted run, with exit code 3. It deletes nothing by itself:
 
 ```sh
-rehearse cleanup RUN_ID --dry-run
-rehearse cleanup RUN_ID
+thawtest cleanup RUN_ID --dry-run
+thawtest cleanup RUN_ID
 ```
 
 A resource is removed only if it carries the random ownership token of the run. Anything else with the same name is reported as unproven and kept.
@@ -71,8 +71,8 @@ A resource is removed only if it carries the random ownership token of the run. 
 
 | System | Default |
 |---|---|
-| Linux | `$XDG_DATA_HOME/rehearse`, or `~/.local/share/rehearse` |
-| macOS | `~/Library/Application Support/rehearse` |
-| Windows | `%LocalAppData%\rehearse` |
+| Linux | `$XDG_DATA_HOME/thawtest`, or `~/.local/share/thawtest` |
+| macOS | `~/Library/Application Support/thawtest` |
+| Windows | `%LocalAppData%\thawtest` |
 
-`--state-dir` overrides it. The directory must be private to the user: mode 0700, or on Windows a DACL that admits only the user, SYSTEM and administrators. Rehearse creates it that way and refuses one that is open to others. Restored data is stored there only during a run; the plan, the journal and the report are kept. `rehearse prune --older-than-days 90` deletes the records of finished runs.
+`--state-dir` overrides it. The directory must be private to the user: mode 0700, or on Windows a DACL that admits only the user, SYSTEM and administrators. Thawtest creates it that way and refuses one that is open to others. Restored data is stored there only during a run; the plan, the journal and the report are kept. `thawtest prune --older-than-days 90` deletes the records of finished runs.

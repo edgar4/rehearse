@@ -1,36 +1,36 @@
 <h1 align="center">
-  <a href="https://edgar4.github.io/rehearse/">
+  <a href="https://edgar4.github.io/thawtest/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-      <img src="docs/assets/banner-light.svg" alt="Rehearse. Find out if your backups restore, before you need them." width="100%">
+      <img src="docs/assets/banner-light.svg" alt="Thawtest. Find out if your backups restore, before you need them." width="100%">
     </picture>
   </a>
 </h1>
 
 <div align="center">
 
-[![CI](https://github.com/edgar4/rehearse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edgar4/rehearse/actions/workflows/ci.yml?query=branch%3Amain)
-[![License](https://img.shields.io/github/license/edgar4/rehearse)](LICENSE)
+[![CI](https://github.com/edgar4/thawtest/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edgar4/thawtest/actions/workflows/ci.yml?query=branch%3Amain)
+[![License](https://img.shields.io/github/license/edgar4/thawtest)](LICENSE)
 
-[Documentation](https://edgar4.github.io/rehearse/) · [Get started](https://edgar4.github.io/rehearse/start.html) · [Plans](https://edgar4.github.io/rehearse/plans.html) · [Applications](https://edgar4.github.io/rehearse/applications.html) · [Plugins](https://edgar4.github.io/rehearse/plugins.html)
+[Documentation](https://edgar4.github.io/thawtest/) · [Get started](https://edgar4.github.io/thawtest/start.html) · [Plans](https://edgar4.github.io/thawtest/plans.html) · [Applications](https://edgar4.github.io/thawtest/applications.html) · [Plugins](https://edgar4.github.io/thawtest/plugins.html)
 
 </div>
 
-Rehearse is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again. Your backup and your live systems are not changed.
+Thawtest is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again. Your backup and your live systems are not changed.
 
-## Why Rehearse?
+## Why Thawtest?
 
 A finished backup job shows only that a file was written. It does not show that the file is complete, that the database in it loads, that the application starts with it, or that all this is fast enough. Without a test, you find out during an outage.
 
-Rehearse makes that test a file and one command, so you can run it every night.
+Thawtest makes that test a file and one command, so you can run it every night.
 
 ## Try it
 
-[Download it](https://edgar4.github.io/rehearse/start.html#1-install) for Linux, macOS or Windows, or install it with [Go](https://go.dev/dl/) 1.21 or newer:
+[Download it](https://edgar4.github.io/thawtest/start.html#1-install) for Linux, macOS or Windows, or install it with [Go](https://go.dev/dl/) 1.21 or newer:
 
 ```sh
-go install github.com/edgar4/rehearse/cmd/rehearse@latest
-rehearse demo
+go install github.com/edgar4/thawtest/cmd/thawtest@latest
+thawtest demo
 ```
 
 The demo makes a small backup, restores it and checks it:
@@ -50,11 +50,11 @@ cleanup                    completed
 Now your own backup:
 
 ```sh
-rehearse init --backup /backups/site.tar.gz
-rehearse run --allow-source-root /backups
+thawtest init --backup /backups/site.tar.gz
+thawtest run --allow-source-root /backups
 ```
 
-The first command writes a plan, `rehearse.yaml`. Add the files that matter to you, and keep it with your code. [Get started](docs/start.md) shows how.
+The first command writes a plan, `thawtest.yaml`. Add the files that matter to you, and keep it with your code. [Get started](docs/start.md) shows how.
 
 ## What it can test
 

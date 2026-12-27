@@ -6,7 +6,7 @@ Please do not open a public issue. Use **Report a vulnerability** on the Securit
 
 Only the newest version gets fixes while the project is in early development.
 
-## What Rehearse protects against
+## What Thawtest protects against
 
 | Threat | Protection |
 |---|---|
@@ -22,11 +22,11 @@ Only the newest version gets fixes while the project is in early development.
 
 - **Weak container boundaries.** Containers share the kernel. A hostile application could break out. Use trusted applications on a dedicated machine.
 - **Other web servers on the same machine.** Browsers send the dashboard cookie to every port of this machine. Do not open a local web page that you do not trust while you are signed in, and sign out when you are done.
-- **Hostile plugins.** A plugin is a program that runs as your user. Rehearse pins its exact content and removes your environment variables, but does not confine it.
+- **Hostile plugins.** A plugin is a program that runs as your user. Thawtest pins its exact content and removes your environment variables, but does not confine it.
 - **Other programs of the same user.** They can read the state folder, including the dashboard token.
-- **An untrustworthy backup system.** Rehearse takes the age of a backup from its metadata and cannot check it independently.
-- **Data left after a crash.** If Rehearse is killed, restored data stays until you run `rehearse cleanup`.
+- **An untrustworthy backup system.** Thawtest takes the age of a backup from its metadata and cannot check it independently.
+- **Data left after a crash.** If Thawtest is killed, restored data stays until you run `thawtest cleanup`.
 
 The state folder can contain restored data during a run, and always contains plans and reports. It must be readable only by you. Plans are stored as they are, so do not put secrets into them, for example into `env`.
 
-The [security review](https://edgar4.github.io/rehearse/security-review.html) lists the tests behind each protection, the findings and what is not covered.
+The [security review](https://edgar4.github.io/thawtest/security-review.html) lists the tests behind each protection, the findings and what is not covered.

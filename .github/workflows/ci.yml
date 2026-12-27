@@ -25,7 +25,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
-      - run: go build -trimpath ./cmd/rehearse
+      - run: go build -trimpath ./cmd/thawtest
 
   checks:
     runs-on: ubuntu-latest
@@ -47,7 +47,7 @@ jobs:
         run: |
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             echo "$target"
-            GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/rehearse
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/thawtest
           done
 
   fuzz:
@@ -69,7 +69,7 @@ jobs:
       - run: make bench
       - run: make bench
         env:
-          REHEARSE_BENCH_COLD: "1"
+          THAWTEST_BENCH_COLD: "1"
 
   containers:
     runs-on: ubuntu-latest
@@ -80,6 +80,6 @@ jobs:
           go-version-file: go.mod
       - name: Fetch the images of the example by digest
         run: grep -oE '[a-z]+@sha256:[0-9a-f]{64}' examples/application.yaml | xargs -n 1 docker pull --quiet
-      - run: go test -v -run Application ./cmd/rehearse
+      - run: go test -v -run Application ./cmd/thawtest
         env:
-          REHEARSE_TEST_DOCKER: "1"
+          THAWTEST_TEST_DOCKER: "1"

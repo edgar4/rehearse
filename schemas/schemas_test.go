@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func sampleReport(t *testing.T) map[string]any {

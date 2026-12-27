@@ -6,7 +6,7 @@ import (
 	"encoding/xml"
 	"testing"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func TestJUnitNeverHidesAFailure(t *testing.T) {

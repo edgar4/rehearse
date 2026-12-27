@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Rehearse RunReport 1alpha1",
+  "title": "Thawtest RunReport 1alpha1",
   "type": "object",
   "additionalProperties": false,
   "properties": {

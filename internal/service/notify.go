@@ -15,7 +15,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Notifier posts the result of a run to one address. It sends no check
@@ -83,11 +83,11 @@ func (n *Notifier) post(b []byte) bool {
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "rehearse")
+	req.Header.Set("User-Agent", "thawtest")
 	if len(n.Secret) > 0 {
 		m := hmac.New(sha256.New, n.Secret)
 		m.Write(b)
-		req.Header.Set("X-Rehearse-Signature", "sha256="+hex.EncodeToString(m.Sum(nil)))
+		req.Header.Set("X-Thawtest-Signature", "sha256="+hex.EncodeToString(m.Sum(nil)))
 	}
 	res, err := notifyClient.Do(req)
 	if err != nil {

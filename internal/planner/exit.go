@@ -2,7 +2,7 @@
 
 package planner
 
-import "github.com/edgar4/rehearse/pkg/spec"
+import "github.com/edgar4/thawtest/pkg/spec"
 
 // RefusalExit is the exit code for a plan that was refused before a run began.
 func RefusalExit(err error) int {

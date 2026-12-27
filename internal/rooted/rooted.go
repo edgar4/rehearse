@@ -12,7 +12,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 var errUnsafe = spec.NewError(spec.CodeUnsafePath, "the path goes through a link or a special file")

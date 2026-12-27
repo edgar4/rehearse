@@ -17,14 +17,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // File is one file in a backup.
 type File struct{ Name, Content string }
 
 // Default is the content that examples/filesystem.yaml expects.
-var Default = []File{{"data/items.json", `{"items":[{"id":1}]}` + "\n"}, {"ready.txt", "rehearse fixture ready\n"}}
+var Default = []File{{"data/items.json", `{"items":[{"id":1}]}` + "\n"}, {"ready.txt", "thawtest fixture ready\n"}}
 
 //go:embed app.py
 var appServer string

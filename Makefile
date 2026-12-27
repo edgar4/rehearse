@@ -26,7 +26,7 @@ fuzz:
 	go test -run '^$$' -fuzz '^FuzzRead$$' -fuzztime $(FUZZTIME) ./pkg/plugin
 
 bench:
-	go test -run '^$$' -bench . -benchtime 3x ./cmd/rehearse
+	go test -run '^$$' -bench . -benchtime 3x ./cmd/thawtest
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/rehearse
+	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/thawtest

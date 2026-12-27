@@ -2,9 +2,20 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## 0.1.0-alpha.2 (2026-12-27)
+
+### Changed
+
+- **Rehearse is now called Thawtest.** Another backup testing tool already used the old name. To move from 0.1.0-alpha.1:
+  1. Run `rehearse cleanup` for interrupted runs while the old program is installed. Thawtest does not find containers that it left behind.
+  2. In plans, change `apiVersion` to `thawtest/v1alpha1`, and rename `rehearse.yaml` to `thawtest.yaml`.
+  3. To keep the history, rename the [state folder](docs/results.md) from `rehearse` to `thawtest`, and register scheduled plans again.
+  4. In plugin manifests, change `x-rehearse-role` to `x-thawtest-role`, and install the plugins again.
+  5. Metrics now start with `thawtest_`, and notifications are signed in `X-Thawtest-Signature`.
+
 ## 0.1.0-alpha.1 (2026-12-26)
 
-The first version.
+The first version, published as Rehearse.
 
 ### Added
 

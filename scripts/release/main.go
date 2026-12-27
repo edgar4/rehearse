@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const module = "github.com/edgar4/rehearse"
+const module = "github.com/edgar4/thawtest"
 
 var platforms = []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"}
 
@@ -94,19 +94,19 @@ func release(args []string) error {
 		fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), name)
 		return os.WriteFile(filepath.Join("dist", name), b, 0o644)
 	}
-	temp, err := os.MkdirTemp("", "rehearse-release-")
+	temp, err := os.MkdirTemp("", "thawtest-release-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(temp)
 	for i, p := range platforms {
 		system, arch, _ := strings.Cut(p, "/")
-		binary := "rehearse"
+		binary := "thawtest"
 		if system == "windows" {
 			binary += ".exe"
 		}
 		path := filepath.Join(temp, binary)
-		c := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags", "-s -w -X main.version="+version, "-o", path, "./cmd/rehearse")
+		c := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags", "-s -w -X main.version="+version, "-o", path, "./cmd/thawtest")
 		c.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+system, "GOARCH="+arch, "GOFLAGS=")
 		c.Stderr = os.Stderr
 		if err := c.Run(); err != nil {
@@ -126,7 +126,7 @@ func release(args []string) error {
 			}
 			extra = append(extra, file{"THIRD_PARTY_LICENSES", 0o644, notices})
 		}
-		folder := fmt.Sprintf("rehearse_%s_%s_%s", version[1:], system, arch)
+		folder := fmt.Sprintf("thawtest_%s_%s_%s", version[1:], system, arch)
 		pack, suffix := tarball, ".tar.gz"
 		if system == "windows" {
 			pack, suffix = zipped, ".zip"
@@ -144,7 +144,7 @@ func release(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := write("rehearse_"+version[1:]+"_sbom.cdx.json", bom); err != nil {
+	if err := write("thawtest_"+version[1:]+"_sbom.cdx.json", bom); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join("dist", "SHA256SUMS"), []byte(sums.String()), 0o644); err != nil {

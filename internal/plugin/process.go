@@ -18,9 +18,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/plugin"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 const (
@@ -120,7 +120,7 @@ func (p *installed) launch(runID string) (*session, error) {
 	if err := p.check(); err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "rehearse-plugin-")
+	tmp, err := os.MkdirTemp("", "thawtest-plugin-")
 	if err != nil {
 		return nil, spec.NewError(spec.CodeAdapterError, "there is no temporary folder for the plugin")
 	}

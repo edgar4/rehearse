@@ -15,10 +15,10 @@ import (
 	"time"
 	_ "time/tzdata" // Windows has no time zone names of its own
 
-	"github.com/edgar4/rehearse/internal/journal"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Registered is a plan that the operator approved for later runs. The file is

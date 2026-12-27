@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // S3 reads one object from a server that speaks the S3 protocol. It never
@@ -110,7 +110,7 @@ func (c s3Config) request(ctx context.Context, method string, secret func(string
 		req.Header.Set("X-Amz-Security-Token", cred.SessionToken)
 	}
 	sign(req, cred, c.Region, time.Now())
-	req.Header.Set("User-Agent", "rehearse")
+	req.Header.Set("User-Agent", "thawtest")
 	res, err := s3Client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

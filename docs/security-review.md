@@ -1,11 +1,11 @@
 ---
 title: Security review
-description: Review of Rehearse against its threat model, with controls, tests, findings and open points.
+description: Review of Thawtest against its threat model, with controls, tests, findings and open points.
 ---
 
 # Security review
 
-An internal review of the whole code against the [threat model](https://github.com/edgar4/rehearse/blob/main/SECURITY.md), made on 2026-12-26 before the first alpha version. **It is not an independent audit.** One is still needed before Rehearse can be recommended for sensitive production backups.
+An internal review of the whole code against the [threat model](https://github.com/edgar4/thawtest/blob/main/SECURITY.md), made on 2026-12-26 before the first alpha version. **It is not an independent audit.** One is still needed before Thawtest can be recommended for sensitive production backups.
 
 **Result:** no critical or high findings. One medium and six low findings, all resolved or documented below.
 
@@ -35,7 +35,7 @@ An internal review of the whole code against the [threat model](https://github.c
 | Severity | Finding | Resolution |
 |---|---|---|
 | Medium | A `sql.query` could close the `COPY` and append statements, which ended the read-only transaction. The effect was limited to the restored, disposable database. | A semicolon is only accepted at the end of the query. |
-| Low | After a killed `serve`, `rehearse cancel` could send the API token to whatever listened on the old port. | The stored address is removed when the next service starts. |
+| Low | After a killed `serve`, `thawtest cancel` could send the API token to whatever listened on the old port. | The stored address is removed when the next service starts. |
 | Low | A remote Docker engine was accepted, although `--dedicated-host` and the host canary describe this machine. | Only engines behind a local socket are accepted. |
 | Low | A plan could set any `maxBytes`, and copies for containers did not count. | `--max-bytes` sets a limit for the operator; copies count. CPU, memory and process limits remain up to the plan, per container. |
 | Low | A pipe swapped in for a backup file at the right moment could block a run. | Files are opened without waiting. |

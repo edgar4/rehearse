@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/engine"
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/internal/policy"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/engine"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/internal/policy"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // Service runs one plan at a time.

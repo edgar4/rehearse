@@ -17,19 +17,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/fixture"
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/internal/fixture"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var binary string
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "rehearse-e2e-")
+	dir, err := os.MkdirTemp("", "thawtest-e2e-")
 	if err != nil {
 		panic(err)
 	}
-	binary = filepath.Join(dir, "rehearse")
+	binary = filepath.Join(dir, "thawtest")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
@@ -98,7 +98,7 @@ func setupExample(t testing.TB, example, backup string, files []fixture.File, at
 		}
 		text = strings.Replace(text, edits[i], edits[i+1], 1)
 	}
-	s.write("rehearse.yaml", []byte(text))
+	s.write("thawtest.yaml", []byte(text))
 	return s
 }
 
@@ -230,7 +230,7 @@ func TestSQLCannotLeaveItsReadOnlyQuery(t *testing.T) {
 		"select 1) TO STDOUT; SET default_transaction_read_only=off; COMMIT; SELECT lo_from_bytea(0,'x'); COPY (select 1": 2,
 	} {
 		s := setupExample(t, "application", "application", fixture.Application, time.Now())
-		text, err := os.ReadFile(filepath.Join(s.dir, "rehearse.yaml"))
+		text, err := os.ReadFile(filepath.Join(s.dir, "thawtest.yaml"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +238,7 @@ func TestSQLCannotLeaveItsReadOnlyQuery(t *testing.T) {
 		if bytes.Equal(edited, text) {
 			t.Fatal("the example has no query")
 		}
-		s.write("rehearse.yaml", edited)
+		s.write("thawtest.yaml", edited)
 		if r := s.exec("validate"); r.exit != exit {
 			t.Errorf("%q: %+v", query, r)
 		}
@@ -305,7 +305,7 @@ func TestDemo(t *testing.T) {
 	if r := s.exec("demo", "--state-dir", "state"); r.exit != 0 || r.stderr != "" || !strings.Contains(r.stdout, "PASSED (exit 0)") {
 		t.Errorf("%+v", r)
 	}
-	if r := s.exec("run", "-f", "rehearse-demo/rehearse.yaml", "--allow-source-root", "rehearse-demo/fixtures", "--state-dir", "state"); r.exit != 0 {
+	if r := s.exec("run", "-f", "thawtest-demo/thawtest.yaml", "--allow-source-root", "thawtest-demo/fixtures", "--state-dir", "state"); r.exit != 0 {
 		t.Errorf("the printed command: %+v", r)
 	}
 	if r := s.exec("demo", "--state-dir", "state"); r.exit != 2 {
@@ -326,7 +326,7 @@ func TestInitForABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.exec("init", "--backup", "back ups/b.tar.gz", "-f", "plans/p.yaml")
-	if r.exit != 0 || !strings.Contains(r.stdout, `rehearse run -f plans/p.yaml --allow-source-root "back ups"`) {
+	if r.exit != 0 || !strings.Contains(r.stdout, `thawtest run -f plans/p.yaml --allow-source-root "back ups"`) {
 		t.Fatalf("%+v", r)
 	}
 	if r := s.exec("run", "-f", "plans/p.yaml", "--allow-source-root", "back ups", "--state-dir", "state"); r.exit != 0 {
@@ -338,7 +338,7 @@ func TestInitForABackup(t *testing.T) {
 			t.Errorf("%s: %+v", file, r)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(s.dir, "rehearse.yaml")); err == nil {
+	if _, err := os.Stat(filepath.Join(s.dir, "thawtest.yaml")); err == nil {
 		t.Error("a plan was written for an unusable backup")
 	}
 }

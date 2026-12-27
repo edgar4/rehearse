@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // cron is a five-field cron expression in one time zone.

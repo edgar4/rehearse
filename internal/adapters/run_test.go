@@ -18,8 +18,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 var id = sdk.Identity{RunID: "run", Token: "token"}

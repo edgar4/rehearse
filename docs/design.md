@@ -1,11 +1,11 @@
 ---
 title: How it works
-description: The execution model of Rehearse, from admission and the write-ahead journal to verification and teardown.
+description: The execution model of Thawtest, from admission and the write-ahead journal to verification and teardown.
 ---
 
 # How it works
 
-Rehearse is a single Go binary. The engine knows nothing about archives, databases or containers; those are adapters behind four interfaces: source, environment, step and check. Built-in adapters and [plugins](plugins.md) are used in the same way.
+Thawtest is a single Go binary. The engine knows nothing about archives, databases or containers; those are adapters behind four interfaces: source, environment, step and check. Built-in adapters and [plugins](plugins.md) are used in the same way.
 
 ## Lifecycle of a run
 
@@ -42,4 +42,4 @@ All paths are resolved relative to an open directory handle (`os.Root`), so neit
 | Restored application | trusted by the operator, and still confined to a [network without egress](applications.md#isolation) |
 | Plugin | runs with the rights of the user; pinned by digest, but not confined |
 
-The [threat model](https://github.com/edgar4/rehearse/blob/main/SECURITY.md) lists the protections and their limits.
+The [threat model](https://github.com/edgar4/thawtest/blob/main/SECURITY.md) lists the protections and their limits.

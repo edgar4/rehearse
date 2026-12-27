@@ -23,11 +23,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/internal/rooted"
-	"github.com/edgar4/rehearse/pkg/sdk"
-	"github.com/edgar4/rehearse/pkg/spec"
-	"github.com/edgar4/rehearse/schemas"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/internal/rooted"
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 const (
@@ -109,8 +109,8 @@ func parseManifest(b []byte) (*spec.Manifest, error) {
 	return &m, nil
 }
 
-// roleKey marks properties in a configSchema that Rehearse must understand.
-const roleKey = "x-rehearse-role"
+// roleKey marks properties in a configSchema that Thawtest must understand.
+const roleKey = "x-thawtest-role"
 
 func describe(m *spec.Manifest) (sdk.Descriptor, error) {
 	d := sdk.Descriptor{Name: m.Name, Kind: sdk.Kind(m.Kind), Version: m.Version, Category: m.Category,

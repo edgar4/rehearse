@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .Refresh}}<meta http-equiv="refresh" content="3">{{end}}
-<title>{{.Title}} · Rehearse</title>
+<title>{{.Title}} · Thawtest</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
-<a class="brand" href="/">Rehearse</a>
+<a class="brand" href="/">Thawtest</a>
 {{if .CSRF}}<nav aria-label="Main">
 <a href="/"{{if eq .Nav "overview"}} aria-current="page"{{end}}>Overview</a>
 <a href="/plans"{{if eq .Nav "plans"}} aria-current="page"{{end}}>Plans</a>
@@ -26,7 +26,7 @@
 {{with .Problem}}<p class="problem" role="alert">{{.}}</p>{{end}}
 {{end}}
 {{define "foot"}}</main>
-<footer>Rehearse {{.Version}}. A passed run only covers the checks that it lists.</footer>
+<footer>Thawtest {{.Version}}. A passed run only covers the checks that it lists.</footer>
 </body>
 </html>
 {{end}}

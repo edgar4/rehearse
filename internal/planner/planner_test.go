@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edgar4/rehearse/internal/builtin"
-	"github.com/edgar4/rehearse/internal/config"
-	"github.com/edgar4/rehearse/internal/registry"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/builtin"
+	"github.com/edgar4/thawtest/internal/config"
+	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func build(t *testing.T, edits ...string) (*Plan, error) {

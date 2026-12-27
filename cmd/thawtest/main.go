@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command rehearse validates and rehearses version-controlled recovery plans.
+// Command thawtest tests version-controlled recovery plans.
 package main
 
 import (
@@ -13,9 +13,9 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/edgar4/rehearse/internal/planner"
-	"github.com/edgar4/rehearse/pkg/plugin"
-	"github.com/edgar4/rehearse/pkg/spec"
+	"github.com/edgar4/thawtest/internal/planner"
+	"github.com/edgar4/thawtest/pkg/plugin"
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -36,7 +36,7 @@ var commands = []command{
 	{"init", "[--backup FILE.tar.gz] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
 	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
 	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
-	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "rehearse the recovery and clean up", (*cli).run},
+	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "test the recovery and clean up", (*cli).run},
 	{"report", "RUN_ID [--format json|junit] [--state-dir DIR]", "print the report of a run", (*cli).report},
 	{"history", "[--limit N] [--state-dir DIR] [--format text|json]", "list earlier runs", (*cli).history},
 	{"cleanup", "RUN_ID [--dry-run] [--state-dir DIR]", "remove what an interrupted run left behind", (*cli).cleanup},
@@ -99,7 +99,7 @@ func finish(stderr io.Writer, cmd command, err error) int {
 		return int(e)
 	}
 	if e, ok := errors.AsType[usageError](err); ok {
-		fmt.Fprintf(stderr, "%s\nusage: rehearse %s %s\n", e, cmd.name, cmd.args)
+		fmt.Fprintf(stderr, "%s\nusage: thawtest %s %s\n", e, cmd.name, cmd.args)
 		return exitUsage
 	}
 	if e, ok := errors.AsType[*spec.Error](err); ok {
@@ -111,11 +111,11 @@ func finish(stderr io.Writer, cmd command, err error) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, "Usage: rehearse <command>\n\nCommands:\n")
+	fmt.Fprint(w, "Usage: thawtest <command>\n\nCommands:\n")
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.help)
 	}
-	fmt.Fprintln(w, "\nNew here? Run: rehearse demo")
+	fmt.Fprintln(w, "\nNew here? Run: thawtest demo")
 }
 
 // parse reads flags and exactly want positional arguments, in any order.
@@ -129,7 +129,7 @@ func (c *cli) parse(name string, args []string, want int, define func(*flag.Flag
 	for {
 		if err := fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				fmt.Fprintf(c.stdout, "Flags of rehearse %s:\n", name)
+				fmt.Fprintf(c.stdout, "Flags of thawtest %s:\n", name)
 				fs.SetOutput(c.stdout)
 				fs.PrintDefaults()
 				return nil, err
@@ -144,9 +144,9 @@ func (c *cli) parse(name string, args []string, want int, define func(*flag.Flag
 	}
 	if len(positional) != want {
 		if want == 0 {
-			return nil, usageError("rehearse " + name + " takes no arguments")
+			return nil, usageError("thawtest " + name + " takes no arguments")
 		}
-		return nil, usageError(fmt.Sprintf("rehearse %s takes %d argument(s)", name, want))
+		return nil, usageError(fmt.Sprintf("thawtest %s takes %d argument(s)", name, want))
 	}
 	return positional, nil
 }
@@ -155,6 +155,6 @@ func (c *cli) version(args []string) error {
 	if _, err := c.parse("version", args, 0, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "rehearse %s (%s/%s)\nspec %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion, plugin.ProtocolVersion)
+	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nspec %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion, plugin.ProtocolVersion)
 	return nil
 }

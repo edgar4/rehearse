@@ -1,6 +1,6 @@
 ---
 title: Design decisions
-description: The architecture decision records of Rehearse, with their status and consequences.
+description: The architecture decision records of Thawtest, with their status and consequences.
 ---
 
 # Design decisions
@@ -23,15 +23,15 @@ Architecture decision records (ADRs). All were accepted on 2026-12-26 and descri
 | 012 | The dashboard is optional and embedded in the binary | no separate frontend to build or host | server-rendered HTML; same rules as the API |
 | 013 | No network access and no telemetry by default | backups are sensitive | endpoints, credentials and webhooks need explicit approval |
 | 014 | Backup times are claims of the source, not facts | file times change when a backup is copied | an unknown time makes an RPO inconclusive |
-| 015 | No restore into production | a rehearsal must not be able to cause damage | plans have no field for a production target |
+| 015 | No restore into production | a test must not be able to cause damage | plans have no field for a production target |
 | 016 | The core supports Linux, macOS and Windows; adapters state their own [platforms](compatibility.md#platforms) | portability without weakening isolation to the lowest common level | what a platform cannot enforce is refused |
 | 017 | Standard library where practical | less to audit | three direct dependencies: YAML, JSON Schema and `golang.org/x/sys` |
 | 018 | The history index is a JSON file, not SQLite. Replaces the index part of the proposed ADR 009 | a list of runs needs no queries, and SQLite would be the largest dependency | reconsider if listing becomes slow with thousands of runs |
 
 ## Name, licence and scope
 
-- **Name:** Rehearse. The Go module path is `github.com/edgar4/rehearse`. No trademark search was made, and no name was reserved in package registries.
-- **Licence:** Apache-2.0 for code and documentation, see [LICENSE](https://github.com/edgar4/rehearse/blob/main/LICENSE).
+- **Name:** Thawtest. The Go module path is `github.com/edgar4/thawtest`. Until 0.1.0-alpha.1 the name was Rehearse, which another backup testing tool already used. On 2026-12-27, a search in TMview, package registries and domains found no other use of the new name. It is not legal clearance, and no name was reserved.
+- **Licence:** Apache-2.0 for code and documentation, see [LICENSE](https://github.com/edgar4/thawtest/blob/main/LICENSE).
 - **In scope:** proving on an isolated host that a backup can be restored, and that data or an application passes stated checks.
 - **Out of scope:** making backups, restoring into production, disaster failover, and confining hostile applications or plugins.
 
