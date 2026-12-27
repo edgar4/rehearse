@@ -31,7 +31,7 @@ Five-field cron expressions (minute, hour, day of month, month, day of week) in 
 - can run: neither the plan nor its plugins have changed, and it has all approvals
 - passed in its last finished run, and has passed since the plan itself was last changed
 - passed since its schedule was last due, with one hour of grace
-- passed within `--max-age`, if given
+- passed within `--max-age`, if given, counted from the end of the run
 
 Otherwise it exits with 1. It reads the stored runs and does not need the daemon, so a monitoring system or cron can call it to notice that the daemon itself has stopped:
 

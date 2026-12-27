@@ -16,7 +16,7 @@ type Health struct {
 	Plan       string         `json:"plan"`
 	OK         bool           `json:"ok"`
 	Problems   []string       `json:"problems"`
-	LastPassed *time.Time     `json:"lastPassed"`
+	LastPassed *time.Time     `json:"lastPassed"` // when it ended
 	LastRun    *history.Entry `json:"lastRun"` // the last one that ended
 	NextRun    *time.Time     `json:"nextRun"`
 }
@@ -54,7 +54,7 @@ func (s *Service) Health(maxAge time.Duration) ([]Health, error) {
 		}
 		passed := p.lastPassed(runs)
 		if passed != nil {
-			h.LastPassed = &passed.StartedAt
+			h.LastPassed = passed.FinishedAt
 		}
 		if next := p.Schedule.Next(now); !next.IsZero() {
 			h.NextRun = &next

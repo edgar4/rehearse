@@ -851,6 +851,12 @@ func TestHealth(t *testing.T) {
 	check(0)
 	l.now = l.now.Add(26 * time.Hour)
 	check(25*time.Hour, "in the last 25h", "last due")
+	if h, _ := l.Health(0); !h[0].LastPassed.Equal(*h[0].LastRun.FinishedAt) {
+		t.Errorf("the age counts from %s", h[0].LastPassed)
+	}
+	if v, err := (&Server{Service: l.Service}).overview(); err != nil || len(v.Recent) != 1 {
+		t.Errorf("recent runs: %+v, %v", v, err)
+	}
 	l.register(&Schedule{Cron: "0 4 * * *", Timezone: "UTC", Enabled: true})
 	check(0)
 
@@ -859,6 +865,9 @@ func TestHealth(t *testing.T) {
 	os.WriteFile(l.file(), bytes.Replace(text, []byte("maxBytes: 1"), []byte("maxBytes: 2"), 1), 0o600)
 	l.register(nil)
 	check(0, "has passed yet")
+	if v, err := (&Server{Service: l.Service}).overview(); err != nil || len(v.Recent) != 0 {
+		t.Errorf("runs of an earlier version: %+v, %v", v, err)
+	}
 	os.WriteFile(l.file(), text, 0o600)
 	p, _ := l.Load(l.file())
 	if _, err := l.Plans.Register(p, l.file(), policy.Approvals{}, nil, l.now); err != nil {

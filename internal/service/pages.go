@@ -253,7 +253,7 @@ func (s *Server) overview() (*overview, error) {
 			t.Target = &p.Objectives.RTO
 		}
 		for _, r := range runs {
-			if r.Plan == p.ID && len(t.Runs) < shown {
+			if r.Plan == p.ID && r.PlanSHA256 == p.SHA256 && len(t.Runs) < shown {
 				t.Runs = append(t.Runs, r)
 			}
 		}
