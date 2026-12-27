@@ -20,7 +20,7 @@ import (
 var _ sdk.Step = ArchiveExtract{}
 
 func (ArchiveExtract) Run(ctx context.Context, req sdk.StepRequest) error {
-	var cfg struct{ Source, Destination string }
+	var cfg struct{ Source, Destination, Format string }
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return err
 	}
@@ -30,14 +30,17 @@ func (ArchiveExtract) Run(ctx context.Context, req sdk.StepRequest) error {
 		}
 		return spec.NewError(spec.CodeUnsafePath, "the destination already exists")
 	}
+	if err := req.Workspace.Mkdir(cfg.Destination); err != nil {
+		return err
+	}
+	if cfg.Format == "tar.gz-incremental" {
+		return extractIncremental(ctx, req.Workspace, cfg.Source, cfg.Destination)
+	}
 	f, err := req.Workspace.OpenArtifact(cfg.Source)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := req.Workspace.Mkdir(cfg.Destination); err != nil {
-		return err
-	}
 	src := &sourceReader{r: sdk.ContextReader(ctx, f)}
 	err = extract(src, req.Workspace, cfg.Destination)
 	if src.err != nil {

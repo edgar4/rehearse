@@ -28,7 +28,9 @@ A plan is a declarative YAML or JSON document that is validated against a [JSON 
 | `checks[]` | assertions, run after all steps unless `dependsOn` says otherwise; `required: false` makes a check informational |
 | `externalDependencies[]` | systems that the application needs and that the plan does not restore: `name`, and `step` if that step starts a stand-in. The report names them as limitations. |
 | `objectives.rto` | upper bound for the time from acceptance of the run until all steps and required checks have passed |
-| `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance |
+| `recoveryPoint` | [the moment to restore to](point-in-time.md), as `time` or `age` |
+| `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance, or for its distance from `recoveryPoint` |
+| `objectives.skew` | upper bound for the time [between the recovery points](point-in-time.md#several-systems) of several sources |
 | `policies` | see below |
 | `cleanup.strategy` | always `always` |
 | `outputs` | `json` (default), `junit`. The JSON report is always written; `junit` adds a [JUnit file](results.md#reports). |
@@ -71,8 +73,10 @@ Sources are discovered and copied one after the other, before the first step. In
 |---|---|---|
 | source | `filesystem` | regular file below an approved root; symlinks in the plan's path are refused |
 | | `s3` | one object, by key and optional `versionId` |
-| step | `archive.extract` | unpacks a `tar.gz` into `destination`, which must not exist |
+| | `filesystem.chain`, `s3.chain` | a full backup with the [incremental backups and logs](point-in-time.md) that lead to the recovery point |
+| step | `archive.extract` | unpacks a `tar.gz`, or a chain of [incremental archives](point-in-time.md#files), into `destination`, which must not exist |
 | | `postgres.restore` | restores a `custom`, `sql` or `sql.gz` dump in a single transaction |
+| | `postgres.recover` | restores a physical backup and [replays the write-ahead log](point-in-time.md#postgresql) |
 | | `mysql.restore` | restores a `sql` or `sql.gz` dump into MySQL or MariaDB |
 | | `container.start` | starts an image and waits until `port` accepts connections, and `readyPath` answers |
 | | `container.exec` | runs a program in a service, with a backup or a file as its input |
@@ -97,7 +101,7 @@ The RPO needs the time of the data. Thawtest does not derive it from file timest
 - `recoveredAt` (RFC 3339) is the snapshot time, not the upload time.
 - `sha256` is optional. A mismatch is `INTEGRITY_MISMATCH`.
 - Without `recoveredAt`, a plan with an `rpo` ends as `inconclusive`.
-- `consistencyGroup` is an optional name that all backups of one coordinated snapshot share. With several sources, the RPO is only evaluated if all of them state the same one.
+- `consistencyGroup` is an optional name that all backups of one coordinated snapshot share. With several sources, the RPO is only evaluated if all of them state the same one, or if the plan has `objectives.skew`.
 
 A source that changes between discovery and fetch ends the run with `SOURCE_CHANGED`.
 
@@ -124,7 +128,7 @@ thawtest run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential
 - `HEAD` pins the ETag and version ID; the `GET` sends them as `If-Match` and `versionId`.
 - The recovery time comes from the user metadata `recovered-at` (RFC 3339), and the consistency group from `consistency-group`. The checksum comes from `config.sha256`, the user metadata `sha256` or a full-object SHA-256 checksum. Contradicting values are an error.
 - Every approved credential can be used with every approved endpoint. Approve only the ones that this plan needs.
-- There is no listing and no selection of the newest object.
+- There is no listing and no selection of the newest object. `s3.chain` selects backups [from a catalog](point-in-time.md#the-catalog).
 
 ## Approvals
 

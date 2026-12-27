@@ -60,7 +60,7 @@ func (ArchiveExtract) Describe() sdk.Descriptor {
 			"properties": {
 				"source": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
 				"destination": {"type": "string", "minLength": 1, "maxLength": 1024},
-				"format": {"const": "tar.gz"}
+				"format": {"enum": ["tar.gz", "tar.gz-incremental"], "description": "tar.gz-incremental is a chain of archives that GNU tar made with --listed-incremental"}
 			},
 			"required": ["source", "destination", "format"]
 		}`),

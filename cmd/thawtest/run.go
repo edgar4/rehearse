@@ -84,6 +84,13 @@ func interruptible() (context.Context, context.CancelFunc) {
 	return ctx, stop
 }
 
+func targetFlag(fs *flag.FlagSet, target **time.Time) {
+	fs.Func("target-time", "restore to this RFC 3339 `time` instead of the recoveryPoint of the plan", func(s string) (err error) {
+		*target, err = (&spec.TargetPoint{Time: s}).At(time.Time{})
+		return err
+	})
+}
+
 func stateFlag(fs *flag.FlagSet, dir *string) {
 	fs.StringVar(dir, "state-dir", "", "`folder` for run records (default: thawtest in the user data folder)")
 }
@@ -167,7 +174,9 @@ func binaryDigest() (string, error) {
 func (c *cli) run(args []string) error {
 	var file, format, stateDir string
 	var a approvals
+	var target *time.Time
 	if _, err := c.parse("run", args, 0, func(fs *flag.FlagSet) {
+		targetFlag(fs, &target)
 		fileFlag(fs, &file)
 		formatFlag(fs, &format)
 		stateFlag(fs, &stateDir)
@@ -199,6 +208,7 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	p.Target = target
 	if err := c.plugins(dir).Verify(p.Adapters); err != nil {
 		return err
 	}
@@ -245,15 +255,22 @@ func summarize(w io.Writer, r *spec.Report) {
 			fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", group.name, x.ID, x.Status, detail)
 		}
 	}
-	for i, o := range []spec.ObjectiveResult{r.Objectives.RTO, r.Objectives.RPO} {
-		if o.Status == spec.StatusNotApplicable {
-			continue
-		}
+	for _, o := range r.Objectives.Set() {
 		observed := "unknown"
 		if o.ObservedMs != nil {
 			observed = (time.Duration(*o.ObservedMs) * time.Millisecond).String()
 		}
-		fmt.Fprintf(t, "objective\t%s\t%s\t%s, at most %s allowed\n", []string{"recovery time", "backup age"}[i], o.Status, observed, time.Duration(*o.TargetMs)*time.Millisecond)
+		fmt.Fprintf(t, "objective\t%s\t%s\t%s, at most %s allowed\n", o.Name, o.Status, observed, time.Duration(*o.TargetMs)*time.Millisecond)
+	}
+	for _, x := range r.RecoveryPoints {
+		at := "time unknown"
+		if x.RecoveredAt != nil {
+			at = "from " + x.RecoveredAt.UTC().Format(time.RFC3339)
+		}
+		if n := len(x.Parts); n > 1 {
+			at += fmt.Sprintf(", %d backups and logs", n)
+		}
+		fmt.Fprintf(t, "backup\t%s\t%s\t\n", x.SourceID, at)
 	}
 	fmt.Fprintf(t, "cleanup\t\t%s\t\n", r.Cleanup.Status)
 	t.Flush()

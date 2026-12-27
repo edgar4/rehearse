@@ -67,10 +67,8 @@ func JUnit(r *spec.Report) ([]byte, error) {
 	for _, x := range r.Checks {
 		add("check", x.ID, x.DurationMs, x.Status, x.Code, x.Message, x.Required)
 	}
-	for i, o := range []spec.ObjectiveResult{r.Objectives.RTO, r.Objectives.RPO} {
-		if o.Status != spec.StatusNotApplicable {
-			add("objective", []string{"rto", "rpo"}[i], 0, o.Status, "", "the objective is "+string(o.Status), true)
-		}
+	for _, o := range r.Objectives.Set() {
+		add("objective", o.ID, 0, o.Status, "", "the objective is "+string(o.Status), true)
 	}
 	status := spec.StatusPassed
 	if r.ExitCode != ExitPassed {

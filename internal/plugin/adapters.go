@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -159,19 +160,37 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 	if err != nil {
 		return sdk.Point{}, err
 	}
+	params := plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes, Credentials: secrets}
+	if slices.Contains(p.protocols(), plugin.ProtocolVersion) {
+		params.Target = req.Target
+	}
 	var got plugin.Point
-	if err := p.operation(ctx, plugin.MethodDiscover, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes, Credentials: secrets}, &got); err != nil {
+	if err := p.operation(ctx, plugin.MethodDiscover, params, &got); err != nil {
 		return sdk.Point{}, err
 	}
 	if !identifier.MatchString(got.ID) || got.SizeBytes < 0 || got.SHA256 != "" && !digest.MatchString(got.SHA256) || len(got.Locator) > 4096 ||
 		got.ConsistencyGroup != "" && !identifier.MatchString(got.ConsistencyGroup) {
 		return sdk.Point{}, errProtocol
 	}
+	parts, ok := partsOf(got.Parts)
+	if !ok {
+		return sdk.Point{}, errProtocol
+	}
 	if got.SizeBytes > req.MaxBytes {
 		return sdk.Point{}, spec.NewError(spec.CodeLimitExceeded, "the backup is larger than maxBytes allows")
 	}
 	return sdk.Point{ID: got.ID, RecoveredAt: got.RecoveredAt, SHA256: got.SHA256, SizeBytes: got.SizeBytes, Locator: got.Locator,
-		ConsistencyGroup: got.ConsistencyGroup, Provenance: "reported by the plugin " + p.desc.Name}, nil
+		ConsistencyGroup: got.ConsistencyGroup, Provenance: "reported by the plugin " + p.desc.Name, Parts: parts}, nil
+}
+
+func partsOf(in []plugin.Part) (out []spec.PointPart, ok bool) {
+	for _, x := range in {
+		if !identifier.MatchString(x.ID) || !slices.Contains([]string{spec.BackupFull, spec.BackupIncremental, spec.BackupLog}, x.Type) || !digest.MatchString(x.SHA256) || x.SizeBytes < 0 {
+			return nil, false
+		}
+		out = append(out, spec.PointPart(x))
+	}
+	return out, len(out) <= 4096
 }
 
 var identifier = regexp.MustCompile(`^[!-~]([ -~]{0,254}[!-~])?$`)
@@ -191,9 +210,13 @@ func (p source) Fetch(ctx context.Context, req sdk.FetchRequest) error {
 	}
 	const name = "backup"
 	pt := req.Point
+	var parts []plugin.Part
+	for _, x := range pt.Parts {
+		parts = append(parts, plugin.Part(x))
+	}
 	err = p.watched(ctx, dir, pt.SizeBytes, 1, func(ctx context.Context) error {
 		return p.operation(ctx, plugin.MethodFetch, plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: pt.SizeBytes, Destination: filepath.Join(dir, name), Credentials: secrets,
-			Point: &plugin.Point{ID: pt.ID, RecoveredAt: pt.RecoveredAt, SHA256: pt.SHA256, SizeBytes: pt.SizeBytes, Locator: pt.Locator, ConsistencyGroup: pt.ConsistencyGroup}}, &struct{}{})
+			Point: &plugin.Point{ID: pt.ID, RecoveredAt: pt.RecoveredAt, SHA256: pt.SHA256, SizeBytes: pt.SizeBytes, Locator: pt.Locator, ConsistencyGroup: pt.ConsistencyGroup, Parts: parts}}, &struct{}{})
 	})
 	if err != nil {
 		return err

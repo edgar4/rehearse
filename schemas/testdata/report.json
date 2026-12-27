@@ -99,6 +99,11 @@
       "targetMs": 30000,
       "observedMs": 1700
     },
+    "skew": {
+      "status": "not-applicable",
+      "targetMs": null,
+      "observedMs": null
+    },
     "rpo": {
       "status": "passed",
       "targetMs": 86400000,

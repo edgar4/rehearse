@@ -18,13 +18,15 @@ type message struct {
 	ID     string
 	Method string
 	Params struct {
-		RunID       string
-		OperationID string
-		Output      string
-		Destination string
-		HostPaths   map[string]string
-		Artifacts   map[string]string
-		Config      struct{ Mode, Note string }
+		RunID            string
+		Target           string
+		ProtocolVersions []string
+		OperationID      string
+		Output           string
+		Destination      string
+		HostPaths        map[string]string
+		Artifacts        map[string]string
+		Config           struct{ Mode, Note string }
 	}
 }
 
@@ -58,12 +60,16 @@ func main() {
 				ok(r.ID, fmt.Sprintf(`{"protocolVersion":"1","name":%q,"kind":%q,"version":%q,"capabilities":["execution.scoped"],"idempotent":true}`, m.Name, m.Kind, m.Version))
 				continue
 			}
-			ok(r.ID, fmt.Sprintf(`{"protocolVersion":"1","name":%q,"kind":%q,"version":%q,"capabilities":[],"idempotent":true}`, m.Name, m.Kind, m.Version))
+			ok(r.ID, fmt.Sprintf(`{"protocolVersion":%q,"name":%q,"kind":%q,"version":%q,"capabilities":[],"idempotent":true}`, p.ProtocolVersions[0], m.Name, m.Kind, m.Version))
 		case "validate":
 			ok(r.ID, `{}`)
 		case "preflight":
 			ok(r.ID, `{"capabilities":[]}`)
 		case "source.discover":
+			if p.Config.Mode == "parts" {
+				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":5}]}`, p.Target, p.Config.Note))
+				continue
+			}
 			ok(r.ID, `{"id":"p1","sizeBytes":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}`)
 		case "shutdown":
 			ok(r.ID, `{}`)

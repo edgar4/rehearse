@@ -84,7 +84,7 @@ A process serves one operation and then ends:
 
 | Kind | Methods | Result |
 |---|---|---|
-| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator` |
+| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator`, `consistencyGroup` and `parts`. With `target`, choose the newest one that is not after this time. |
 | | `source.fetch` | the file `destination` |
 | environment | `environment.prepare` | `path` of a new, empty folder |
 | | `environment.inspect` | `ownership`: `absent`, `proven` or `unproven` |
@@ -106,7 +106,7 @@ With protocol 2 and the permission `executionScoped`, a step or check can send r
 
 | Method | Effect |
 |---|---|
-| `runtime.startService` | starts a container that others reach by its `name`. The `image` must be the value of a setting with the role `image`. Its file system is read-only, except for `scratch` folders in memory. |
+| `runtime.startService` | starts a container that others reach by its `name`. The `image` must be the value of a setting with the role `image`. Its file system is read-only, except for `scratch` folders in memory and `disk` folders, whose size counts against `maxBytes`. `aliases` are further host names. |
 | `runtime.waitPort` | answers once a service accepts connections |
 | `runtime.exec` | runs a program in a service and returns `exitCode` and `stdout` |
 | `runtime.exchange` | sends bytes to a port of a service and returns the answer |
@@ -117,7 +117,7 @@ Services have the isolation, limits and cleanup of the [environment](application
 
 ### Protocol 1
 
-Protocol 1 has no credentials and no requests from the plugin. It is [deprecated](compatibility.md#deprecation) but still works. To move a plugin to protocol 2:
+Protocol 1 has no credentials, no `target` and no requests from the plugin. It is [deprecated](compatibility.md#deprecation) but still works. To move a plugin to protocol 2:
 
 1. Accept `"2"` in `initialize`.
 2. In the manifest, set `manifestVersion` to `"2"` and add `"2"` to `protocolVersions`. Keep `"1"` only if the plugin uses none of the new roles and permissions.

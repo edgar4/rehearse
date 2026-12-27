@@ -4,7 +4,10 @@
 // manifests.
 package spec
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	APIVersion         = "thawtest/v1alpha2"
@@ -37,10 +40,13 @@ type PlanSpec struct {
 	// ExternalDependencies are systems that the application needs and that this
 	// plan does not restore. The report names them.
 	ExternalDependencies []ExternalDependency `json:"externalDependencies,omitempty"`
-	Objectives           *Objectives          `json:"objectives,omitempty"`
-	Policies             Policies             `json:"policies"`
-	Cleanup              Cleanup              `json:"cleanup"`
-	Outputs              []string             `json:"outputs,omitempty"`
+	// RecoveryPoint is the moment to which all sources are restored. Without it,
+	// each source gives its newest one.
+	RecoveryPoint *TargetPoint `json:"recoveryPoint,omitempty"`
+	Objectives    *Objectives  `json:"objectives,omitempty"`
+	Policies      Policies     `json:"policies"`
+	Cleanup       Cleanup      `json:"cleanup"`
+	Outputs       []string     `json:"outputs,omitempty"`
 }
 
 type Source struct {
@@ -85,9 +91,33 @@ type ExternalDependency struct {
 	Step string `json:"step,omitempty"` // starts a stand-in
 }
 
+// TargetPoint has either a time or an age.
+type TargetPoint struct {
+	Time string   `json:"time,omitempty"`
+	Age  Duration `json:"age,omitempty"`
+}
+
+// At is the moment that is meant if the run is accepted now.
+func (t *TargetPoint) At(now time.Time) (*time.Time, error) {
+	if t == nil {
+		return nil, nil
+	}
+	at := now.Add(-t.Age.Std())
+	if t.Time != "" {
+		var err error
+		if at, err = time.Parse(time.RFC3339, t.Time); err != nil {
+			return nil, NewError(CodeConfigInvalid, "recoveryPoint.time must be an RFC 3339 time")
+		}
+	}
+	at = at.UTC()
+	return &at, nil
+}
+
 type Objectives struct {
 	RTO Duration `json:"rto,omitempty"`
 	RPO Duration `json:"rpo,omitempty"`
+	// Skew is how far the recovery points of the sources may lie apart.
+	Skew Duration `json:"skew,omitempty"`
 }
 
 type Policies struct {
@@ -112,4 +142,34 @@ type SourceMetadata struct {
 	SHA256      string `json:"sha256,omitempty"`
 	// ConsistencyGroup is the same for all backups of one coordinated snapshot.
 	ConsistencyGroup string `json:"consistencyGroup,omitempty"`
+}
+
+const (
+	BackupFull        = "full"
+	BackupIncremental = "incremental"
+	BackupLog         = "log"
+)
+
+// BackupCatalog is what an operator states about backups that build on each
+// other.
+type BackupCatalog struct {
+	Version string         `json:"version"`
+	Backups []CatalogEntry `json:"backups"`
+}
+
+type CatalogEntry struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// Parent is the backup that an incremental one builds on, or the log
+	// directly before a log.
+	Parent string `json:"parent,omitempty"`
+	// FirstLog is the first log to replay after restoring this backup.
+	FirstLog string `json:"firstLog,omitempty"`
+	Path     string `json:"path"` // relative to the catalog
+	// RecoveredAt says that every change until then is in the backup, or in the
+	// log and those before it.
+	RecoveredAt      time.Time `json:"recoveredAt"`
+	SHA256           string    `json:"sha256"`
+	SizeBytes        int64     `json:"sizeBytes"`
+	ConsistencyGroup string    `json:"consistencyGroup,omitempty"`
 }

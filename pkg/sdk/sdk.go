@@ -35,6 +35,8 @@ import (
 	"io/fs"
 	"os"
 	"time"
+
+	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 type Kind string
@@ -124,6 +126,10 @@ type DiscoverRequest struct {
 	MaxBytes int64
 	// Credential returns a secret that the operator supplied under this name.
 	Credential func(name string) ([]byte, error)
+	// Target asks for the newest point that is not after it. A source that has
+	// only one point ignores it, and the engine refuses a point that is newer
+	// or has no time.
+	Target *time.Time
 }
 
 type FetchRequest struct {
@@ -148,6 +154,8 @@ type Point struct {
 	// ConsistencyGroup is set only when the source can prove that all points
 	// in the group belong to the same moment.
 	ConsistencyGroup string
+	// Parts are the backups and logs that lead to this point, oldest first.
+	Parts []spec.PointPart
 }
 
 // Environment makes the place in which a run restores. It claims in Provides

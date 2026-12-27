@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/edgar4/thawtest/internal/config"
 	"github.com/edgar4/thawtest/internal/registry"
@@ -35,6 +36,8 @@ type Plan struct {
 	Capabilities []string
 	Warnings     []string
 	Images       []string // container images that must be trusted
+	// Target replaces the recovery point that the plan states.
+	Target *time.Time
 	// DedicatedHost tells whether the operator must set this machine aside.
 	DedicatedHost bool
 
@@ -82,12 +85,23 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		if err != nil {
 			return nil, err
 		}
-		if s.Objectives != nil && s.Objectives.RPO > 0 && d.PointTimeKey != "" && property(src.Config, d.PointTimeKey) == "" {
-			p.warn("source %q has no %s, so the age of the backup is unknown and the rpo objective cannot pass", src.ID, d.PointTimeKey)
+		if d.PointTimeKey != "" && property(src.Config, d.PointTimeKey) == "" {
+			if s.RecoveryPoint != nil {
+				return nil, fail(spec.CodeConfigInvalid, src.ID, "source %q needs %s, because the plan has a recoveryPoint", src.ID, d.PointTimeKey)
+			}
+			if s.Objectives != nil && s.Objectives.RPO > 0 {
+				p.warn("source %q has no %s, so the age of the backup is unknown and the rpo objective cannot pass", src.ID, d.PointTimeKey)
+			}
 		}
 	}
-	if s.Objectives != nil && s.Objectives.RPO > 0 && len(s.Sources) > 1 {
-		p.warn("the plan has several sources; the rpo objective cannot pass unless they prove that their backups belong together")
+	if s.Objectives != nil && s.Objectives.Skew > 0 && len(s.Sources) == 1 {
+		return nil, fail(spec.CodeConfigInvalid, "", "the skew objective compares sources, and the plan has only one")
+	}
+	if s.Objectives != nil && s.Objectives.RPO > 0 && s.Objectives.Skew == 0 && len(s.Sources) > 1 {
+		p.warn("the plan has several sources; the rpo objective cannot pass unless they prove that their backups belong together, or the plan has a skew objective")
+	}
+	if _, err := s.RecoveryPoint.At(time.Time{}); err != nil {
+		return nil, err
 	}
 
 	env, err := p.use(reg, sdk.KindEnvironment, "", s.Environment.Adapter, s.Environment.Version, &s.Environment.Config, sources)

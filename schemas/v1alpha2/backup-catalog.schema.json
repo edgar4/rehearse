@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Thawtest BackupCatalog v1alpha2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "1"
+    },
+    "backups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "type": {
+            "enum": [
+              "full",
+              "incremental",
+              "log"
+            ]
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "the backup that an incremental one builds on, or the log directly before a log"
+          },
+          "firstLog": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "the first log to replay after restoring this backup"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "relative to the catalog"
+          },
+          "recoveredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "every change until then is in the backup, or in the log and those before it"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "consistencyGroup": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "the same for all backups of one coordinated snapshot"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "path",
+          "recoveredAt",
+          "sha256",
+          "sizeBytes"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "full"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "parent": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "incremental"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "parent"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "log"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "firstLog": false,
+                "consistencyGroup": false
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "backups"
+  ]
+}

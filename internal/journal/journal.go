@@ -47,7 +47,9 @@ func broken(message string) error { return spec.NewError(spec.CodeJournalError, 
 
 // Lock is the immutable description of an accepted run.
 type Lock struct {
-	RunID         string               `json:"runId"`
+	RunID string `json:"runId"`
+	// Target is the moment to restore to, if one was asked for.
+	Target        *time.Time           `json:"target,omitempty"`
 	AcceptedAt    time.Time            `json:"acceptedAt"`
 	EngineVersion string               `json:"engineVersion"`
 	Platform      string               `json:"platform"`

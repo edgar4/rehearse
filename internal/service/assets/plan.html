@@ -4,7 +4,7 @@
 <dl>
 <dt>Covers</dt><dd>{{.Scope}} only</dd>
 <dt>Environment</dt><dd>{{.Environment}}</dd>
-{{with .Objectives}}{{if .RTO}}<dt>Recovery time</dt><dd>at most {{duration .RTO}}</dd>{{end}}{{if .RPO}}<dt>Backup age</dt><dd>at most {{duration .RPO}}</dd>{{end}}{{end}}
+{{with .Objectives}}{{if .RTO}}<dt>Recovery time</dt><dd>at most {{duration .RTO}}</dd>{{end}}{{if .RPO}}<dt>Backup age</dt><dd>at most {{duration .RPO}}</dd>{{end}}{{if .Skew}}<dt>Recovery point spread</dt><dd>at most {{duration .Skew}}</dd>{{end}}{{end}}
 <dt>Needs</dt><dd>{{join .Capabilities}}</dd>
 <dt>Digest</dt><dd><code>{{.SHA256}}</code></dd>
 </dl>

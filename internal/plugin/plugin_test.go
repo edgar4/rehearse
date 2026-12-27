@@ -327,6 +327,27 @@ func TestSourceIsCheckedIndependently(t *testing.T) {
 	}
 }
 
+func TestRecoveryPointOfAPlugin(t *testing.T) {
+	t.Parallel()
+	target := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for protocol, want := range map[string]string{"1": "target:", "2": "target:2026-01-02T03:04:05Z"} {
+		_, a, _ := install(t, bad("source", func(m manifest) {
+			m["manifestVersion"], m["protocolVersions"] = protocol, []string{protocol}
+		}))
+		discover := func(kind string) (sdk.Point, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			return a.(sdk.Source).Discover(ctx, sdk.DiscoverRequest{RunID: "run", Config: json.RawMessage(`{"mode":"parts","note":"` + kind + `"}`), MaxBytes: 100, Target: &target})
+		}
+		if p, err := discover("log"); err != nil || p.ID != want || len(p.Parts) != 1 || p.Parts[0].Type != spec.BackupLog {
+			t.Errorf("protocol %s: %+v, %v", protocol, p, err)
+		}
+		if _, err := discover("differential"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+			t.Errorf("protocol %s, unknown type: %v", protocol, err)
+		}
+	}
+}
+
 func TestStepOutputFollowsTheRules(t *testing.T) {
 	t.Parallel()
 	m := bad("step", func(m manifest) {
