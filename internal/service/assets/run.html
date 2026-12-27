@@ -25,7 +25,7 @@
 <dt>Safety</dt><dd>{{template "badge" .Safety.Status}}</dd>
 </dl></section>
 {{if .RecoveryPoints}}<section><h2>Backups</h2><dl>{{range .RecoveryPoints}}
-<dt>{{.SourceID}}</dt><dd>{{.PointID}}<br>{{with .RecoveredAt}}from {{time .}}{{else}}time unknown{{end}}, {{.SizeBytes}} bytes<br><span class="dim">{{.Provenance}}</span></dd>{{end}}</dl></section>{{end}}
+<dt>{{.SourceID}}</dt><dd>{{.PointID}}<br>{{with .RecoveredAt}}from {{time .}}{{else}}time unknown{{end}}, {{.SizeBytes}} bytes{{with .FetchDurationMs}}, copied in {{ms .}}{{end}}<br><span class="dim">{{.Provenance}}</span></dd>{{end}}</dl></section>{{end}}
 <section><h2>What this run does not show</h2><ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul></section>
 {{end}}
 <section><h2>Timeline</h2><ol class="timeline">{{range .Events}}<li><time>{{time .Time}}</time> {{.Type}}{{with .TaskID}} <strong>{{.}}</strong>{{end}}{{with .Result}} {{template "badge" .Status}}{{end}}{{with .Cause}} <code>{{.Code}}</code>{{end}}</li>{{end}}</ol></section>

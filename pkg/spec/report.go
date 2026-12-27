@@ -76,6 +76,7 @@ type RecoveryPoint struct {
 	SHA256           *string    `json:"sha256"`
 	SizeBytes        int64      `json:"sizeBytes"`
 	ConsistencyGroup *string    `json:"consistencyGroup,omitempty"`
+	FetchDurationMs  *int64     `json:"fetchDurationMs,omitempty"`
 }
 
 type TaskResult struct {
