@@ -27,6 +27,7 @@ const (
 	Report         = "v1alpha2/report.schema.json"
 	Manifest       = "v1alpha2/adapter-manifest.schema.json"
 	SourceMetadata = "v1alpha2/source-metadata.schema.json"
+	BackupCatalog  = "v1alpha2/backup-catalog.schema.json"
 	BuiltinConfigs = "v1alpha2/builtin-configs.json"
 
 	// Released versions never change.

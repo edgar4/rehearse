@@ -16,6 +16,7 @@ These have their own version:
 | Plugin manifests | `2` | `1` | `manifestVersion` |
 | Plugin protocol | `2` | `1` | agreed at the start of every operation |
 | Source metadata | no version | | new optional fields can be added |
+| Backup catalogs | written by you | `1` | `version` |
 | State folder | `1` | | the file `format` |
 | Local API | `v1alpha1` | | the path |
 

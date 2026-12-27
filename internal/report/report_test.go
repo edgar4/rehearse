@@ -149,3 +149,41 @@ func TestSeveralSourcesNeedProofThatTheyBelongTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryPointsAreComparedWithTheTarget(t *testing.T) {
+	const minute = 60_000
+	for name, tt := range map[string]struct {
+		target    *time.Time
+		a, b      *time.Time
+		skew      spec.Duration
+		exit      int
+		age, away int64
+	}{
+		"close together":  {nil, ago(time.Hour), ago(61 * time.Minute), 5 * minute, 0, 61 * minute, minute},
+		"far apart":       {nil, ago(time.Hour), ago(70 * time.Minute), 5 * minute, 4, 70 * minute, 10 * minute},
+		"unknown time":    {nil, ago(time.Hour), nil, 5 * minute, 6, -1, -1},
+		"near the target": {ago(24 * time.Hour), ago(25 * time.Hour), ago(25 * time.Hour), minute, 0, 60 * minute, 0},
+		"far from it":     {ago(24 * time.Hour), ago(27 * time.Hour), ago(27 * time.Hour), minute, 4, 180 * minute, 0},
+		"after it":        {ago(24 * time.Hour), ago(23 * time.Hour), ago(25 * time.Hour), 24 * 60 * minute, 6, -1, 120 * minute},
+	} {
+		e := evidence()
+		e.Lock.Target = tt.target
+		e.Lock.Plan.Spec.Sources = append(e.Lock.Plan.Spec.Sources, spec.Source{ID: "more"})
+		e.Lock.Plan.Spec.Objectives.Skew = tt.skew
+		e.Points = append(e.Points, e.Points[0])
+		e.Points[0].RecoveredAt, e.Points[1].RecoveredAt = tt.a, tt.b
+		r := Build(e)
+		value := func(o spec.ObjectiveResult) int64 {
+			if o.ObservedMs == nil {
+				return -1
+			}
+			return *o.ObservedMs
+		}
+		if r.ExitCode != tt.exit || value(r.Objectives.RPO) != tt.age || value(r.Objectives.Skew) != tt.away {
+			t.Errorf("%s: exit %d, age %d, skew %d", name, r.ExitCode, value(r.Objectives.RPO), value(r.Objectives.Skew))
+		}
+		if _, err := Encode(r); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

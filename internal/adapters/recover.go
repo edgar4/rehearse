@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package adapters
+
+import (
+	"archive/tar"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/edgar4/thawtest/pkg/sdk"
+	"github.com/edgar4/thawtest/pkg/spec"
+)
+
+// PostgresRecover restores a physical backup of PostgreSQL, applies incremental
+// ones, and replays the write-ahead log up to the recovery point.
+type PostgresRecover struct{}
+
+var _ sdk.Step = PostgresRecover{}
+
+func (PostgresRecover) Describe() sdk.Descriptor {
+	return sdk.Descriptor{
+		Name: "postgres.recover", Kind: sdk.KindStep, Version: version, Category: sdk.CategoryData,
+		Requires: workload, SourceRefs: []string{"source"}, ImageRefs: []string{"image"},
+		ConfigSchema: json.RawMessage(`{
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"image": {"type": "string", "maxLength": 400, "description": "the same major version as the backup"},
+				"service": {` + servicePattern + `},
+				"source": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "a source with a chain of backups, such as filesystem.chain"},
+				"user": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$", "default": "postgres", "description": "a superuser in the backup"},
+				"storageBytes": {"type": "integer", "minimum": 67108864, "maximum": 1099511627776, "default": 1073741824, "description": "space for the backups, the logs and the database"},
+				"storage": {` + storageSchema + `}
+			},
+			"required": ["image", "service", "source"]
+		}`),
+	}
+}
+
+const (
+	postgresHome = "/var/lib/postgresql"
+
+	unpackBackup = `mkdir -m 700 "$1" && tar -x -C "$1" -f - && chmod 700 "$1"`
+
+	examineBackup = `cd "$1" && [ -f PG_VERSION ] && [ -f global/pg_control ] || exit 10
+read -r have < PG_VERSION
+[ "$have" -ge 14 ] || exit 11
+[ "$have" = "$(postgres --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')" ] || exit 12
+[ ! -s tablespace_map ] && [ -z "$(ls -A pg_tblspc)" ] || exit 13`
+
+	combineBackups = `command -v pg_combinebackup > /dev/null || exit 14
+pg_combinebackup "$@" -o thawtest > /dev/null 2>&1 && rm -rf "$@"`
+
+	unpackLogs = `mkdir archive && tar -x -C archive -f - || exit 1
+for f in archive/*.gz; do [ ! -e "$f" ] || gzip -t "$f" || exit 1; done`
+
+	configureServer = `cat > server.conf && cat > hba.conf <<END
+local all all trust
+host all all all trust
+END
+cd thawtest && rm -f postmaster.pid standby.signal && : > postgresql.auto.conf && touch recovery.signal || exit 1
+echo "max_prepared_transactions = $(LC_ALL=C pg_controldata . | sed -n 's/^max_prepared_xacts setting: *//p')" >> ../server.conf`
+
+	startServer = `rm -f server.log
+pg_ctl start --silent --wait --timeout 86400 --pgdata "$PWD/thawtest" --log server.log --options "-c config_file=$PWD/server.conf" > /dev/null 2>&1
+# pg_ctl does not wait for the end of the recovery if hot_standby is off.
+while pg_ctl status --pgdata "$PWD/thawtest" > /dev/null; do
+  pg_isready --quiet && exit 0
+  sleep 0.2
+done
+grep -q 'before configured recovery target was reached' server.log && exit 15
+grep -q 'WAL ends before\|requested WAL segment\|could not locate a valid checkpoint\|could not locate required checkpoint\|requested recovery stop point is before' server.log && exit 16
+exit 1`
+)
+
+var recoverErrors = map[int]error{
+	10: spec.NewError(spec.CodeIntegrityMismatch, "the full backup is not a data folder of PostgreSQL, as pg_basebackup makes it"),
+	11: spec.NewError(spec.CodeCapabilityUnavailable, "backups of PostgreSQL before version 14 are not supported"),
+	12: spec.NewError(spec.CodeConfigInvalid, "the image has another major version of PostgreSQL than the backup"),
+	13: spec.NewError(spec.CodeCapabilityUnavailable, "backups with tablespaces are not supported"),
+	14: spec.NewError(spec.CodeCapabilityUnavailable, "incremental backups need an image with pg_combinebackup, which PostgreSQL has since version 17"),
+	16: spec.NewError(spec.CodeIntegrityMismatch, "the write-ahead log does not have everything that the backup needs"),
+}
+
+var walSegment = regexp.MustCompile(`^[0-9A-F]{24}(\.gz)?$`)
+
+func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
+	var cfg struct {
+		Image, Service, Source, User, Storage string
+		StorageBytes                          int64
+	}
+	if err := json.Unmarshal(req.Config, &cfg); err != nil {
+		return err
+	}
+	rt, err := runtimeOf(req.Workspace)
+	if err != nil {
+		return err
+	}
+	c, err := openChain(req.Workspace, cfg.Source)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+
+	if err := rt.StartService(ctx, stored(sdk.Service{
+		Name: cfg.Service, Image: cfg.Image, User: "postgres", Command: []string{"tail", "-f", "/dev/null"},
+		Scratch: []sdk.Scratch{{Target: "/var/run/postgresql", Bytes: 1 << 20}, {Target: "/tmp", Bytes: 16 << 20}},
+	}, cfg.Storage, sdk.Scratch{Target: postgresHome, Bytes: cfg.StorageBytes})); err != nil {
+		return err
+	}
+	run := func(script string, stdin io.Reader, args ...string) (int, error) {
+		res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, Stdin: stdin, MaxOutput: maxSQLResult,
+			Command: append([]string{"sh", "-c", "cd " + postgresHome + " || exit 1\n" + script, "sh"}, args...)})
+		return res.ExitCode, err
+	}
+	must := func(what, script string, stdin io.Reader, args ...string) error {
+		exit, err := run(script, stdin, args...)
+		if err != nil || exit == 0 {
+			return err
+		}
+		if known, ok := recoverErrors[exit]; ok {
+			return known
+		}
+		return spec.NewError(spec.CodeIntegrityMismatch, what)
+	}
+
+	var folders []string
+	backups := 0
+	for backups < len(c.Parts) && c.Parts[backups].Type != spec.BackupLog {
+		backups++
+	}
+	for i := range backups {
+		folder := "thawtest"
+		if backups > 1 {
+			folder = fmt.Sprintf("backup-%d", i+1)
+		}
+		folders = append(folders, folder)
+		in, err := c.open(ctx, i)
+		if err != nil {
+			return err
+		}
+		err = must("a backup of the chain cannot be unpacked", unpackBackup, in, folder)
+		if err = errors.Join(in.failure(), err); err != nil {
+			return err
+		}
+	}
+	if err := must("the full backup cannot be examined", examineBackup, nil, folders[0]); err != nil {
+		return err
+	}
+	if backups > 1 {
+		if err := must("the incremental backups cannot be combined with the full one", combineBackups, nil, folders...); err != nil {
+			return err
+		}
+		if err := must("the combined backup cannot be examined", examineBackup, nil, "thawtest"); err != nil {
+			return err
+		}
+	}
+	last := "" // segment that the replay must have reached
+	r, w := io.Pipe()
+	go func() { w.CloseWithError(c.packLogs(ctx, w, backups)) }()
+	err = must("the logs cannot be unpacked", unpackLogs, r)
+	r.Close()
+	if err != nil {
+		return err
+	}
+	for _, x := range c.Parts[backups:] {
+		// The first eight digits are the timeline, which can change on the way.
+		if name := path.Base(x.File); walSegment.MatchString(name) {
+			last = max(last, name[8:24])
+		}
+	}
+
+	server := `listen_addresses = '*'
+hba_file = '` + postgresHome + `/hba.conf'
+lc_messages = 'C'
+hot_standby = off
+archive_mode = off
+restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc "` + postgresHome + `/archive/%f.gz" > "%p"; else cp "` + postgresHome + `/archive/%f" "%p"; fi'
+`
+	stop := ""
+	if c.Target != nil {
+		stop = "recovery_target_action = promote\nrecovery_target_time = '" + c.Target.UTC().Format("2006-01-02 15:04:05.999999") + "+00'\n"
+	}
+	if err := must("the server cannot be configured", configureServer, strings.NewReader(server+stop)); err != nil {
+		return err
+	}
+	exit, err := run(startServer, nil)
+	if err != nil {
+		return err
+	}
+	if exit == 15 && stop != "" {
+		// The catalog says that the logs go on after the target. So nothing was
+		// committed between the target and their end, and the end is the target.
+		stop = ""
+		if err := must("the server cannot be configured", "sed -i /^recovery_target_/d server.conf", nil); err != nil {
+			return err
+		}
+		if exit, err = run(startServer, nil); err != nil {
+			return err
+		}
+	}
+	if exit != 0 {
+		if known, ok := recoverErrors[exit]; ok {
+			return known
+		}
+		return spec.NewError(spec.CodeIntegrityMismatch, "PostgreSQL could not recover from these backups")
+	}
+	if err := rt.WaitPort(ctx, cfg.Service, 5432); err != nil {
+		return err
+	}
+	psql := func(sql string) (string, error) {
+		res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, MaxOutput: maxSQLResult,
+			Command: []string{"psql", "--username", cfg.User, "--dbname", "template1", "--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1", "--command", sql}})
+		if err == nil && res.ExitCode != 0 {
+			err = spec.NewError(spec.CodeAdapterError, "the restored server refused a command; user must name a superuser in the backup")
+		}
+		return strings.TrimSpace(string(res.Stdout)), err
+	}
+	if last != "" && stop == "" {
+		// PostgreSQL treats a missing segment as the end of the log.
+		reached, err := psql("SELECT substr(pg_walfile_name(pg_last_wal_replay_lsn()), 9)")
+		if err != nil {
+			return err
+		}
+		if reached < last {
+			return spec.NewError(spec.CodeIntegrityMismatch, "the write-ahead log has a gap, so not all of it was replayed")
+		}
+	}
+	_, err = psql("CREATE ROLE " + reader + " LOGIN; GRANT pg_read_all_data TO " + reader)
+	return err
+}
+
+func (c *openedChain) packLogs(ctx context.Context, w io.Writer, from int) error {
+	tw := tar.NewWriter(w)
+	for i := from; i < len(c.Parts); i++ {
+		x := c.Parts[i]
+		if x.Type != spec.BackupLog {
+			return notAChain
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: path.Base(x.File), Mode: 0o600, Size: x.SizeBytes}); err != nil {
+			return err
+		}
+		if _, err := io.Copy(tw, c.raw(ctx, i)); err != nil {
+			return err
+		}
+	}
+	return tw.Close()
+}

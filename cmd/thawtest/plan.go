@@ -102,20 +102,21 @@ func (c *cli) validate(args []string) error {
 }
 
 type preview struct {
-	Plan         string           `json:"plan"`
-	SHA256       string           `json:"sha256"`
-	Scope        string           `json:"scope"`
-	Sources      []previewTask    `json:"sources"`
-	Environment  string           `json:"environment"`
-	Steps        []previewTask    `json:"steps"`
-	Checks       []previewTask    `json:"checks"`
-	Order        []string         `json:"order"`
-	Capabilities []string         `json:"requiredCapabilities"`
-	Limits       spec.Policies    `json:"policies"`
-	Objectives   *spec.Objectives `json:"objectives,omitempty"`
-	Images       []string         `json:"images"`
-	Pending      []string         `json:"pending"`
-	Warnings     []string         `json:"warnings"`
+	Plan          string            `json:"plan"`
+	SHA256        string            `json:"sha256"`
+	Scope         string            `json:"scope"`
+	Sources       []previewTask     `json:"sources"`
+	Environment   string            `json:"environment"`
+	Steps         []previewTask     `json:"steps"`
+	Checks        []previewTask     `json:"checks"`
+	Order         []string          `json:"order"`
+	Capabilities  []string          `json:"requiredCapabilities"`
+	Limits        spec.Policies     `json:"policies"`
+	Objectives    *spec.Objectives  `json:"objectives,omitempty"`
+	RecoveryPoint *spec.TargetPoint `json:"recoveryPoint,omitempty"`
+	Images        []string          `json:"images"`
+	Pending       []string          `json:"pending"`
+	Warnings      []string          `json:"warnings"`
 }
 
 type previewTask struct {
@@ -140,7 +141,7 @@ func (c *cli) plan(args []string) error {
 	s := p.Recovery.Spec
 	v := preview{
 		Plan: p.Recovery.Metadata.Name, SHA256: p.Digest, Scope: s.Scope, Environment: s.Environment.Adapter,
-		Capabilities: p.Capabilities, Limits: s.Policies, Objectives: s.Objectives,
+		Capabilities: p.Capabilities, Limits: s.Policies, Objectives: s.Objectives, RecoveryPoint: s.RecoveryPoint,
 		Pending:  []string{"approval to read each source folder", "backup availability and checksum", "workspace creation"},
 		Warnings: append([]string{}, p.Warnings...),
 		Images:   append([]string{}, p.Images...),
@@ -165,6 +166,11 @@ func (c *cli) plan(args []string) error {
 	}
 	c.warn(p)
 	fmt.Fprintf(c.stdout, "Plan %s (%s scope)\nsha256 %s\n\n", v.Plan, v.Scope, v.SHA256)
+	if x := s.RecoveryPoint; x != nil && x.Time != "" {
+		fmt.Fprintf(c.stdout, "point    %s\n", x.Time)
+	} else if x != nil {
+		fmt.Fprintf(c.stdout, "point    %s before the start\n", x.Age.Std())
+	}
 	for _, x := range v.Sources {
 		fmt.Fprintf(c.stdout, "fetch    %s (%s)\n", x.ID, x.Adapter)
 	}

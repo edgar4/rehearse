@@ -38,19 +38,21 @@ func (S3) Describe() sdk.Descriptor {
 		ConfigSchema: json.RawMessage(`{
 			"type": "object",
 			"additionalProperties": false,
-			"properties": {
-				"endpoint": {"type": "string", "pattern": "^https?://[A-Za-z0-9.:\\[\\]-]+$", "maxLength": 512, "description": "https, or http on this machine"},
-				"region": {"type": "string", "pattern": "^[a-z0-9-]{1,64}$", "default": "us-east-1"},
-				"bucket": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
+			"properties": {` + s3Properties + `,
 				"key": {"type": "string", "minLength": 1, "maxLength": 1024},
 				"versionId": {"type": "string", "minLength": 1, "maxLength": 1024},
-				"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "expected checksum, if the object does not carry one"},
-				"credential": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "name of a credential that is supplied with --credential"}
+				"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "expected checksum, if the object does not carry one"}
 			},
 			"required": ["endpoint", "bucket", "key", "credential"]
 		}`),
 	}
 }
+
+const s3Properties = `
+				"endpoint": {"type": "string", "pattern": "^https?://[A-Za-z0-9.:\\[\\]-]+$", "maxLength": 512, "description": "https, or http on this machine"},
+				"region": {"type": "string", "pattern": "^[a-z0-9-]{1,64}$", "default": "us-east-1"},
+				"bucket": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"},
+				"credential": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "name of a credential that is supplied with --credential"}`
 
 type s3Config struct {
 	Endpoint, Region, Bucket, Key, VersionID, SHA256, Credential string

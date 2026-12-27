@@ -16,7 +16,11 @@
           "maxLength": 1024
         },
         "format": {
-          "const": "tar.gz"
+          "enum": [
+            "tar.gz",
+            "tar.gz-incremental"
+          ],
+          "description": "tar.gz-incremental is a chain of archives that GNU tar made with --listed-incremental"
         }
       },
       "required": [
@@ -357,6 +361,23 @@
       ]
     }
   },
+  "filesystem.chain": {
+    "kind": "source",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JSON file that lists the backups and logs"
+        }
+      },
+      "required": [
+        "catalog"
+      ]
+    }
+  },
   "http.json": {
     "kind": "verify",
     "category": "application",
@@ -551,6 +572,55 @@
       ]
     }
   },
+  "postgres.recover": {
+    "kind": "step",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "the same major version as the backup"
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "a source with a chain of backups, such as filesystem.chain"
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,62}$",
+          "default": "postgres",
+          "description": "a superuser in the backup"
+        },
+        "storageBytes": {
+          "type": "integer",
+          "minimum": 67108864,
+          "maximum": 1099511627776,
+          "default": 1073741824,
+          "description": "space for the backups, the logs and the database"
+        },
+        "storage": {
+          "enum": [
+            "memory",
+            "disk"
+          ],
+          "description": "where the data is kept while the plan runs; memory by default. On disk, storageBytes counts against maxBytes."
+        }
+      },
+      "required": [
+        "image",
+        "service",
+        "source"
+      ]
+    }
+  },
   "postgres.restore": {
     "kind": "step",
     "category": "data",
@@ -644,6 +714,11 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
         },
+        "credential": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "name of a credential that is supplied with --credential"
+        },
         "key": {
           "type": "string",
           "minLength": 1,
@@ -658,17 +733,53 @@
           "type": "string",
           "pattern": "^[a-f0-9]{64}$",
           "description": "expected checksum, if the object does not carry one"
-        },
-        "credential": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,62}$",
-          "description": "name of a credential that is supplied with --credential"
         }
       },
       "required": [
         "endpoint",
         "bucket",
         "key",
+        "credential"
+      ]
+    }
+  },
+  "s3.chain": {
+    "kind": "source",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https?://[A-Za-z0-9.:\\[\\]-]+$",
+          "maxLength": 512,
+          "description": "https, or http on this machine"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,64}$",
+          "default": "us-east-1"
+        },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
+        "credential": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "name of a credential that is supplied with --credential"
+        },
+        "catalog": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "key of the JSON object that lists the backups and logs"
+        }
+      },
+      "required": [
+        "endpoint",
+        "bucket",
+        "catalog",
         "credential"
       ]
     }

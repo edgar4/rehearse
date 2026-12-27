@@ -17,6 +17,8 @@ An internal review of the whole code against the [threat model](https://github.c
 | Unapproved or special source files | approved roots, no symlinks, regular files only | `TestOnlyApprovedFilesCanBeOpened`, `TestUnapprovedSourceStartsNoRun` |
 | Source changes during the run | digest or ETag pinned at discovery | `TestFilesystemSource`, `TestS3` |
 | Path traversal, links, name collisions | `os.Root`, `O_EXCL`, portable names | `TestHostileArchives`, `TestLinksAreNeverFollowed`, `TestNoOverwriteAndNoCaseCollision`, `FuzzExtract` |
+| Incremental archives that name other files | the list of names is checked like the names of entries | `TestIncrementalArchivesAreNotTrusted` |
+| A gap in a chain of backups | links, sizes and checksums of the catalog; the end of the replay is compared with the last log | `TestChoiceOfAChain`, `TestIncrementalArchives`, `TestApplicationPointInTime` |
 | Archive bombs | quotas on every write | `TestLimitsCountActualWrites` |
 | Egress from an application | internal network, proven from inside before the workload starts | `TestUnprovenIsolationStartsNothing`, `TestApplicationCannotReachAnythingOutside` |
 | Unapproved images or hosts | digests, `--trust-image`, `--dedicated-host`, local engine only | `TestApplicationRefusals`, `TestEnginesOnOtherMachinesAreRefused` |

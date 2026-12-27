@@ -14,7 +14,7 @@ Thawtest is a single Go binary. The engine knows nothing about archives, databas
 | Resolve | The plan is parsed, validated against its schema, and bound to exact adapter versions. Steps and checks are sorted topologically. |
 | Admit | The plan is checked against the approvals of the operator and the capabilities of the environment. A refusal here creates no run. |
 | Accept | An immutable lock file records the canonical plan, the digests of plan, policy and adapters, and the capabilities. From now on, a report must follow. |
-| Discover | Every source is resolved to one recovery point with ID, size, time and checksum. |
+| Discover | Every source is resolved to one recovery point, not after the moment that the plan asks for, with ID, size, time and checksum. |
 | Prepare | The environment is created with a random ownership token. |
 | Fetch | The sources are copied into the workspace and compared with their recovery points. |
 | Restore and verify | Steps and checks run as their dependencies and `maxParallel` allow. A step that does not pass ends the phase; a check only stops what depends on it. |

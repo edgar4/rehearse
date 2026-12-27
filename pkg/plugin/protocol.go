@@ -129,6 +129,9 @@ type Params struct {
 	Token string `json:"token,omitempty"`
 	// DataDir is a private folder that an environment may use between runs.
 	DataDir string `json:"dataDir,omitempty"`
+	// Target asks source.discover for the newest backup that is not after it.
+	// Only protocol 2 has it.
+	Target *time.Time `json:"target,omitempty"`
 	// Credentials maps config properties to secrets. Only protocol 2 has it.
 	Credentials map[string]string `json:"credentials,omitempty"`
 
@@ -212,6 +215,17 @@ type Point struct {
 	SizeBytes        int64      `json:"sizeBytes"`
 	Locator          string     `json:"locator,omitempty"`
 	ConsistencyGroup string     `json:"consistencyGroup,omitempty"`
+	// Parts are the backups and logs that lead to this point, oldest first.
+	Parts []Part `json:"parts,omitempty"`
+}
+
+type Part struct {
+	ID string `json:"id"`
+	// Type is full, incremental or log.
+	Type        string    `json:"type"`
+	RecoveredAt time.Time `json:"recoveredAt"`
+	SHA256      string    `json:"sha256"`
+	SizeBytes   int64     `json:"sizeBytes"`
 }
 
 type PreflightResult struct {

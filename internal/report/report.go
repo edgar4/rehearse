@@ -80,7 +80,7 @@ func Build(e Evidence) *spec.Report {
 		PlanName: l.Plan.Metadata.Name, PlanSHA256: l.PlanSHA256, PolicySHA256: l.PolicySHA256,
 		EngineVersion: l.EngineVersion, Platform: l.Platform, Scope: l.Plan.Spec.Scope,
 		StartedAt: l.AcceptedAt.UTC(), FinishedAt: e.FinishedAt.UTC(), Adapters: l.Adapters,
-		RecoveryPoints: append([]spec.RecoveryPoint{}, e.Points...), Cleanup: e.Cleanup,
+		RecoveryTarget: l.Target, RecoveryPoints: append([]spec.RecoveryPoint{}, e.Points...), Cleanup: e.Cleanup,
 		Safety:      spec.SafetyResult{Status: spec.SafetySatisfied, Capabilities: l.Capabilities},
 		Limitations: limitations(l), Causes: []spec.Error{},
 	}
@@ -136,13 +136,13 @@ func Build(e Evidence) *spec.Report {
 	r.RecoveryDurationMs = took
 	r.Objectives.RTO = objective(target.RTO, took)
 	r.Objectives.RPO = objective(target.RPO, pointAge(l, e.Points))
-	for i, o := range []spec.ObjectiveResult{r.Objectives.RTO, r.Objectives.RPO} {
-		name := []string{"recovery time", "backup age"}[i]
+	r.Objectives.Skew = objective(target.Skew, skew(l, e.Points))
+	for _, o := range r.Objectives.Set() {
 		switch {
 		case o.Status == spec.StatusUnknown:
-			add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + name + " cannot be determined"})
+			add(spec.Error{Code: spec.CodeEvidenceUnknown, Stage: "objective", Message: "the " + o.Name + " cannot be determined"})
 		case o.Status == spec.StatusFailed:
-			add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + name + " is longer than the plan allows"})
+			add(spec.Error{Code: spec.CodeObjectiveMissed, Stage: "objective", Message: "the " + o.Name + " is longer than the plan allows"})
 		}
 	}
 	if r.Cleanup.Status == spec.CleanupIncomplete {
@@ -188,25 +188,41 @@ func objective(target spec.Duration, observed *int64) spec.ObjectiveResult {
 	return res
 }
 
-// pointAge is the age of the oldest backup when the run was accepted. Several
-// sources only have a common age if they prove that they belong together.
+// skew is the time between the oldest and the newest recovery point.
+func skew(l *journal.Lock, points []spec.RecoveryPoint) *int64 {
+	if len(points) == 0 || len(points) != len(l.Plan.Spec.Sources) || slices.ContainsFunc(points, func(p spec.RecoveryPoint) bool { return p.RecoveredAt == nil }) {
+		return nil
+	}
+	compare := func(a, b spec.RecoveryPoint) int { return a.RecoveredAt.Compare(*b.RecoveredAt) }
+	return milliseconds(slices.MaxFunc(points, compare).RecoveredAt.Sub(*slices.MinFunc(points, compare).RecoveredAt))
+}
+
+// pointAge is what would be lost: the time from the oldest recovery point to
+// the moment that was asked for, or else to the start of the run. Several
+// sources only have a common age if they prove that they belong together, or
+// if the plan limits how far they may lie apart.
 func pointAge(l *journal.Lock, points []spec.RecoveryPoint) *int64 {
 	if len(points) == 0 || len(points) != len(l.Plan.Spec.Sources) {
 		return nil
 	}
+	reference := l.AcceptedAt
+	if l.Target != nil {
+		reference = *l.Target
+	}
+	limited := l.Plan.Spec.Objectives != nil && l.Plan.Spec.Objectives.Skew > 0
 	oldest := points[0].RecoveredAt
 	for _, p := range points {
-		if p.RecoveredAt == nil || p.RecoveredAt.After(l.AcceptedAt) {
+		if p.RecoveredAt == nil || p.RecoveredAt.After(reference) {
 			return nil
 		}
-		if len(points) > 1 && (p.ConsistencyGroup == nil || points[0].ConsistencyGroup == nil || *p.ConsistencyGroup != *points[0].ConsistencyGroup) {
+		if len(points) > 1 && !limited && (p.ConsistencyGroup == nil || points[0].ConsistencyGroup == nil || *p.ConsistencyGroup != *points[0].ConsistencyGroup) {
 			return nil
 		}
 		if p.RecoveredAt.Before(*oldest) {
 			oldest = p.RecoveredAt
 		}
 	}
-	return milliseconds(l.AcceptedAt.Sub(*oldest))
+	return milliseconds(reference.Sub(*oldest))
 }
 
 func limitations(l *journal.Lock) []string {

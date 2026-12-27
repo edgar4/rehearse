@@ -95,6 +95,10 @@
       "minItems": 1,
       "maxItems": 1024
     },
+    "recoveryTarget": {
+      "type": "string",
+      "format": "date-time"
+    },
     "recoveryPoints": {
       "type": "array",
       "items": {
@@ -150,6 +154,48 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "full",
+                    "incremental",
+                    "log"
+                  ]
+                },
+                "recoveredAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "sizeBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "recoveredAt",
+                "sha256",
+                "sizeBytes"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 4096
           }
         },
         "required": [
@@ -377,11 +423,55 @@
             "targetMs",
             "observedMs"
           ]
+        },
+        "skew": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "passed",
+                "failed",
+                "unknown",
+                "not-applicable"
+              ]
+            },
+            "targetMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "observedMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "targetMs",
+            "observedMs"
+          ]
         }
       },
       "required": [
         "rto",
-        "rpo"
+        "rpo",
+        "skew"
       ]
     },
     "recoveryDurationMs": {

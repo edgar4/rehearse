@@ -96,6 +96,9 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 	if err != nil {
 		return nil, err
 	}
+	if lock.Target != nil && lock.Target.After(lock.AcceptedAt) {
+		return nil, spec.NewError(spec.CodeConfigInvalid, "the recovery point is in the future")
+	}
 	j, err := e.Store.Create(lock, e.Now)
 	if err != nil {
 		return nil, err
@@ -144,7 +147,10 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
 	}
 	l.AcceptedAt = e.Now().UTC()
-	return l, nil
+	if l.Target = p.Target; l.Target == nil {
+		l.Target, err = p.Recovery.Spec.RecoveryPoint.At(l.AcceptedAt)
+	}
+	return l, err
 }
 
 // record makes an event durable. If that fails, no further work is started.
@@ -301,7 +307,15 @@ func (r *run) discover(ctx context.Context, src spec.Source) bool {
 	a := r.plan.Adapter(src.Adapter).(sdk.Source)
 	var p sdk.Point
 	err := call(func() (err error) {
-		p, err = a.Discover(ctx, sdk.DiscoverRequest{RunID: r.lock.RunID, Config: src.Config, Open: r.host.Open, Credential: r.host.Credential, MaxBytes: r.plan.Recovery.Spec.Policies.MaxBytes})
+		p, err = a.Discover(ctx, sdk.DiscoverRequest{RunID: r.lock.RunID, Config: src.Config, Open: r.host.Open, Credential: r.host.Credential, MaxBytes: r.plan.Recovery.Spec.Policies.MaxBytes, Target: r.lock.Target})
+		if err == nil && r.lock.Target != nil {
+			if p.RecoveredAt == nil {
+				return spec.NewError(spec.CodeEvidenceUnknown, "the source does not state the time of its backup, so it cannot be compared with the recovery point of the plan")
+			}
+			if p.RecoveredAt.After(*r.lock.Target) {
+				return spec.NewError(spec.CodeSourceUnavailable, "the backup is newer than the recovery point of the plan")
+			}
+		}
 		return err
 	})
 	if err = errors.Join(err, ctx.Err()); err != nil {
@@ -309,7 +323,7 @@ func (r *run) discover(ctx context.Context, src spec.Source) bool {
 		return false
 	}
 	r.points[src.ID] = p
-	public := spec.RecoveryPoint{SourceID: src.ID, PointID: p.ID, RecoveredAt: p.RecoveredAt, Provenance: p.Provenance, SizeBytes: p.SizeBytes}
+	public := spec.RecoveryPoint{SourceID: src.ID, PointID: p.ID, RecoveredAt: p.RecoveredAt, Provenance: p.Provenance, SizeBytes: p.SizeBytes, Parts: p.Parts}
 	if p.SHA256 != "" {
 		public.SHA256 = &p.SHA256
 	}

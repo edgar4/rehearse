@@ -37,6 +37,7 @@ thawtest run -f examples/application.yaml \
 |---|---|
 | `archive.extract` | unpacks the archive into the workspace |
 | `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. `custom` dumps are restored without owners and privileges. |
+| `postgres.recover` | Restores a physical backup to [an exact moment](point-in-time.md#postgresql). |
 | `mysql.restore` | Starts an empty MySQL or MariaDB server and loads the dump of one database with the client in the image, which stops at the first error. MySQL cannot do this in one transaction. |
 | `container.exec` | Runs `command` in a running service, without a shell. `source` or `file` is its standard input, and `output` a new file in the workspace for what it prints. Every other exit code than 0 is an error. |
 | `container.start` | Starts the application. `files` is copied into a volume that is mounted read-only at `filesTarget`. `/tmp` is writable, with the size `scratchBytes`. |
@@ -74,7 +75,7 @@ An application often needs more than its database. For each system, decide how t
 
 Name the last two under `externalDependencies`. They are then listed as limitations in every report, so nobody mistakes the result for a test of the real system.
 
-Use a [gate](plans.md#order-and-parallelism) to start the application only when its data is complete, and `consistencyGroup` in the [metadata](plans.md#recovery-point-metadata) to show that the backups belong to one moment.
+Use a [gate](plans.md#order-and-parallelism) to start the application only when its data is complete, and `consistencyGroup` in the [metadata](plans.md#recovery-point-metadata) to show that the backups belong to one moment. To restore all systems to the same moment, use [`recoveryPoint` and `skew`](point-in-time.md#several-systems).
 
 ## Isolation
 

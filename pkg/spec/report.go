@@ -2,7 +2,10 @@
 
 package spec
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 const ReportVersion = "1alpha2"
 
@@ -37,18 +40,20 @@ const (
 )
 
 type Report struct {
-	SchemaVersion      string           `json:"schemaVersion"`
-	RunID              string           `json:"runId"`
-	PlanName           string           `json:"planName"`
-	PlanSHA256         string           `json:"planSha256"`
-	PolicySHA256       string           `json:"policySha256"`
-	EngineVersion      string           `json:"engineVersion"`
-	Platform           string           `json:"platform"`
-	Scope              string           `json:"scope"`
-	Outcome            Outcome          `json:"outcome"`
-	StartedAt          time.Time        `json:"startedAt"`
-	FinishedAt         time.Time        `json:"finishedAt"`
-	Adapters           []LockedAdapter  `json:"adapters"`
+	SchemaVersion string          `json:"schemaVersion"`
+	RunID         string          `json:"runId"`
+	PlanName      string          `json:"planName"`
+	PlanSHA256    string          `json:"planSha256"`
+	PolicySHA256  string          `json:"policySha256"`
+	EngineVersion string          `json:"engineVersion"`
+	Platform      string          `json:"platform"`
+	Scope         string          `json:"scope"`
+	Outcome       Outcome         `json:"outcome"`
+	StartedAt     time.Time       `json:"startedAt"`
+	FinishedAt    time.Time       `json:"finishedAt"`
+	Adapters      []LockedAdapter `json:"adapters"`
+	// RecoveryTarget is the moment that was asked for.
+	RecoveryTarget     *time.Time       `json:"recoveryTarget,omitempty"`
 	RecoveryPoints     []RecoveryPoint  `json:"recoveryPoints"`
 	Steps              []TaskResult     `json:"steps"`
 	Checks             []TaskResult     `json:"checks"`
@@ -77,6 +82,16 @@ type RecoveryPoint struct {
 	SizeBytes        int64      `json:"sizeBytes"`
 	ConsistencyGroup *string    `json:"consistencyGroup,omitempty"`
 	FetchDurationMs  *int64     `json:"fetchDurationMs,omitempty"`
+	// Parts are the backups and logs that lead to this point, oldest first.
+	Parts []PointPart `json:"parts,omitempty"`
+}
+
+type PointPart struct {
+	ID          string    `json:"id"`
+	Type        string    `json:"type"`
+	RecoveredAt time.Time `json:"recoveredAt"`
+	SHA256      string    `json:"sha256"`
+	SizeBytes   int64     `json:"sizeBytes"`
 }
 
 type TaskResult struct {
@@ -93,6 +108,19 @@ type TaskResult struct {
 type ObjectiveResults struct {
 	RTO ObjectiveResult `json:"rto"`
 	RPO ObjectiveResult `json:"rpo"`
+	// Skew is new in 1alpha2.
+	Skew ObjectiveResult `json:"skew,omitzero"`
+}
+
+type NamedObjective struct {
+	ID, Name string
+	ObjectiveResult
+}
+
+// Set lists the objectives that the plan has.
+func (o ObjectiveResults) Set() []NamedObjective {
+	return slices.DeleteFunc([]NamedObjective{{"rto", "recovery time", o.RTO}, {"rpo", "backup age", o.RPO}, {"skew", "recovery point spread", o.Skew}},
+		func(x NamedObjective) bool { return x.Status == StatusNotApplicable || x.Status == "" })
 }
 
 type ObjectiveResult struct {

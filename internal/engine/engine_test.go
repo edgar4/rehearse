@@ -513,3 +513,34 @@ func TestLostJournalIsNeverHiddenByAnEarlierFailure(t *testing.T) {
 	}
 	l.clean()
 }
+
+func TestRecoveryPoint(t *testing.T) {
+	made := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	for name, tt := range map[string]struct {
+		point string
+		exit  int
+		code  spec.Code
+	}{
+		"backup is older":        {"{age: 90m}", 0, ""},
+		"unquoted time":          {"{time: " + made.Add(time.Minute).Format(time.RFC3339) + "}", 0, ""},
+		"exactly the backup":     {"{time: \"" + made.Format(time.RFC3339) + "\"}", 0, ""},
+		"backup is newer":        {"{age: 3h}", 3, spec.CodeSourceUnavailable},
+		"backup is far too old":  {"{time: \"" + made.Add(90*time.Minute).Format(time.RFC3339) + "\"}", 4, spec.CodeObjectiveMissed},
+		"recovery point to come": {"{time: \"2999-01-01T00:00:00Z\"}", 0, spec.CodeConfigInvalid},
+	} {
+		l := newLab(t)
+		l.at = made
+		l.edits = []string{"  objectives:\n", "  recoveryPoint: " + tt.point + "\n  objectives:\n", "rpo: 24h", "rpo: 1h"}
+		if tt.code == spec.CodeConfigInvalid {
+			if _, err := l.run(); spec.CodeOf(err) != tt.code || len(l.workspaces()) != 0 {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		r := l.must(tt.exit)
+		if r.RecoveryTarget == nil || tt.code != "" && r.Causes[0].Code != tt.code {
+			t.Errorf("%s: target %v, causes %v", name, r.RecoveryTarget, r.Causes)
+		}
+		l.clean()
+	}
+}

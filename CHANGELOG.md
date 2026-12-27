@@ -16,6 +16,10 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - `storage: disk` for databases that do not fit into memory
 - `container.start` has `user`, `aliases` and `readyPath`.
 - `consistencyGroup` in the metadata of a backup, so that the RPO of several sources can be evaluated
+- [Point-in-time recovery](docs/point-in-time.md): `recoveryPoint` in a plan, or `run --target-time`, restores to an exact moment.
+- `filesystem.chain` and `s3.chain` read full backups, incremental backups and logs from a catalog.
+- `postgres.recover` restores physical backups of PostgreSQL and replays the write-ahead log. `archive.extract` restores incremental archives of GNU tar.
+- `objectives.skew` limits how far the recovery points of several sources may lie apart.
 - Plugin protocol 2: steps and checks can start approved images in the recovery environment, and sources and steps can receive credentials. Plugins with protocol 1 still work.
 - `thawtest plugin new`, which writes a working plugin in Python or Go, and `thawtest plugin seal`, which writes the digest of the program into its manifest
 - An example plugin that restores Redis

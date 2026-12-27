@@ -19,13 +19,14 @@
 <tbody>{{range .Steps}}<tr><td>{{.ID}}</td><td>{{.Adapter}}</td><td>{{template "badge" .Status}}</td><td>{{.Message}}</td></tr>{{end}}</tbody>
 </table></div></section>
 <section><h2>Objectives and cleanup</h2><dl>
-<dt>Recovery time</dt><dd>{{template "badge" .Objectives.RTO.Status}} {{ms .Objectives.RTO.ObservedMs}}{{with .Objectives.RTO.TargetMs}}, at most {{ms .}}{{end}}</dd>
-<dt>Backup age</dt><dd>{{template "badge" .Objectives.RPO.Status}} {{ms .Objectives.RPO.ObservedMs}}{{with .Objectives.RPO.TargetMs}}, at most {{ms .}}{{end}}</dd>
+{{with .RecoveryTarget}}<dt>Recovery point</dt><dd>{{time .}}</dd>{{end}}
+{{range .Objectives.Set}}<dt>{{.Name}}</dt><dd>{{template "badge" .Status}} {{ms .ObservedMs}}, at most {{ms .TargetMs}}</dd>{{else}}<dt>Objectives</dt><dd>none</dd>{{end}}
+{{with .RecoveryDurationMs}}<dt>Measured time</dt><dd>{{ms .}}</dd>{{end}}
 <dt>Cleanup</dt><dd>{{template "badge" .Cleanup.Status}}{{if and (not $run.Leftovers) (eq (print .Cleanup.Status) "incomplete")}} <span class="dim">removed later</span>{{end}}</dd>
 <dt>Safety</dt><dd>{{template "badge" .Safety.Status}}</dd>
 </dl></section>
 {{if .RecoveryPoints}}<section><h2>Backups</h2><dl>{{range .RecoveryPoints}}
-<dt>{{.SourceID}}</dt><dd>{{.PointID}}<br>{{with .RecoveredAt}}from {{time .}}{{else}}time unknown{{end}}, {{.SizeBytes}} bytes{{with .FetchDurationMs}}, copied in {{ms .}}{{end}}<br><span class="dim">{{.Provenance}}</span></dd>{{end}}</dl></section>{{end}}
+<dt>{{.SourceID}}</dt><dd>{{.PointID}}<br>{{with .RecoveredAt}}from {{time .}}{{else}}time unknown{{end}}, {{.SizeBytes}} bytes{{with .Parts}} in {{len .}} backups and logs{{end}}{{with .FetchDurationMs}}, copied in {{ms .}}{{end}}<br><span class="dim">{{.Provenance}}</span></dd>{{end}}</dl></section>{{end}}
 <section><h2>What this run does not show</h2><ul>{{range .Limitations}}<li>{{.}}</li>{{end}}</ul></section>
 {{end}}
 <section><h2>Timeline</h2><ol class="timeline">{{range .Events}}<li><time>{{time .Time}}</time> {{.Type}}{{with .TaskID}} <strong>{{.}}</strong>{{end}}{{with .Result}} {{template "badge" .Status}}{{end}}{{with .Cause}} <code>{{.Code}}</code>{{end}}</li>{{end}}</ol></section>
