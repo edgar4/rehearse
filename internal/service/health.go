@@ -17,7 +17,7 @@ type Health struct {
 	OK         bool           `json:"ok"`
 	Problems   []string       `json:"problems"`
 	LastPassed *time.Time     `json:"lastPassed"` // when it ended
-	LastRun    *history.Entry `json:"lastRun"` // the last one that ended
+	LastRun    *history.Entry `json:"lastRun"`    // the last one that ended
 	NextRun    *time.Time     `json:"nextRun"`
 }
 
