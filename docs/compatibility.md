@@ -76,7 +76,7 @@ Only the necessary characters change; comments and formatting stay. The result i
 | macOS, amd64 and arm64 | yes | yes, with a local Docker engine | yes |
 | Windows, amd64 | yes | not tested | yes, as `.exe` programs |
 
-Every change is tested on Linux amd64, macOS arm64 and Windows amd64. The other two builds are only compiled. Applications are tested on Linux amd64.
+Every change is tested on Linux amd64 and arm64, macOS arm64 and Windows amd64. The build for macOS amd64 is only compiled. Applications are tested on Linux amd64 and arm64, except for PostGIS, whose images exist only for amd64.
 
 Not supported:
 

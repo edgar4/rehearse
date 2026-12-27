@@ -176,7 +176,7 @@ cleanup                   completed</code></pre>
     <div class="ways">
       <div><h3>With cron</h3>
 {% highlight sh %}
-30 3 * * * thawtest run -f /etc/shop.yaml --allow-source-root /backups
+30 3 * * * /usr/local/bin/thawtest run -f /etc/shop.yaml --allow-source-root /backups
 {% endhighlight %}
 </div>
       <div><h3>With the built-in schedules</h3>

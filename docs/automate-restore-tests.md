@@ -57,8 +57,11 @@ thawtest plans add -f /etc/thawtest/shop.yaml
 Then run it from the crontab of the same user, some time after the backup, by the `name` in the plan:
 
 ```sh
+PATH=/usr/local/bin:/usr/bin:/bin
 30 3 * * * thawtest plans run my-database
 ```
+
+The first line is needed because cron does not know the `PATH` of your shell. It has to include the folders of `thawtest` and `docker`.
 
 Every result other than passed ends with an [exit code](results.md#exit-codes) other than 0. If the plan is changed later, it is refused until you register it again.
 
