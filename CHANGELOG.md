@@ -2,6 +2,18 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## 0.1.0-alpha.7 (2026-12-27)
+
+The program is the same as in 0.1.0-alpha.6.
+
+### Changed
+
+- Linux arm64 is now tested like Linux amd64, including applications, except for PostGIS.
+
+### Fixed
+
+- The crontab examples set the `PATH` or name the full path of `thawtest`. Before, cron could answer "command not found".
+
 ## 0.1.0-alpha.6 (2026-12-27)
 
 ### Added
