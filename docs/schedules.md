@@ -28,8 +28,8 @@ Five-field cron expressions (minute, hour, day of month, month, day of week) in 
 
 `thawtest status` tells for every registered plan when it last passed, when it is next due and what is wrong. It exits with 0 only if at least one plan is registered and every plan:
 
-- can run, so neither the plan nor its plugins have changed
-- passed in its last finished run
+- can run: neither the plan nor its plugins have changed, and it has all approvals
+- passed in its last finished run, and has passed since the plan itself was last changed
 - passed since its schedule was last due, with one hour of grace
 - passed within `--max-age`, if given
 
@@ -84,7 +84,7 @@ If there is no result, `outcome` is `not-run` and `reason` tells why. An error c
 | `damaged` | the registration cannot be read, so its schedule is not known |
 | `no-report` | the run began, but its report could not be stored |
 
-A notification stays in the state directory until the receiver answers with a 2xx status. It is repeated after 2 seconds, then at growing intervals of up to 10 minutes, also after a restart, and given up after 7 days. The same one can arrive twice; `id` identifies it.
+A notification stays in the state directory until the receiver answers with a 2xx status. It is repeated after 2 seconds, then at growing intervals of up to 10 minutes, also after a restart, and given up after 7 days. When the service stops, it tries once more for at most 10 seconds and keeps the rest for the next start. The same one can arrive twice; `id` identifies it.
 
 With `--notify-secret FILE`, the header `X-Thawtest-Signature` contains `sha256=` and the hex HMAC-SHA256 of the body.
 

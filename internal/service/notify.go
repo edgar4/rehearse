@@ -36,6 +36,9 @@ type Notifier struct {
 	log    *slog.Logger
 	pause  time.Duration // before the second attempt
 
+	ctx    context.Context // of all deliveries
+	cancel context.CancelFunc
+
 	mu    sync.Mutex
 	queue map[string]pending
 	wake  chan struct{}
@@ -68,6 +71,7 @@ type notification struct {
 const (
 	notifyFolder = "notifications/"
 	maxPause     = 10 * time.Minute
+	lastTry      = 10 * time.Second // at the end of the service
 	keepFor      = 7 * 24 * time.Hour
 )
 
@@ -77,7 +81,8 @@ func NewNotifier(address string, always bool, secret []byte, store *journal.Stor
 	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname())) {
 		return nil, spec.NewError(spec.CodeConfigInvalid, "the notification address must use https, or http on this machine, and contain no user name")
 	}
-	return &Notifier{url: address, always: always, secret: secret, store: store, log: log, pause: 2 * time.Second,
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Notifier{ctx: ctx, cancel: cancel, url: address, always: always, secret: secret, store: store, log: log, pause: 2 * time.Second,
 		queue: map[string]pending{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}, nil
 }
 
@@ -97,7 +102,11 @@ func (n *Notifier) Start() {
 		}
 		var p pending
 		b, err := n.store.ReadFile(notifyFolder + name)
-		if err != nil || json.Unmarshal(b, &p) != nil {
+		if err != nil {
+			n.log.Error("an earlier notification cannot be read and is kept for the next start", "id", id)
+			continue
+		}
+		if json.Unmarshal(b, &p) != nil {
 			n.log.Error("an earlier notification is damaged", "id", id)
 			n.store.RemoveFile(notifyFolder + name)
 			continue
@@ -138,6 +147,8 @@ func (n *Notifier) work() {
 
 func (n *Notifier) close() {
 	if n != nil {
+		defer n.cancel()
+		time.AfterFunc(lastTry, n.cancel)
 		close(n.stop)
 		<-n.done
 	}
@@ -217,12 +228,11 @@ func (n *Notifier) flush() bool {
 	left := false
 	for _, id := range slices.SortedFunc(maps.Keys(queue), func(a, b string) int { return queue[a].Since.Compare(queue[b].Since) }) {
 		p := queue[id]
-		if p.Body == nil {
+		if p.Body == nil || n.ctx.Err() != nil {
 			continue
 		}
-		sent, answered := n.post(p.Body)
 		switch {
-		case sent:
+		case n.post(p.Body):
 			n.drop(id)
 		case time.Since(p.Since) > keepFor:
 			n.log.Error("a notification could not be sent for seven days and is given up", "id", id)
@@ -230,9 +240,6 @@ func (n *Notifier) flush() bool {
 		default:
 			n.log.Warn("a notification could not be sent yet", "id", id)
 			left = true
-		}
-		if !answered {
-			return true
 		}
 	}
 	return left
@@ -249,10 +256,10 @@ var notifyClient = &http.Client{
 	Transport:     &http.Transport{DisableKeepAlives: true},
 }
 
-func (n *Notifier) post(b []byte) (sent, answered bool) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, n.url, bytes.NewReader(b))
+func (n *Notifier) post(b []byte) bool {
+	req, err := http.NewRequestWithContext(n.ctx, http.MethodPost, n.url, bytes.NewReader(b))
 	if err != nil {
-		return false, false
+		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "thawtest")
@@ -263,8 +270,8 @@ func (n *Notifier) post(b []byte) (sent, answered bool) {
 	}
 	res, err := notifyClient.Do(req)
 	if err != nil {
-		return false, false
+		return false
 	}
 	res.Body.Close()
-	return res.StatusCode >= 200 && res.StatusCode < 300, true
+	return res.StatusCode >= 200 && res.StatusCode < 300
 }

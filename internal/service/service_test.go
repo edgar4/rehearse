@@ -217,7 +217,7 @@ func TestSchedulesRunOnce(t *testing.T) {
 		t.Errorf("the repeated hour started it twice: %v", got)
 	}
 	next := due.Add(25 * time.Hour)
-	if got := l.collect(next, []string{l.id}); len(got) != 1 {
+	if got := l.collect(next, []dueRun{{plan: l.id}}); len(got) != 1 {
 		t.Errorf("overlap: %v", got)
 	}
 	if o, _ := l.Plans.last(l.id); o.Result != "skipped" || !o.At.Equal(next) {
@@ -611,6 +611,7 @@ type inbox struct {
 	*httptest.Server
 	mu         sync.Mutex
 	down       bool
+	choke      string // gets no answer
 	bodies     []string
 	signatures []string
 }
@@ -625,6 +626,9 @@ func newInbox(t *testing.T) *inbox {
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
+		if in.choke != "" && strings.Contains(string(b), in.choke) {
+			panic(http.ErrAbortHandler)
+		}
 		in.bodies, in.signatures = append(in.bodies, string(b)), append(in.signatures, r.Header.Get("X-Thawtest-Signature"))
 	}))
 	t.Cleanup(in.Close)
@@ -697,6 +701,16 @@ func TestNotifications(t *testing.T) {
 		t.Errorf("%d notification(s) are kept for ever", got)
 	}
 
+	in.set(false)
+	in.choke = "run-d"
+	n = l.notifier(in, false)
+	n.finish("run-d", "p", failed, nil)
+	n.finish("run-e", "p", failed, nil)
+	n.close()
+	if got := l.pendingFiles(); got != 1 || !strings.Contains(in.bodies[len(in.bodies)-1], "run-e") {
+		t.Errorf("%d waiting; one bad notification held up the next: %v", got, in.bodies)
+	}
+
 	for _, u := range []string{"http://example.com/x", "ftp://example.com", "https://user:pw@example.com", "x"} {
 		if _, err := NewNotifier(u, false, nil, nil, nil); err == nil {
 			t.Errorf("%s was accepted", u)
@@ -735,22 +749,25 @@ func TestRunsThatDidNotStartAreReported(t *testing.T) {
 	expect("missed", "2026-05-07T03:00:00Z")
 
 	due = due.Add(24 * time.Hour)
-	l.collect(due, []string{l.id})
+	l.collect(due, []dueRun{{plan: l.id}})
 	expect("skipped", "2026-05-08T03:00:00Z")
 
 	due = due.Add(24 * time.Hour)
 	text, _ := os.ReadFile(l.file())
 	os.WriteFile(l.file(), bytes.Replace(text, []byte("maxBytes: 1"), []byte("maxBytes: 2"), 1), 0o600)
-	l.collect(due, nil)
-	if !l.scheduled(l.id) {
+	waiting := l.collect(due, nil)
+	if got := l.collect(due.Add(24*time.Hour), waiting); len(got) != 1 {
+		t.Errorf("waiting: %v", got)
+	}
+	if !l.scheduled(waiting[0]) {
 		t.Error("a refused plan keeps waiting")
 	}
-	expect("refused", "2026-05-09T03:00:00Z")
+	expect("skipped", "2026-05-10T03:00:00Z")
 	os.WriteFile(l.file(), text, 0o600)
 
 	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
-	l.collect(due.Add(time.Minute), nil)
-	l.collect(due.Add(2*time.Minute), nil)
+	l.collect(due.Add(25*time.Hour), nil)
+	l.collect(due.Add(26*time.Hour), nil)
 	l.Close()
 	var reasons []string
 	for _, b := range in.bodies {
@@ -761,7 +778,7 @@ func TestRunsThatDidNotStartAreReported(t *testing.T) {
 		reasons = append(reasons, v.Reason)
 	}
 	slices.Sort(reasons)
-	if want := []string{"damaged", "missed", "missed", "refused", "skipped"}; !slices.Equal(reasons, want) {
+	if want := []string{"damaged", "missed", "missed", "refused", "skipped", "skipped"}; !slices.Equal(reasons, want) {
 		t.Errorf("reported %v, want %v", reasons, want)
 	}
 }
@@ -813,7 +830,7 @@ func TestHealth(t *testing.T) {
 			}
 		}
 	}
-	check(0, "no run has passed yet")
+	check(0, "has passed yet")
 	if _, err := l.Start(l.id, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -823,9 +840,22 @@ func TestHealth(t *testing.T) {
 	check(0)
 	l.now = l.now.Add(26 * time.Hour)
 	check(25*time.Hour, "in the last 25h", "last due")
+	l.register(&Schedule{Cron: "0 4 * * *", Timezone: "UTC", Enabled: true})
+	check(0)
 
 	l.now = time.Now()
 	text, _ := os.ReadFile(l.file())
+	os.WriteFile(l.file(), bytes.Replace(text, []byte("maxBytes: 1"), []byte("maxBytes: 2"), 1), 0o600)
+	l.register(nil)
+	check(0, "has passed yet")
+	os.WriteFile(l.file(), text, 0o600)
+	p, _ := l.Load(l.file())
+	if _, err := l.Plans.Register(p, l.file(), policy.Approvals{}, nil, l.now); err != nil {
+		t.Fatal(err)
+	}
+	check(0, "it cannot run: POLICY_DENIED")
+	l.register(nil)
+	check(0)
 	os.WriteFile(l.file(), append(text, "\nnonsense: 1\n"...), 0o600)
 	check(0, "it cannot run")
 	os.WriteFile(l.file(), text, 0o600)
@@ -838,7 +868,9 @@ func TestHealth(t *testing.T) {
 	check(0)
 	l.Cancel(id)
 	l.wait()
-	check(0, "the last run ended as")
+	check(0, "the last run ended as cancelled")
+	os.WriteFile(filepath.Join(l.dir, "state", "runs", id, "report.json"), []byte("{"), 0o600)
+	check(0, "the last run ended as damaged")
 
 	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
 	check(0, "damaged")

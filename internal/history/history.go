@@ -16,7 +16,7 @@ import (
 
 const (
 	indexFile    = "index.json"
-	indexVersion = 2
+	indexVersion = 3
 )
 
 // States that are not an outcome.
@@ -28,6 +28,7 @@ const (
 type Entry struct {
 	RunID       string     `json:"runId"`
 	Plan        string     `json:"plan"`
+	PlanSHA256  string     `json:"planSha256"`
 	Scope       string     `json:"scope"`
 	StartedAt   time.Time  `json:"startedAt"`
 	FinishedAt  *time.Time `json:"finishedAt"`
@@ -96,10 +97,14 @@ func List(s *journal.Store) ([]Entry, error) {
 func load(s *journal.Store, id string) Entry {
 	e := Entry{RunID: id, State: StateDamaged}
 	st, err := s.Load(id)
+	if st == nil {
+		return e
+	}
+	e.Plan, e.PlanSHA256, e.Scope, e.StartedAt = st.Lock.Plan.Metadata.Name, st.Lock.PlanSHA256, st.Lock.Plan.Spec.Scope, st.Lock.AcceptedAt
 	if err != nil {
 		return e
 	}
-	e.Plan, e.Scope, e.StartedAt, e.State = st.Lock.Plan.Metadata.Name, st.Lock.Plan.Spec.Scope, st.Lock.AcceptedAt, StateActive
+	e.State = StateActive
 	if r := st.Report; r != nil {
 		e.State, e.ExitCode, e.FinishedAt = string(r.Outcome), &r.ExitCode, &r.FinishedAt
 		e.DurationMs, e.BackupAgeMs = r.RecoveryDurationMs, r.Objectives.RPO.ObservedMs

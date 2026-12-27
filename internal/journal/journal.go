@@ -306,11 +306,12 @@ func (s *State) Leftovers() bool {
 	return s.Report != nil && s.Report.Cleanup.Status != spec.CleanupCompleted && s.Resource() != nil
 }
 
-// Load reads a run without locking it.
+// Load reads a run without locking it. The state of a damaged run has only
+// what could still be read, and is nil if that is nothing.
 func (s *Store) Load(id string) (*State, error) {
 	st, err := s.load(id)
 	if err == nil && st.Damaged {
-		return nil, broken("the report is damaged")
+		return st, broken("the report is damaged")
 	}
 	return st, err
 }
@@ -332,10 +333,10 @@ func (s *Store) load(id string) (*State, error) {
 			st.Report, st.Damaged = nil, true
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, broken("the report cannot be read")
+		return st, broken("the report cannot be read")
 	}
 	if b, err = s.read(id, eventFile); err != nil {
-		return nil, broken("the journal cannot be read")
+		return st, broken("the journal cannot be read")
 	}
 	st.Events, st.size, err = parseEvents(b)
 	return st, err
@@ -445,8 +446,11 @@ func (s *Store) Stamp(id string) string {
 	if err != nil {
 		return ""
 	}
-	_, err = s.root.Lstat("runs/" + id + "/" + reportFile)
-	return fmt.Sprintf("%d-%d-%t", events.Size(), events.ModTime().UnixNano(), err == nil)
+	stamp := fmt.Sprintf("%d-%d", events.Size(), events.ModTime().UnixNano())
+	if report, err := s.root.Lstat("runs/" + id + "/" + reportFile); err == nil {
+		stamp += fmt.Sprintf("-%d-%d", report.Size(), report.ModTime().UnixNano())
+	}
+	return stamp
 }
 
 // Delete removes the record of a finished run that left nothing behind.

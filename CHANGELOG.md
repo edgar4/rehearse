@@ -9,6 +9,7 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - `thawtest status` tells whether every registered plan passed lately, with an exit code for monitoring. It does not need the daemon.
 - Notifications about scheduled runs that were refused, skipped or missed, and about runs without a report. They have the outcome `not-run`.
 - Notifications have an `id`.
+- `history --format json` and the API show the digest of the plan as `planSha256`.
 - `plans add --no-schedule` removes a schedule.
 
 ### Changed
@@ -20,6 +21,8 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 
 ### Fixed
 
+- `history` names the plan of a run whose report is damaged.
+- The dashboard no longer calls a plan overdue because of a time before it had its schedule.
 - The daemon no longer logs a clock jump when a run ends while another plan is waiting.
 
 ## 0.1.0-alpha.3 (2026-12-27)

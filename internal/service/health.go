@@ -39,18 +39,12 @@ func (s *Service) Health(maxAge time.Duration) ([]Health, error) {
 	}
 	for _, p := range plans {
 		h := Health{Plan: p.ID, Problems: []string{}}
-		since := p.scheduledSince()
-		for i, r := range runs {
-			if r.Plan != p.ID || r.State == history.StateActive {
-				continue
-			}
-			if h.LastRun == nil {
-				h.LastRun = &runs[i]
-			}
-			if r.State == string(spec.OutcomePassed) {
-				h.LastPassed, since = &runs[i].StartedAt, r.StartedAt
-				break
-			}
+		if i := slices.IndexFunc(runs, func(r history.Entry) bool { return p.ran(r) && r.State != history.StateActive }); i >= 0 {
+			h.LastRun = &runs[i]
+		}
+		passed := p.lastPassed(runs)
+		if passed != nil {
+			h.LastPassed = &passed.StartedAt
 		}
 		if next := p.Schedule.Next(now); !next.IsZero() {
 			h.NextRun = &next
@@ -60,14 +54,14 @@ func (s *Service) Health(maxAge time.Duration) ([]Health, error) {
 		}
 		switch {
 		case h.LastPassed == nil:
-			h.Problems = append(h.Problems, "no run has passed yet")
+			h.Problems = append(h.Problems, "no run of this version of the plan has passed yet")
 		case maxAge > 0 && now.Sub(*h.LastPassed) > maxAge:
 			h.Problems = append(h.Problems, "no run has passed in the last "+maxAge.String())
 		}
 		if h.LastRun != nil && h.LastRun.State != string(spec.OutcomePassed) {
 			h.Problems = append(h.Problems, "the last run ended as "+h.LastRun.State+": "+h.LastRun.RunID)
 		}
-		if overdue(p.Schedule, since, now) {
+		if p.overdue(passed, now) {
 			h.Problems = append(h.Problems, "no run has passed since the schedule was last due")
 		}
 		h.OK = len(h.Problems) == 0
