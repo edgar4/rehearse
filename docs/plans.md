@@ -1,13 +1,14 @@
 ---
 title: Plan reference
-description: Schema, adapters, policies, objectives and approvals of a Thawtest recovery plan.
+headline: Recovery plan reference
+description: Every field of a Thawtest recovery plan in YAML, with its default. Sources, restore steps, checks, limits, RTO, RPO and approvals.
 ---
 
 # Plan reference
 
-A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one for an archive or a database dump. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml), [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) and [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml), which has several data stores. To run plans on several machines as one test, see [rehearsals](machines.md).
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha3/recovery-plan.schema.json). `thawtest init` writes one for an archive or a database dump. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml), [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) and [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml), which has several data stores. To run plans on several machines as one test, see [rehearsals](machines.md).
 
-`thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest and the execution order. Neither opens a source.
+`thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest, the execution order, the limits and the [approvals](#approvals) that a run needs. Neither opens a source.
 
 ## Parsing
 
@@ -19,11 +20,13 @@ A plan is a declarative YAML or JSON document that is validated against a [JSON 
 
 ## Fields of `spec`
 
+Only `sources`, `steps` and `checks` are required. Everything else has the default stated here. The defaults belong to the plan version, so they never change under a plan, and the digest covers them: stating a default does not change it.
+
 | Field | Meaning |
 |---|---|
-| `scope` | `data` or `application`. An application plan needs at least one required check in the category `application`, such as `http.json`. |
+| `scope` | What a passed run proves: `application` if a required check in the category `application`, such as `http.json`, uses the application; otherwise `data`. State `application` to have the plan refused if it has no such check. |
 | `sources[]` | `id`, `adapter`, `config`. Resolved to immutable recovery points before anything is restored. |
-| `environment` | `data.local` (private directory) or `docker.isolated` (containers on an internal bridge network) |
+| `environment` | `data.local` (private directory; default) or `docker.isolated` (containers on an internal bridge network) |
 | `steps[]` | restore tasks; `dependsOn` names steps, or [checks as gates](#order-and-parallelism); `timeout` defaults to 10m |
 | `checks[]` | assertions, run after all steps unless `dependsOn` says otherwise; `required: false` makes a check informational |
 | `externalDependencies[]` | systems that the application needs and that the plan does not restore: `name`, and `step` if that step starts a stand-in. The report names them as limitations. |
@@ -31,8 +34,8 @@ A plan is a declarative YAML or JSON document that is validated against a [JSON 
 | `recoveryPoint` | [the moment to restore to](point-in-time.md), as `time` or `age` |
 | `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance, or for its distance from `recoveryPoint` |
 | `objectives.skew` | upper bound for the time [between the recovery points](point-in-time.md#several-systems) of several sources |
-| `policies` | see below |
-| `cleanup.strategy` | always `always` |
+| `policies` | limits and safety settings, see below |
+| `cleanup.strategy` | `always`, the only value |
 | `outputs` | `json` (default), `junit`. The JSON report is always written; `junit` adds a [JUnit file](results.md#reports). |
 
 ### Order and parallelism
@@ -51,19 +54,23 @@ Sources are discovered and copied one after the other, before the first step. In
 
 | Field | Meaning |
 |---|---|
-| `workload` | `data-only` for scope `data`, `trusted-workload` for scope `application` |
-| `productionAccess` | must be `deny` |
-| `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
-| `maxDuration` | deadline for the whole run, at most 24h |
+| `workload` | `trusted-workload` allows programs to run in the environment, `data-only` forbids it. The default is what the adapters of the plan need. The scope `application` needs `trusted-workload`. |
+| `productionAccess` | `deny`, the only value |
+| `requiredCapabilities` | Further capabilities that the environment must provide. Those of `data.local`, and with `trusted-workload` those of `docker.isolated`, are always required. |
+| `maxDuration` | deadline for the whole run; default 1h, at most 24h |
 | `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
-| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and the space reserved for database storage on disk together. It is enforced on every write; what a database really uses is measured every second, and the run fails if that is more than its `storageBytes`. The operator can refuse larger values with `--max-bytes`. |
+| `maxBytes` | default 20 GiB (21474836480); quota for fetched artifacts, restored files, their copies for containers, and the space reserved for database storage on disk together. It is enforced on every write; what a database really uses is measured every second, and the run fails if that is more than its `storageBytes`. The operator can refuse larger values with `--max-bytes`. |
 | `maxParallel` | how many steps and checks may run at the same time; default 1, at most 16 |
-| `maxFiles` | quota for files and directories, at most 1,000,000 |
+| `maxFiles` | quota for files and directories; default 100,000, at most 1,000,000 |
 
 | Environment | Capabilities |
 |---|---|
 | `data.local` | `workspace.containment`, `cleanup.ownership`, `limits.bytes`, `limits.files` |
 | `docker.isolated` | the above, and `execution.scoped`, `network.egress-deny`, `limits.cpu`, `limits.memory` |
+
+### Older versions
+
+In `thawtest/v1alpha1` and `thawtest/v1alpha2`, `scope`, `environment`, `cleanup` and all policies except `cleanupTimeout` and `maxParallel` are required, and a plan with the scope `data` cannot start containers. [Migrate](compatibility.md#migrating-plans) a plan before you shorten it.
 
 ## Adapters
 
@@ -132,13 +139,15 @@ thawtest run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential
 
 ## Approvals
 
-The plan is untrusted input to the host policy. What it needs outside its own workspace has to be granted on the command line, or with `thawtest plans add` for scheduled runs:
+The plan is untrusted input to the host policy. What it needs outside its own workspace has to be granted by you.
+
+At a terminal, `thawtest run` and `thawtest plans add` show what is not granted yet and ask once. Images that are not on this machine are downloaded after you agree, and never otherwise. Without a terminal, nothing is asked and only flags count. `thawtest plan` lists the ones that a plan needs:
 
 | Flag | Grants |
 |---|---|
-| `--allow-source-root DIR` | reading sources below this directory |
+| `--allow-source-root DIR` | reading sources below this directory; if it is a link, the question shows its target, which is looked up again at every run |
 | `--allow-endpoint URL` | connecting to this S3 endpoint |
-| `--credential NAME=FILE` | passing this secret to sources, and to steps of plugins that ask for it in the plan |
+| `--credential NAME=FILE` | never asked for: passing this secret to sources, and to steps of plugins that ask for it in the plan |
 | `--dedicated-host` | starting containers; asserts that the host is set aside for recovery tests |
 | `--max-bytes` | not an approval but a limit: a plan with a larger `maxBytes` is refused |
 | `--trust-image IMAGE` | starting this image, by the exact digest in the plan |

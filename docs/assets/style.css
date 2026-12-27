@@ -214,7 +214,7 @@ figure { margin: 0; }
 .end .lead { margin-bottom: 24px; }
 
 footer { border-top: 1px solid var(--line); font-size: 15px; }
-footer .wrap { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 32px; padding-top: 56px; padding-bottom: 56px; }
+footer .wrap { display: grid; grid-template-columns: 1.6fr repeat(4, 1fr); gap: 32px; padding-top: 56px; padding-bottom: 56px; }
 footer .brand { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
 footer p { max-width: 300px; margin: 0; color: var(--dim); }
 footer h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: 0; }
@@ -309,7 +309,7 @@ td code:not(pre code) { overflow-wrap: break-word; }
   .pages summary { display: list-item; padding: 14px 0; font-weight: 600; cursor: pointer; }
   .pages > nav { position: static; padding-top: 8px; }
   .pages a, .toc a, footer li a { padding-top: 10px; padding-bottom: 10px; }
-  footer .wrap { grid-template-columns: repeat(3, 1fr); }
+  footer .wrap { grid-template-columns: repeat(4, 1fr); }
   footer .about { grid-column: 1 / -1; }
   .copy { padding: 11px 14px; }
 }

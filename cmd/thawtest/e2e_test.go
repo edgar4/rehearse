@@ -76,10 +76,10 @@ func (s site) write(name string, content []byte) {
 
 func setup(t testing.TB, files []fixture.File, at time.Time, edits ...string) site {
 	t.Helper()
-	return setupExample(t, "filesystem", "backup", files, at, edits...)
+	return setupPlan(t, "../../internal/fixture/plan.yaml", "backup", files, at, edits...)
 }
 
-func setupExample(t testing.TB, example, backup string, files []fixture.File, at time.Time, edits ...string) site {
+func setupPlan(t testing.TB, file, backup string, files []fixture.File, at time.Time, edits ...string) site {
 	t.Helper()
 	s := site{t, t.TempDir()}
 	b, err := fixture.Archive(files)
@@ -89,14 +89,14 @@ func setupExample(t testing.TB, example, backup string, files []fixture.File, at
 	if err := fixture.Write(filepath.Join(s.dir, "fixtures"), backup, b, at); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := os.ReadFile("../../examples/" + example + ".yaml")
+	plan, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(plan)
 	for i := 0; i < len(edits); i += 2 {
 		if !strings.Contains(text, edits[i]) {
-			t.Fatalf("the example has no %q", edits[i])
+			t.Fatalf("the plan has no %q", edits[i])
 		}
 		text = strings.Replace(text, edits[i], edits[i+1], 1)
 	}
@@ -200,7 +200,7 @@ func TestRefusedPlansStartNothing(t *testing.T) {
 		exit  int
 	}{
 		"duplicate key":   {[]string{"kind: RecoveryPlan", "kind: RecoveryPlan\nkind: RecoveryPlan"}, 2},
-		"wrong version":   {[]string{"v1alpha2", "v2"}, 2},
+		"wrong version":   {[]string{"v1alpha3", "v2"}, 2},
 		"unknown source":  {[]string{"source: files", "source: nope"}, 2},
 		"wants execution": {[]string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}, 5},
 		"not approved":    {[]string{"path: fixtures/backup.tar.gz", "path: ../backup.tar.gz"}, 5},
@@ -231,7 +231,7 @@ func TestSQLCannotLeaveItsReadOnlyQuery(t *testing.T) {
 		"select 1; ": 0,
 		"select 1) TO STDOUT; SET default_transaction_read_only=off; COMMIT; SELECT lo_from_bytea(0,'x'); COPY (select 1": 2,
 	} {
-		s := setupExample(t, "application", "application", fixture.Application, time.Now())
+		s := setupPlan(t, "../../examples/application.yaml", "application", fixture.Application, time.Now())
 		text, err := os.ReadFile(filepath.Join(s.dir, "thawtest.yaml"))
 		if err != nil {
 			t.Fatal(err)
@@ -328,7 +328,7 @@ func TestInitForABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.exec("init", "--backup", "back ups/b.tar.gz", "-f", "plans/p.yaml")
-	if r.exit != 0 || !strings.Contains(r.stdout, `thawtest run -f plans/p.yaml --allow-source-root "back ups"`) {
+	if r.exit != 0 || !strings.Contains(r.stdout, "  thawtest run -f plans/p.yaml\n") {
 		t.Fatalf("%+v", r)
 	}
 	if r := s.exec("run", "-f", "plans/p.yaml", "--allow-source-root", "back ups", "--state-dir", "state"); r.exit != 0 {
@@ -348,7 +348,14 @@ func TestInitForABackup(t *testing.T) {
 func TestInitForADump(t *testing.T) {
 	s := site{t, t.TempDir()}
 	const postgres = "-- Dumped by pg_dump version %s\n-- Data for Name: orders;\nCOPY public.\"Orders\" (id) FROM stdin;\n1\n"
+	extension := func(names ...string) string {
+		return fmt.Sprintf(strings.Replace(postgres, "\n", "\nCREATE EXTENSION IF NOT EXISTS "+strings.Join(names, " WITH SCHEMA public;\nCREATE EXTENSION IF NOT EXISTS ")+";\n", 1), "17.6")
+	}
 	for name, tt := range map[string]struct{ dump, image, query string }{
+		"contrib":    {extension("plpgsql", `"uuid-ossp"`), serverImages[dump.PostgreSQL][3].name, "probeImage: postgres@"},
+		"postgis":    {extension("hstore", "postgis", "postgis_topology"), extensionImages[0].images[3].name, "probeImage: postgis/"},
+		"pgvector":   {extension("vector"), extensionImages[2].images[3].name, "probeImage: " + busybox},
+		"geocoder":   {extension("fuzzystrmatch", "postgis", "postgis_tiger_geocoder", "address_standardizer"), extensionImages[1].images[3].name, "probeImage: postgis/"},
 		"postgres":   {fmt.Sprintf(postgres, "12.1"), serverImages[dump.PostgreSQL][0].name, `query: "SELECT count(*) > 0 FROM public.\"Orders\""`},
 		"postgres17": {fmt.Sprintf(postgres, "17.6"), serverImages[dump.PostgreSQL][3].name, "expected: \"t\""},
 		"mysql":      {"-- Server version\t8.1.0\nINSERT INTO `orders` VALUES (1);\n", serverImages[dump.MySQL][1].name, "FROM `orders`"},
@@ -358,14 +365,27 @@ func TestInitForADump(t *testing.T) {
 		r := s.exec("init", "--force", "--backup", name+".sql")
 		plan := string(read(t, filepath.Join(s.dir, "thawtest.yaml")))
 		if r.exit != 0 || !strings.Contains(plan, "image: "+tt.image) || !strings.Contains(plan, tt.query) ||
-			!strings.Contains(r.stdout, "docker pull "+tt.image) || !strings.Contains(r.stdout, "--allow-source-root . --dedicated-host --trust-image "+tt.image) {
+			!strings.Contains(r.stdout, "  thawtest run\n") || strings.Contains(plan, "maxBytes") {
 			t.Errorf("%s: %+v\n%s", name, r, plan)
 		}
 		if r := s.exec("validate"); r.exit != 0 || r.stderr != "" {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
-	for name, text := range map[string]string{"newer": fmt.Sprintf(postgres, "99.1"), "without rows": "-- Server version\t8.4.0\n"} {
+	own := "example.com/own@sha256:" + strings.Repeat("a", 64)
+	s.write("own.sql", []byte(extension("postgis", "vector")))
+	if r := s.exec("init", "--force", "--backup", "own.sql", "--image", own); r.exit != 0 {
+		t.Errorf("%+v", r)
+	}
+	if r := s.exec("plan"); !strings.Contains(r.stdout, "needs    --allow-source-root ") || !strings.Contains(r.stdout, "needs    --trust-image "+own+"\nneeds    --dedicated-host\n") {
+		t.Errorf("%+v", r)
+	}
+	for _, args := range [][]string{{"--image", own}, {"--backup", "own.sql", "--image", "postgres:17"}} {
+		if r := s.exec(append([]string{"init", "--force"}, args...)...); r.exit != 2 {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	for name, text := range map[string]string{"two images": extension("postgis", "vector"), "unknown extension": extension("timescaledb"), "newer": fmt.Sprintf(postgres, "99.1"), "without rows": "-- Server version\t8.4.0\n"} {
 		s.write("dump.sql", []byte(text))
 		if r := s.exec("init", "--force", "--backup", "dump.sql"); r.exit != 2 {
 			t.Errorf("%s: %+v", name, r)

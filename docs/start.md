@@ -1,6 +1,7 @@
 ---
 title: Get started
-description: Install Thawtest, run the demo, and test your own backup in a few minutes.
+headline: Install Thawtest and test your first backup
+description: Install Thawtest on Linux, macOS or Windows, run the demo, and test a backup of your own files or database in a few minutes.
 ---
 
 # Get started
@@ -13,9 +14,9 @@ Set `system` to `darwin_arm64` (Mac with Apple silicon), `darwin_amd64` (Mac wit
 
 ```sh
 system=darwin_arm64
-curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.4/thawtest_0.1.0-alpha.4_$system.tar.gz | tar xz
+curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.5/thawtest_0.1.0-alpha.5_$system.tar.gz | tar xz
 sudo mkdir -p /usr/local/bin
-sudo mv thawtest_0.1.0-alpha.4_$system/thawtest /usr/local/bin/
+sudo mv thawtest_0.1.0-alpha.5_$system/thawtest /usr/local/bin/
 ```
 
 On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/thawtest/releases) and put `thawtest.exe` into a folder on your `PATH`.
@@ -52,10 +53,10 @@ You need a tar.gz file. Here it is `/backups/site.tar.gz`.
 
 ```sh
 thawtest init --backup /backups/site.tar.gz
-thawtest run --allow-source-root /backups
+thawtest run
 ```
 
-`init` writes a plan to `thawtest.yaml`. `--allow-source-root` names the only folder that the run may read backups from.
+`init` writes a plan to `thawtest.yaml`. `run` shows which folder it wants to read, and starts when you agree.
 
 ### A database
 
@@ -63,9 +64,12 @@ You need [Docker](https://docs.docker.com/get-docker/) and a dump of one Postgre
 
 ```sh
 thawtest init --backup /backups/shop.sql.gz
+thawtest run
 ```
 
-`init` finds out which server the dump needs and prints two things to copy: how to fetch its image, which you do once, and the command that runs the test. That command also needs your approval to start the image, and `--dedicated-host`, with which you confirm that this machine is set aside for such tests.
+`init` finds out which server the dump needs. `run` shows which images it wants to download and start, and asks you to confirm that this machine is set aside for such tests, because containers share its kernel.
+
+Dumps with PostGIS or pgvector get an image that has them. The PostGIS image exists only for amd64 processors, so not for Apple silicon. For any other extension that is not part of PostgreSQL, name an image that has it: `thawtest init --backup FILE --image NAME@sha256:DIGEST`.
 
 The plan checks that one table has rows. Add what matters to you:
 
@@ -101,7 +105,7 @@ A new plan for files checks only that one of them is there. Open `thawtest.yaml`
 
 ## 5. Make it a habit
 
-A backup that restored once can be broken tomorrow. Keep the plan in version control and run it regularly:
+A backup that restored once can be broken tomorrow. Keep the plan in version control and run it regularly. A script cannot answer questions, so give your approval with flags; `thawtest plan` lists the ones that your plan needs.
 
 - with cron or your CI system, because a run that does not pass ends with an [exit code](results.md#exit-codes) other than 0
 - or with the built-in [schedules and dashboard](schedules.md)
@@ -110,10 +114,11 @@ A backup that restored once can be broken tomorrow. Keep the plan in version con
 
 | Message | What to do |
 |---|---|
-| `POLICY_DENIED: the backup is not below a folder that was approved` | Give the folder of the backup with `--allow-source-root`. |
+| `POLICY_DENIED: the backup is not below a folder that was approved` | Approve the folder when `run` asks, or in a script with `--allow-source-root`. |
 | `archive entry … is a link` | Links are refused, because they can point anywhere. `tar -h` stores the files behind symbolic links instead. |
-| `PostgreSQL could not restore the dump` | The dump is damaged, or needs an extension that the official image lacks, such as PostGIS. Use an image that has it, by digest. |
-| `an image of the plan is not on this machine` | Run the `docker pull` command that `init` printed. |
+| `PostgreSQL could not restore the dump` | The dump is damaged, or needs an extension that the image lacks. Name another one with `init --image`. |
+| `an image of the plan is not on this machine` | Run `thawtest run` at a terminal and agree to the download, or use `docker pull`. |
+| `this image does not exist for the processor of this machine` | Test on a machine with another processor, or name another image with `init --image`. |
 | `LIMIT_EXCEEDED` | Raise `maxBytes`, `maxFiles` or, for a database, `storageBytes` in the plan. |
 | `TIMEOUT` | Raise `maxDuration`, or the `timeout` of the step. |
 | `INCONCLUSIVE` | Something could not be determined, often the [age of the backup](plans.md#recovery-point-metadata). |

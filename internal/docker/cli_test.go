@@ -147,3 +147,28 @@ func TestServiceWithoutWatcherIsKilled(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingImagesAndDownload(t *testing.T) {
+	const engine = `case "$1 $2" in
+"context inspect") echo unix:///var/run/docker.sock ;;
+"info --format") echo 'id|29.0.0|linux' ;;
+"image inspect") [ "$3" = here ] ;;
+"pull good") echo layer ;;
+"pull other") echo 'no matching manifest for linux/x' >&2; exit 1 ;;
+*) echo 'denied for someone@example.com' >&2; exit 1 ;;
+esac`
+	fake(t, engine)
+	ctx := context.Background()
+	if missing, err := (Environment{}).Missing(ctx, []string{"here", "good", "other"}); err != nil || strings.Join(missing, " ") != "good other" {
+		t.Errorf("%q, %v", missing, err)
+	}
+	var progress strings.Builder
+	if err := (Environment{}).Fetch(ctx, "good", &progress); err != nil || progress.String() != "layer\n" {
+		t.Errorf("%q, %v", progress.String(), err)
+	}
+	for image, want := range map[string]string{"other": "processor", "private": "could not be downloaded"} {
+		if err := (Environment{}).Fetch(ctx, image, &progress); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "someone") {
+			t.Errorf("%s: %v", image, err)
+		}
+	}
+}

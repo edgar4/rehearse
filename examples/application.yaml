@@ -1,12 +1,11 @@
 # Restores a small synthetic application with its database and one uploaded
 # file, starts it without any network access, and checks that it really works.
 # This needs a Docker engine on a machine that is set aside for such tests.
-apiVersion: thawtest/v1alpha2
+apiVersion: thawtest/v1alpha3
 kind: RecoveryPlan
 metadata:
   name: application-demo
 spec:
-  scope: application
   sources:
     - id: backup
       adapter: filesystem
@@ -71,21 +70,3 @@ spec:
   objectives:
     rto: 5m
     rpo: 24h
-  policies:
-    workload: trusted-workload
-    productionAccess: deny
-    requiredCapabilities:
-      - workspace.containment
-      - cleanup.ownership
-      - limits.bytes
-      - limits.files
-      - execution.scoped
-      - network.egress-deny
-      - limits.cpu
-      - limits.memory
-    maxDuration: 10m
-    cleanupTimeout: 2m
-    maxBytes: 104857600
-    maxFiles: 1000
-  cleanup:
-    strategy: always

@@ -84,7 +84,7 @@ func (l *lab) run() (*spec.Report, error) {
 			l.t.Fatal(err)
 		}
 	}
-	text, err := os.ReadFile("../../examples/filesystem.yaml")
+	text, err := os.ReadFile("../fixture/plan.yaml")
 	if err != nil {
 		l.t.Fatal(err)
 	}

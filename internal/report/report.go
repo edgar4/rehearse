@@ -272,11 +272,16 @@ func pointAge(goals *spec.Objectives, reference time.Time, points []spec.Recover
 
 func limitations(l *journal.Lock) []string {
 	out := []string{"Only the checks listed in this report were made; anything else about the backup is unknown."}
-	if l.Plan.Spec.Scope == spec.ScopeData {
+	switch s := l.Plan.Spec; {
+	case s.Scope == spec.ScopeApplication:
+		out = append(out, "The application ran without any outside connection, so services that it needs elsewhere were not tested.")
+	case s.Policies.Workload == spec.WorkloadTrusted:
+		out = append(out, "No required check used an application, so whether one works with the restored data is unknown.")
+	default:
 		out = append(out, "Data was restored and checked; no application was started.")
-	} else {
-		out = append(out, "The application ran without any outside connection, so services that it needs elsewhere were not tested.",
-			"Containers share the kernel of this machine; they are no protection against hostile images.")
+	}
+	if l.Plan.Spec.Policies.Workload == spec.WorkloadTrusted {
+		out = append(out, "Containers share the kernel of this machine; they are no protection against hostile images.")
 	}
 	for _, x := range l.Plan.Spec.ExternalDependencies {
 		if x.Step == "" {

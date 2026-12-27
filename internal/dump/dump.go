@@ -29,6 +29,8 @@ type Dump struct {
 	Version [2]int // the oldest server that is sure to understand it
 	Format  string // custom, sql or sql.gz
 	Table   string // the first one with rows, quoted for SQL; empty if Format is custom
+	// Extensions of PostgreSQL that the dump creates.
+	Extensions []string
 }
 
 var (
@@ -42,7 +44,8 @@ const (
 	pgName = `(?:"(?:[^";]|"")+"|[a-z_][a-z0-9_$]*)`
 	myName = "`(?:[^`;]|``)+`"
 
-	headerLines = 100
+	headerLines   = 100
+	maxExtensions = 200
 )
 
 var (
@@ -51,6 +54,7 @@ var (
 	pgData    = regexp.MustCompile(`^(?:COPY|INSERT INTO) ((?:` + pgName + `\.)?` + pgName + `) `)
 	myData    = regexp.MustCompile(`^(?:INSERT|REPLACE)(?: IGNORE)? INTO (` + myName + `)`)
 	myUse     = regexp.MustCompile(`^USE (` + myName + `)`)
+	pgExtend  = regexp.MustCompile(`^CREATE EXTENSION (?:IF NOT EXISTS )?(` + pgName + `)`)
 	pgGrantee = regexp.MustCompile(` (?:TO|FROM|FOR ROLE) (` + pgName + `(?:, ` + pgName + `)*)(?:[ ;]|$)`)
 	pgRole    = regexp.MustCompile(pgName)
 	digits    = regexp.MustCompile(`^\d+`)
@@ -120,6 +124,12 @@ func number(s string) int {
 	return n
 }
 
+func (d *Dump) extend(name string) {
+	if len(d.Extensions) < maxExtensions && !slices.Contains(d.Extensions, name) {
+		d.Extensions = append(d.Extensions, strings.Clone(name))
+	}
+}
+
 func (d *Dump) postgresTable(next reading) error {
 	data := false
 	for {
@@ -130,6 +140,8 @@ func (d *Dump) postgresTable(next reading) error {
 		switch {
 		case strings.HasPrefix(line, "CREATE DATABASE "):
 			return ErrSeveral
+		case pgExtend.MatchString(line):
+			d.extend(strings.Trim(pgExtend.FindStringSubmatch(line)[1], `"`))
 		case strings.HasPrefix(line, "-- Data for Name: "):
 			data = true
 		case strings.HasPrefix(line, "-- Name: "):
@@ -177,7 +189,7 @@ func ended(err error) error {
 	return ErrNoRows
 }
 
-// custom reads the header of pg_dump --format=custom.
+// custom reads the header and the table of contents of pg_dump --format=custom.
 func custom(r *bufio.Reader) (*Dump, error) {
 	head := make([]byte, 11) // PGDMP, version of the format, two sizes, kind
 	if _, err := io.ReadFull(r, head); err != nil || head[8] == 0 || head[8] > 8 || head[10] != 1 {
@@ -186,7 +198,11 @@ func custom(r *bufio.Reader) (*Dump, error) {
 	integer := func() (int, error) {
 		b := make([]byte, 9)
 		_, err := io.ReadFull(r, b[:1+head[8]])
-		return int(binary.LittleEndian.Uint64(b[1:])), err
+		n := int(binary.LittleEndian.Uint64(b[1:]))
+		if b[0] != 0 {
+			n = -n
+		}
+		return n, err
 	}
 	text := func() (string, error) {
 		n, err := integer()
@@ -211,17 +227,82 @@ func custom(r *bufio.Reader) (*Dump, error) {
 	if errors.Join(err1, err2, err3) != nil {
 		return nil, ErrDamaged
 	}
-	return &Dump{System: PostgreSQL, Version: [2]int{number(digits.FindString(version))}, Format: "custom"}, nil
+	d := &Dump{System: PostgreSQL, Version: [2]int{number(digits.FindString(version))}, Format: "custom"}
+	minor := head[6]
+	if head[5] != 1 || minor < 12 || minor > 16 {
+		return d, nil // pg_restore of the right image decides
+	}
+	entries, err := integer()
+	if err != nil || entries < 0 {
+		return nil, ErrDamaged
+	}
+	for range entries {
+		var failed error
+		skip := func(n int) {
+			_, err := io.CopyN(io.Discard, r, int64(n))
+			failed = errors.Join(failed, err)
+		}
+		next := func() int {
+			n, err := integer()
+			failed = errors.Join(failed, err)
+			return n
+		}
+		skipText := func() bool {
+			n := next()
+			skip(max(n, 0))
+			return n >= 0
+		}
+		name := func() string {
+			n := next()
+			if n < 0 || n > 1<<10 {
+				skip(max(n, 0))
+				return ""
+			}
+			b := make([]byte, n)
+			_, err := io.ReadFull(r, b)
+			failed = errors.Join(failed, err)
+			return string(b)
+		}
+		next() // ID
+		next() // whether there is data
+		skipText()
+		skipText()
+		tag, kind := name(), name()
+		next() // section
+		for range 5 {
+			skipText() // three statements, schema and tablespace
+		}
+		if minor >= 14 {
+			skipText() // access method
+		}
+		if minor >= 16 {
+			next() // kind of relation
+		}
+		skipText() // owner
+		skipText() // OIDs
+		for failed == nil && skipText() {
+			// dependencies
+		}
+		skip(1 + int(head[9])) // where the data is
+		if failed != nil {
+			return nil, ErrDamaged
+		}
+		if kind == "EXTENSION" {
+			d.extend(tag)
+		}
+	}
+	return d, nil
 }
 
-// Roles returns the roles that an SQL dump of PostgreSQL expects, quoted for
-// SQL. It can also name some that the dump only mentions.
-func Roles(r io.Reader) []string {
-	var found []string
+// Expects returns the roles that an SQL dump of PostgreSQL expects, quoted for
+// SQL, and whether the dump creates extensions. It can also name roles that the
+// dump only mentions.
+func Expects(r io.Reader) (found []string, extensions bool) {
 	for line, err := range lines(bufio.NewReaderSize(r, 64<<10)) {
 		if err != nil {
 			break
 		}
+		extensions = extensions || pgExtend.MatchString(line)
 		if !strings.HasSuffix(line, ";") || !slices.ContainsFunc([]string{"ALTER ", "GRANT ", "REVOKE ", "CREATE POLICY "}, func(p string) bool { return strings.HasPrefix(line, p) }) {
 			continue
 		}
@@ -236,7 +317,7 @@ func Roles(r io.Reader) []string {
 			}
 		}
 	}
-	return found
+	return found, extensions
 }
 
 // lines returns the start of every line, because rows can be very long.

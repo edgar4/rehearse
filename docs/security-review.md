@@ -1,5 +1,6 @@
 ---
 title: Security review
+headline: Security review and threat model
 description: Review of Thawtest against its threat model, with controls, tests, findings and open points.
 ---
 
@@ -22,6 +23,7 @@ An internal review of the whole code against the [threat model](https://github.c
 | Archive bombs | quotas on every write | `TestLimitsCountActualWrites` |
 | Egress from an application | internal network, proven from inside before the workload starts | `TestUnprovenIsolationStartsNothing`, `TestApplicationCannotReachAnythingOutside` |
 | Unapproved images or hosts | digests, `--trust-image`, `--dedicated-host`, local engine only | `TestApplicationRefusals`, `TestEnginesOnOtherMachinesAreRefused` |
+| Approval by accident, or of something else than shown | only `y` or `yes` typed at a terminal counts; the question names exact folders, servers and digests; text from the plan is printed without control characters; nothing is downloaded before | `TestApprovalAtTheTerminal`, `TestApprovalOfImages`, `TestShellWord` |
 | Writes through a SQL check | one query inside `COPY (…)`, read-only role and transaction | `TestSQLCannotLeaveItsReadOnlyQuery`, `TestSQLQuery` |
 | Command injection or a false result in a rehearsal | names and paths of a fixed set of characters, no shell on this side, strict host keys; reports are checked against the request; a forced command for the SSH key | `TestAddressesOfMachines`, `TestForcedCommandForRehearsals`, `TestRehearsalNeverPassesWithoutProof`, `TestRehearsalOverSSH` |
 | Changed or misbehaving plugins | pinned digests, strict framing, process groups or job objects | `TestInstalledPluginsMustStayUnchanged`, `TestMisbehavior`, `TestNoProcessSurvives` |

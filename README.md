@@ -14,6 +14,8 @@
 
 [Documentation](https://thawtest.edgar.co.ke/) · [Get started](https://thawtest.edgar.co.ke/start.html) · [Plans](https://thawtest.edgar.co.ke/plans.html) · [Applications](https://thawtest.edgar.co.ke/applications.html) · [Plugins](https://thawtest.edgar.co.ke/plugins.html)
 
+Guides: [test a PostgreSQL backup](https://thawtest.edgar.co.ke/test-postgresql-backup.html) · [test a MySQL backup](https://thawtest.edgar.co.ke/test-mysql-backup.html) · [automate restore tests](https://thawtest.edgar.co.ke/automate-restore-tests.html) · [compare tools](https://thawtest.edgar.co.ke/compare.html)
+
 </div>
 
 Thawtest is a free command-line tool. It restores a backup in a private, temporary place, checks the result, tells you how long it took, and deletes the copy again. Your backup and your live systems are not changed.
@@ -51,12 +53,12 @@ Now your own backup:
 
 ```sh
 thawtest init --backup /backups/site.tar.gz
-thawtest run --allow-source-root /backups
+thawtest run
 ```
 
-The first command writes a plan, `thawtest.yaml`. Add what matters to you, and keep it with your code.
+The first command writes a short plan, `thawtest.yaml`. The second shows what it wants to read, and starts when you say yes. Add what matters to you to the plan, and keep it with your code.
 
-It works the same for a dump of a PostgreSQL, MySQL or MariaDB database. That needs Docker, and `init` tells you which image to fetch first. [Get started](docs/start.md) shows how.
+It works the same for a dump of a PostgreSQL, MySQL or MariaDB database. That needs Docker. Thawtest picks the right server and asks before it downloads it. [Get started](docs/start.md) shows how.
 
 ## What it can test
 

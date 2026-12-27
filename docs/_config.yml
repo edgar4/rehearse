@@ -1,5 +1,5 @@
 title: Thawtest
-description: Thawtest is a free command-line tool that restores your backups in a private place and checks that they work.
+description: Thawtest is a free, open-source command-line tool that restores PostgreSQL, MySQL and file backups in isolation, checks the data and measures how long recovery takes.
 url: https://thawtest.edgar.co.ke
 repository_url: https://github.com/edgar4/thawtest
 plugins: [jekyll-relative-links]
@@ -9,6 +9,8 @@ defaults:
 groups:
   - title: Use it
     pages: [start, plans, applications, point-in-time, machines, results, schedules]
+  - title: Guides
+    pages: [test-postgresql-backup, test-mysql-backup, automate-restore-tests, compare]
   - title: Extend it
     pages: [plugins]
   - title: Look inside

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,11 +34,11 @@ type command struct {
 
 var commands = []command{
 	{"demo", "[--state-dir DIR]", "try it with a small made-up backup", (*cli).demo},
-	{"init", "[--backup FILE] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
+	{"init", "[--backup FILE [--image IMAGE]] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
 	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
 	{"migrate", "[-f FILE] [--write]", "change a plan to the newest plan version", (*cli).migrate},
 	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
-	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "test the recovery and clean up", (*cli).run},
+	{"run", "[-f FILE] [--allow-source-root FOLDER] [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "test the recovery and clean up", (*cli).run},
 	{"rehearse", "[-f FILE] --machine NAME=ssh://USER@HOST|local [--target-time TIME] [--dry-run] [--state-dir DIR] [--format text|json]", "run registered plans on several machines as one test", (*cli).rehearse},
 	{"report", "RUN_ID|REHEARSAL_ID [--format json|junit] [--state-dir DIR]", "print the report of a run or rehearsal", (*cli).report},
 	{"history", "[--limit N] [--rehearsals] [--state-dir DIR] [--format text|json]", "list earlier runs", (*cli).history},
@@ -56,6 +57,7 @@ var commands = []command{
 
 type cli struct {
 	stdout, stderr io.Writer
+	ask            *bufio.Reader // answers of a person, or nil
 }
 
 // exitError carries an exit code for a result that was already printed.
@@ -71,10 +73,23 @@ func main() {
 	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && strings.HasPrefix(info.Main.Version, "v") {
 		version = info.Main.Version
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	var ask *bufio.Reader
+	if terminal(os.Stdin) && terminal(os.Stderr) {
+		ask = bufio.NewReader(os.Stdin)
+	}
+	os.Exit(run(os.Args[1:], ask, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+func terminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err == nil && !os.SameFile(info, null)
+}
+
+func run(args []string, ask *bufio.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
 		return exitUsage
@@ -86,7 +101,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, cmd := range commands {
 		if cmd.name == args[0] {
-			return finish(stderr, cmd, cmd.run(&cli{stdout, stderr}, args[1:]))
+			return finish(stderr, cmd, cmd.run(&cli{stdout, stderr, ask}, args[1:]))
 		}
 	}
 	fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
@@ -158,7 +173,7 @@ func (c *cli) version(args []string) error {
 	if _, err := c.parse("version", args, 0, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nplans %s, also reads %s\nreports %s\nplugin protocols %s\n", version, runtime.GOOS, runtime.GOARCH,
-		spec.APIVersion, spec.APIVersionV1Alpha1, spec.ReportVersion, strings.Join(plugin.ProtocolVersions, ", "))
+	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nplans %s, also reads %s and %s\nreports %s\nplugin protocols %s\n", version, runtime.GOOS, runtime.GOARCH,
+		spec.APIVersion, spec.APIVersionV1Alpha2, spec.APIVersionV1Alpha1, spec.ReportVersion, strings.Join(plugin.ProtocolVersions, ", "))
 	return nil
 }

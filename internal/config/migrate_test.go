@@ -70,7 +70,7 @@ func TestMigrateJSON(t *testing.T) {
   "policies": {"workload": "data-only", "productionAccess": "deny", "requiredCapabilities": [], "maxDuration": "1m", "maxBytes": 1, "maxFiles": 1},
   "cleanup": {"strategy": "always"}}}`
 	out, _, err := Migrate("p.json", []byte(doc))
-	if want := strings.Replace(doc, `"apiVersion" : "thawtest/v1alpha1"`, `"apiVersion" : "thawtest/v1alpha2"`, 1); err != nil || string(out) != want {
+	if want := strings.Replace(doc, `"apiVersion" : "thawtest/v1alpha1"`, `"apiVersion" : "thawtest/v1alpha3"`, 1); err != nil || string(out) != want {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

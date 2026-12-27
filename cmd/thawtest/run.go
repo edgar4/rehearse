@@ -198,10 +198,6 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	host, err := a.host(file)
-	if err != nil {
-		return err
-	}
 	e, err := c.openEngine(stateDir)
 	if err != nil {
 		return err
@@ -222,6 +218,21 @@ func (c *cli) run(args []string) error {
 		return err
 	}
 	c.warn(p)
+	given := len(a.args())
+	if err := c.approve(p, file, &a); err != nil {
+		return err
+	}
+	if args := a.args(); len(args) > given {
+		command := "thawtest run"
+		if file != defaultPlanFile {
+			command += " -f " + shellWord(file)
+		}
+		fmt.Fprintf(c.stderr, "\nThe same without questions, for scripts:\n\n  %s %s\n\n", command, strings.Join(args, " "))
+	}
+	host, err := a.host(file)
+	if err != nil {
+		return err
+	}
 	ctx, stop := interruptible()
 	defer stop()
 	return c.execute(ctx, e, p, host, format)

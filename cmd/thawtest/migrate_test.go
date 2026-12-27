@@ -14,7 +14,7 @@ import (
 )
 
 func TestPlansOfEarlierVersionsRunAndMigrate(t *testing.T) {
-	s := setup(t, fixture.Default, time.Now(), "thawtest/v1alpha2", "thawtest/v1alpha1")
+	s := setup(t, fixture.Default, time.Now(), "thawtest/v1alpha3", "thawtest/v1alpha1")
 	plan := filepath.Join(s.dir, defaultPlanFile)
 	r, rep := s.run()
 	if r.exit != 0 || !strings.Contains(r.stderr, "thawtest migrate") || rep.SchemaVersion != "1alpha2" {
@@ -33,7 +33,7 @@ func TestPlansOfEarlierVersionsRunAndMigrate(t *testing.T) {
 	if err := os.Chmod(plan, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if r := s.exec("migrate", "--write"); r.exit != 0 || !strings.Contains(r.stdout, "from thawtest/v1alpha1 to thawtest/v1alpha2") {
+	if r := s.exec("migrate", "--write"); r.exit != 0 || !strings.Contains(r.stdout, "from thawtest/v1alpha1 to thawtest/v1alpha3") {
 		t.Errorf("migrate: %+v", r)
 	}
 	if info, err := os.Stat(plan); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
@@ -51,7 +51,7 @@ func TestPlansOfEarlierVersionsRunAndMigrate(t *testing.T) {
 }
 
 func TestPlansOfTheFormerName(t *testing.T) {
-	s := setup(t, fixture.Default, time.Now(), "thawtest/v1alpha2", "rehearse/v1alpha1")
+	s := setup(t, fixture.Default, time.Now(), "thawtest/v1alpha3", "rehearse/v1alpha1")
 	if r := s.exec("validate"); r.exit != 2 || !strings.Contains(r.stderr, "thawtest migrate --write") {
 		t.Errorf("validate: %+v", r)
 	}

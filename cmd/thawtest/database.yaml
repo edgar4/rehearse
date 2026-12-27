@@ -1,24 +1,19 @@
 # Restores one database dump into an empty server without any network access
 # and checks the result. This needs a Docker engine on a machine that is set
-# aside for such tests.
-# Add checks for the data that matters to you, then run:
+# aside for such tests. Add checks for the data that matters to you, then run:
 #
-#   thawtest validate
+#   thawtest run
 #
-apiVersion: thawtest/v1alpha2
+apiVersion: thawtest/v1alpha3
 kind: RecoveryPlan
 metadata:
   name: my-database
 spec:
-  scope: application
   sources:
     - id: dump
       adapter: filesystem
       config:
         path: PATH
-        # Without metadata the age of the backup is unknown, so an rpo
-        # objective could not pass.
-        # metadata: backups/backup.metadata.json
   environment:
     adapter: docker.isolated
     config:
@@ -37,12 +32,6 @@ spec:
         storage: disk
         storageBytes: STORAGE
   checks:
-    - id: accepts-connections
-      adapter: container.check
-      config:
-        service: db
-        command: CONNECT
-        expected: ""
     - id: has-rows
       adapter: QUERY
       config:
@@ -50,25 +39,5 @@ spec:
         database: app
         query: SELECTION
         expected: "TRUE"
-  # What this plan does not restore. Every report lists it.
-  externalDependencies:
-    - name: application that uses this database
   objectives:
     rto: 30m
-  policies:
-    workload: trusted-workload
-    productionAccess: deny
-    requiredCapabilities:
-      - workspace.containment
-      - cleanup.ownership
-      - limits.bytes
-      - limits.files
-      - execution.scoped
-      - network.egress-deny
-      - limits.cpu
-      - limits.memory
-    maxDuration: 1h
-    maxBytes: LIMIT
-    maxFiles: 100
-  cleanup:
-    strategy: always

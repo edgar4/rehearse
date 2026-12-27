@@ -1,6 +1,7 @@
 ---
 title: Application recovery
-description: Restore PostgreSQL and files into isolated Docker containers and verify the running application.
+headline: Restore an application from a backup in Docker
+description: Restore a database and files into isolated Docker containers, start the application on them, and check over HTTP and SQL that it works.
 ---
 
 # Application recovery
@@ -13,23 +14,17 @@ For a database alone, [`thawtest init`](start.md#a-database) writes the plan.
 
 - Docker Engine 28 or later with Linux containers, on this machine. Engines behind `tcp://` or `ssh://` are refused. `thawtest doctor` reports whether it is usable.
 - A **dedicated host**. Containers share its kernel and are no boundary against hostile images. Restore only workloads that you trust.
-- All images present locally and pinned by digest. Thawtest runs containers with `--pull never`.
+- All images pinned by digest. `thawtest run` offers to download missing ones when you start it at a terminal. Containers are created with `--pull never`, so a run itself never downloads anything.
 
 ## Run the example
 
 ```sh
 git clone https://github.com/edgar4/thawtest && cd thawtest
 go run ./examples/makefixture
-sed -n 's/.*[iI]mage: \([^ ]*\).*/\1/p' examples/application.yaml | xargs -n 1 docker pull
+thawtest run -f examples/application.yaml
 ```
 
-Then approve the three images and run the plan:
-
-```sh
-thawtest run -f examples/application.yaml \
-  --allow-source-root examples/fixtures --dedicated-host \
-  $(sed -n 's/.*[iI]mage: \([^ ]*\).*/--trust-image \1/p' examples/application.yaml)
-```
+It shows the three images and asks for your [approval](plans.md#approvals).
 
 ## Steps
 
@@ -38,7 +33,7 @@ thawtest run -f examples/application.yaml \
 | Step | Details |
 |---|---|
 | `archive.extract` | unpacks the archive into the workspace |
-| `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. `custom` dumps are restored without owners and privileges. Roles that the dump names are created first, without the right to log in. |
+| `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. If the dump creates extensions, it goes into a database without those that the image may have put there. `custom` dumps are restored without owners and privileges. Roles that the dump names are created first, without the right to log in. |
 | `postgres.recover` | Restores a physical backup to [an exact moment](point-in-time.md#postgresql). |
 | `mysql.restore` | Starts an empty MySQL or MariaDB server and loads the dump of one database with the client in the image, which stops at the first error. MySQL cannot do this in one transaction. |
 | `container.exec` | Runs `command` in a running service, without a shell. `source` or `file` is its standard input, and `output` a new file in the workspace for what it prints. Every other exit code than 0 is an error. |

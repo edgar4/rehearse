@@ -1,5 +1,5 @@
 ---
-title: prove your backups restore
+title: open-source tool to test backup restores
 home: true
 ---
 <svg class="sprite" aria-hidden="true">
@@ -22,7 +22,7 @@ home: true
     <h1>Prove your backups restore</h1>
     <p class="lead">Thawtest restores your backup in isolation, checks the data inside and times the recovery. You find out tonight, not during the outage.</p>
     <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a class="button quiet" href="{{ site.repository_url }}">View on GitHub</a></p>
-    <p class="terms">Free and open source for Linux, macOS and Windows. Alpha version.</p>
+    <p class="terms">For PostgreSQL, MySQL, MariaDB and files. Free and open source. Alpha version.</p>
   </div>
 </section>
 
@@ -63,15 +63,15 @@ home: true
 <section>
   <div class="wrap quick">
     <div>
-      <h2>Two commands, and you know</h2>
+      <h2>Test a backup with two commands</h2>
       <p class="intro">Point Thawtest at an archive or a database dump. It writes the plan for you, restores the backup, checks it and cleans up.</p>
-      <p>For a database you need Docker, and fetch its image once.</p>
+      <p>For a database you need Docker. Thawtest picks the right server, and asks before it downloads or starts anything.</p>
       <p><a class="link" href="{{ '/start.html' | relative_url }}">Test your first backup <svg><use href="#arrow"/></svg></a></p>
     </div>
     <div>
 {% highlight sh %}
 thawtest init --backup /backups/site.tar.gz
-thawtest run --allow-source-root /backups
+thawtest run
 {% endhighlight %}
       <pre class="output" aria-label="Result, shortened"><code>my-backup: <b>PASSED</b> (exit 0)
 
@@ -85,7 +85,7 @@ cleanup                   completed</code></pre>
 
 <section class="soft" id="restores">
   <div class="wrap">
-    <h2>From a single file to the whole application</h2>
+    <h2>Test databases, files and whole applications</h2>
     <div class="bento">
       <a class="wide" href="{{ '/applications.html' | relative_url }}">
         <h3>Databases</h3>
@@ -116,7 +116,7 @@ cleanup                   completed</code></pre>
         </div>
       </a>
       <a class="wide" href="{{ '/point-in-time.html' | relative_url }}">
-        <h3>A moment in time</h3>
+        <h3>Point-in-time recovery</h3>
         <p>Replay incremental backups and logs up to the second before the mistake, and prove that the data is back.</p>
         <svg class="art line" viewBox="0 0 560 120" role="img" aria-label="A full backup, two incremental backups and logs, replayed to a moment shortly before a mistake">
           <path class="rail" d="M8 62H552"/><path class="done" d="M8 62H424"/>
@@ -134,7 +134,7 @@ cleanup                   completed</code></pre>
 <section>
   <div class="wrap">
     <div class="top">
-      <h2>Kept away from production</h2>
+      <h2>Restore tests, isolated from production</h2>
       <p class="intro">Restored data next to live systems is a risk of its own. Thawtest is built to keep the two apart. <a href="{{ '/security-review.html' | relative_url }}">Read the security review</a></p>
     </div>
     <div class="apart" role="img" aria-label="Thawtest reads the backup and restores it into an isolated test. There is no connection between the test and your live systems.">
@@ -151,7 +151,7 @@ cleanup                   completed</code></pre>
     </div>
     <dl class="facts">
       <div><dt>No way out</dt><dd>The test network has no route to your systems or the internet. That is proven from inside before your application starts.</dd></div>
-      <div><dt>Only what you allow</dt><dd>A plan can read only the folders, servers and images that you approve on the command line.</dd></div>
+      <div><dt>Only what you allow</dt><dd>A plan can read only the folders, servers and images that you approve.</dd></div>
       <div><dt>Nothing left behind</dt><dd>Cleanup removes exactly what carries the mark of this run, also after a failure.</dd></div>
       <div><dt>No false green</dt><dd>What can’t be proven is <a href="{{ '/results.html' | relative_url }}">inconclusive</a> and has its own exit code. It never counts as passed.</dd></div>
     </dl>
@@ -161,7 +161,7 @@ cleanup                   completed</code></pre>
 <section class="soft">
   <div class="wrap">
     <div class="top">
-      <h2>Every night, without you</h2>
+      <h2>Schedule a restore test every night</h2>
       <p class="intro">Any scheduler works, because a run that doesn’t pass ends with an exit code other than 0. Or use the built-in schedules, with a dashboard, webhooks and Prometheus metrics on your own machine.</p>
     </div>
     <div class="nightly">
@@ -194,12 +194,14 @@ thawtest daemon --listen 127.0.0.1:7331
 <section>
   <div class="wrap asked">
     <div>
-      <h2>Questions people ask first</h2>
+      <h2>Questions about testing backups</h2>
       <p class="intro">Something else? <a href="{{ site.repository_url }}/issues">Ask on GitHub</a>.</p>
     </div>
     <div>
-      <details open><summary>What does it cost?</summary><p>Nothing. Every feature is open source under the Apache-2.0 license. There is no account, no license server and no usage data.</p></details>
-      <details><summary>Does Thawtest make backups?</summary><p>No. It tests the ones you already have, whatever made them.</p></details>
+      <details open><summary>What is Thawtest?</summary><p>Thawtest is a free, open-source command-line tool that tests whether a backup can be restored. It restores the backup in isolation, runs your checks on the data, measures how long recovery took, and removes the copy.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing. Every feature is open source under the Apache-2.0 license. There is no account, no license server and no usage data.</p></details>
+      <details><summary>Does Thawtest make backups?</summary><p>No. It tests the ones you already have, whatever made them. <a href="{{ '/compare.html' | relative_url }}">See how it compares with other tools</a>.</p></details>
+      <details><summary>How do I test a database backup?</summary><p>Restore it into an empty server and query the data. The guides for <a href="{{ '/test-postgresql-backup.html' | relative_url }}">PostgreSQL</a> and <a href="{{ '/test-mysql-backup.html' | relative_url }}">MySQL</a> show how, by hand and with two commands. Then <a href="{{ '/automate-restore-tests.html' | relative_url }}">automate it</a>.</p></details>
       <details><summary>Do I need Docker?</summary><p>Not for files. Databases and applications are restored in containers, on a machine that you set aside for tests.</p></details>
       <details><summary>What does “passed” prove?</summary><p>That this backup was restored on this machine and that your checks passed. It says nothing about what no check looked at, so check what you could not do without.</p></details>
       <details><summary>Which systems does it run on?</summary><p>Linux, macOS and Windows. Restoring applications has not been tested on Windows. <a href="{{ '/compatibility.html' | relative_url }}">See the details</a>.</p></details>
@@ -216,7 +218,7 @@ thawtest daemon --listen 127.0.0.1:7331
     <img src="{{ '/assets/thawed.webp' | relative_url }}" alt="The same database, free of the ice, in a pool of water" width="1800" height="820" loading="lazy">
   </picture>
   <div class="wrap">
-    <h2>Thaw one tonight</h2>
+    <h2>Run your first restore test tonight</h2>
     <p class="lead">The demo makes a small backup, restores it and shows you the result.</p>
     
 {% highlight sh %}

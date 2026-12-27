@@ -38,7 +38,7 @@ func application(t *testing.T, files []fixture.File, edits ...string) (site, []s
 
 func approvedApplication(t *testing.T, files []fixture.File, edits ...string) (site, []string) {
 	t.Helper()
-	s := setupExample(t, "application", "application", files, time.Now(), edits...)
+	s := setupPlan(t, "../../examples/application.yaml", "application", files, time.Now(), edits...)
 	var preview struct{ Images []string }
 	if err := json.Unmarshal([]byte(s.exec("plan", "--format", "json").stdout), &preview); err != nil || len(preview.Images) != 3 {
 		t.Fatalf("images = %v, %v", preview.Images, err)

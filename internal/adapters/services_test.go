@@ -137,6 +137,15 @@ func TestPostgresRestore(t *testing.T) {
 	if err := run(f, "owned", "sql"); err != nil || len(f.commands) != 3 || f.commands[0][len(f.commands[0])-1] != `CREATE ROLE "shop"; CREATE ROLE "Read Only"` {
 		t.Errorf("%v, commands %q", err, f.commands)
 	}
+	if out, err = w.Create("extended"); err != nil {
+		t.Fatal(err)
+	}
+	out.Write([]byte("CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;\n"))
+	out.Close()
+	f = &fakeRuntime{}
+	if err := run(f, "extended", "sql"); err != nil || len(f.commands) != 3 || !strings.Contains(f.commands[0][2], "--template template0") {
+		t.Errorf("%v, commands %q", err, f.commands)
+	}
 	for name, tt := range map[string]struct {
 		f            *fakeRuntime
 		file, format string
@@ -146,6 +155,7 @@ func TestPostgresRestore(t *testing.T) {
 		"cut off":      {&fakeRuntime{}, "cut.gz", "sql.gz", spec.CodeIntegrityMismatch},
 		"not gzip":     {&fakeRuntime{}, "plain", "sql.gz", spec.CodeIntegrityMismatch},
 		"rejected":     {&fakeRuntime{result: sdk.ExecResult{ExitCode: 3}}, "plain", "sql", spec.CodeIntegrityMismatch},
+		"no database":  {&fakeRuntime{result: sdk.ExecResult{ExitCode: 3}}, "extended", "sql", spec.CodeAdapterError},
 	} {
 		if err := run(tt.f, tt.file, tt.format); spec.CodeOf(err) != tt.want {
 			t.Errorf("%s: %v, want %s", name, err, tt.want)

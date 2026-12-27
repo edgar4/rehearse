@@ -19,11 +19,11 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
-//go:embed v1alpha1/*.json v1alpha2/*.json
+//go:embed v1alpha1/*.json v1alpha2/*.json v1alpha3/*.json
 var files embed.FS
 
 const (
-	Plan            = "v1alpha2/recovery-plan.schema.json"
+	Plan            = "v1alpha3/recovery-plan.schema.json"
 	Report          = "v1alpha2/report.schema.json"
 	Rehearsal       = "v1alpha2/rehearsal.schema.json"
 	RehearsalReport = "v1alpha2/rehearsal-report.schema.json"
@@ -33,6 +33,7 @@ const (
 	BuiltinConfigs  = "v1alpha2/builtin-configs.json"
 
 	// Released versions never change.
+	PlanV1Alpha2   = "v1alpha2/recovery-plan.schema.json"
 	PlanV1Alpha1   = "v1alpha1/recovery-plan.schema.json"
 	ReportV1Alpha1 = "v1alpha1/report.schema.json"
 	Manifest1      = "v1alpha1/adapter-manifest.schema.json"

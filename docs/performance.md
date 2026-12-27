@@ -1,6 +1,7 @@
 ---
 title: Performance
-description: Baseline measurements of restore throughput and memory use.
+headline: Restore speed and memory use
+description: Baseline measurements of the restore throughput and memory use of Thawtest, and how to repeat them on your machine.
 ---
 
 # Performance

@@ -2,6 +2,25 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## 0.1.0-alpha.5 (2026-12-27)
+
+### Added
+
+- Plan version `thawtest/v1alpha3`, in which only `sources`, `steps` and `checks` are required. [Everything else has a default](docs/plans.md#fields-of-spec). Older plans still run and keep their digest; `thawtest migrate` changes them.
+- At a terminal, `run` and `plans add` ask for missing approvals, and download missing images after a yes. Scripts still need flags.
+- `thawtest plan` lists all approvals that the plan needs, and its limits.
+- `init` recognizes the extensions of a PostgreSQL dump and chooses an image with PostGIS or pgvector if the dump needs one. `--image` names any other image.
+
+### Changed
+
+- `init` writes much shorter plans. For a large archive, it raises `maxBytes`.
+- In `thawtest/v1alpha3`, `scope` says what was proven, and follows from the checks. A plan that restores only a database has the scope `data`, and no longer has to claim an application.
+- `postgres.restore` loads a dump that creates extensions into a database without those of the image. Before, such dumps could fail because something already existed.
+
+### Deprecated
+
+- Plans with `thawtest/v1alpha2`. They work [at least until 0.3.0](docs/compatibility.md#deprecation).
+
 ## 0.1.0-alpha.4 (2026-12-27)
 
 ### Added

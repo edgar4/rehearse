@@ -1,5 +1,6 @@
 ---
 title: Plugins
+headline: Write a plugin for your backup format
 description: Add your own source, step, check or environment to Thawtest, in any programming language.
 ---
 
@@ -102,7 +103,7 @@ An error uses the JSON-RPC code `-32001` and names a code of Thawtest in `data`,
 
 ### Using the recovery environment
 
-With protocol 2 and the permission `executionScoped`, a step or check can send requests to Thawtest while `step.run` or `check.verify` is active. The plugin never talks to Docker itself, and the plan needs the scope `application`.
+With protocol 2 and the permission `executionScoped`, a step or check can send requests to Thawtest while `step.run` or `check.verify` is active. The plugin never talks to Docker itself, and the workload of the plan must not be `data-only`.
 
 | Method | Effect |
 |---|---|

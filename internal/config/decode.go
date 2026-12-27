@@ -59,7 +59,7 @@ func parsePlan(name string, data []byte) (map[string]any, error) {
 
 // planSchemas lists the versions that can be run. An older plan keeps its
 // apiVersion and its meaning, and with them its digest.
-var planSchemas = map[string]string{spec.APIVersion: schemas.Plan, spec.APIVersionV1Alpha1: schemas.PlanV1Alpha1}
+var planSchemas = map[string]string{spec.APIVersion: schemas.Plan, spec.APIVersionV1Alpha2: schemas.PlanV1Alpha2, spec.APIVersionV1Alpha1: schemas.PlanV1Alpha1}
 
 func unsupported(message string) error {
 	return &spec.Error{Code: spec.CodeVersionUnsupported, Message: message, Stage: "validate"}
@@ -78,7 +78,7 @@ func Decode(name string, data []byte) (*spec.RecoveryPlan, error) {
 			if v == rehearseV1Alpha1 {
 				return nil, unsupported("the plan was written for " + v + "; change it with: thawtest migrate --write -f FILE")
 			}
-			return nil, unsupported("this version of Thawtest reads plans with apiVersion " + spec.APIVersion + " or " + spec.APIVersionV1Alpha1 + "; a newer plan needs a newer version")
+			return nil, unsupported("this version of Thawtest reads plans with apiVersion " + spec.APIVersion + ", " + spec.APIVersionV1Alpha2 + " or " + spec.APIVersionV1Alpha1 + "; a newer plan needs a newer version")
 		}
 	}
 	doc, err := json.Marshal(tree)
@@ -101,8 +101,8 @@ func DecodeRehearsal(name string, data []byte) (*spec.Rehearsal, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v, ok := tree["apiVersion"].(string); ok && v != spec.APIVersion {
-		return nil, unsupported("this version of Thawtest reads rehearsals with apiVersion " + spec.APIVersion)
+	if v, ok := tree["apiVersion"].(string); ok && v != spec.RehearsalVersion {
+		return nil, unsupported("this version of Thawtest reads rehearsals with apiVersion " + spec.RehearsalVersion)
 	}
 	doc, err := json.Marshal(tree)
 	if err != nil {

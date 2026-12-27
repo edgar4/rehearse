@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -69,27 +68,14 @@ const maxParts = 32768
 
 // Admit decides whether the operator approved everything that the plan names.
 func Admit(p *planner.Plan, host Host) error {
-	type use struct {
-		adapter string
-		config  json.RawMessage
-	}
-	var uses []use
-	for _, x := range p.Recovery.Spec.Sources {
-		uses = append(uses, use{x.Adapter, x.Config})
-	}
-	for _, x := range p.Recovery.Spec.Steps {
-		uses = append(uses, use{x.Adapter, x.Config})
-	}
-	for _, x := range uses {
-		d := p.Adapter(x.adapter).Describe()
-		for _, need := range []struct {
-			keys  []string
-			check func(string) error
-		}{{d.HostPaths, host.Check}, {d.EndpointKeys, host.CheckEndpoint}, {d.CredentialKeys, host.CheckCredential}} {
-			for _, value := range planner.Properties(x.config, need.keys) {
-				if err := need.check(value); err != nil {
-					return err
-				}
+	paths, endpoints, credentials := p.Uses()
+	for _, need := range []struct {
+		values []string
+		check  func(string) error
+	}{{paths, host.Check}, {endpoints, host.CheckEndpoint}, {credentials, host.CheckCredential}} {
+		for _, value := range need.values {
+			if err := need.check(value); err != nil {
+				return err
 			}
 		}
 	}

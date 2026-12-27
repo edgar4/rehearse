@@ -23,7 +23,7 @@ func build(t *testing.T, edits ...string) (*Plan, error) {
 
 func buildWith(t *testing.T, more []sdk.Adapter, edits ...string) (*Plan, error) {
 	t.Helper()
-	b, err := os.ReadFile("../../examples/filesystem.yaml")
+	b, err := os.ReadFile("../fixture/plan.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestBuildRejects(t *testing.T) {
 		{"duplicate source", spec.CodeConfigInvalid, []string{"  environment:", "    - {id: files, adapter: filesystem, config: {path: x}}\n  environment:"}},
 		{"step and check share an ID", spec.CodeConfigInvalid, []string{"id: file-present", "id: extract"}},
 		{"unknown config key", spec.CodeConfigInvalid, []string{"config: {}", "config: {network: host}"}},
-		{"newer setting in an older plan", spec.CodeConfigInvalid, []string{"thawtest/v1alpha2", "thawtest/v1alpha1", "format: tar.gz", "format: tar.gz-incremental"}},
+		{"newer setting in an older plan", spec.CodeConfigInvalid, []string{"thawtest/v1alpha3", "thawtest/v1alpha1", "format: tar.gz", "format: tar.gz-incremental"}},
 		{"unsafe destination", spec.CodeConfigInvalid, []string{"destination: recovered", "destination: ../recovered"}},
 		{"absolute check path", spec.CodeConfigInvalid, []string{"path: recovered/ready.txt", "path: /etc/passwd"}},
 		{"execution on data.local", spec.CodeCapabilityUnavailable, []string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}},
@@ -150,7 +150,7 @@ func TestStepsCanWaitForAGate(t *testing.T) {
 	}
 }
 
-// The digests were calculated by v0.1.0-alpha.2. Registered plans are bound to
+// The digests were calculated by v0.1.0-alpha.2 and v0.1.0-alpha.4. Registered plans are bound to
 // them, so an unchanged plan must keep its digest in every later version.
 func TestReleasedPlansKeepTheirDigest(t *testing.T) {
 	reg, err := registry.New(builtin.All("")...)
@@ -160,6 +160,8 @@ func TestReleasedPlansKeepTheirDigest(t *testing.T) {
 	for name, want := range map[string]string{
 		"filesystem.v1alpha1.yaml":  "ffe78e26389bfa99c53dcb5fe6d2597b001bcf71ec9310650f69bbd8c149dc84",
 		"application.v1alpha1.yaml": "efd95ad7e59a28884421429f54a5c1a739f9e66cf0257e86ff32a3d7bbe67bde",
+		"filesystem.v1alpha2.yaml":  "b45b439ef36b1acd1afa8eee7176f23efd8f54cee6a33ba0fd7f7ecaaf809995",
+		"application.v1alpha2.yaml": "9082ad07a621aafbe90963eb9c97736b462545e2d8a006b040ea926d5955277a",
 	} {
 		b, err := os.ReadFile("../../schemas/testdata/released/" + name)
 		if err != nil {
@@ -180,6 +182,59 @@ func TestReleasedPlansKeepTheirDigest(t *testing.T) {
 		}
 		if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "thawtest migrate") {
 			t.Errorf("%s: warnings = %v", name, p.Warnings)
+		}
+	}
+}
+
+func TestShortPlansMeanTheSame(t *testing.T) {
+	full, err := build(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, err := build(t, "  scope: data\n", "", "  environment:\n    adapter: data.local\n    config: {}\n", "",
+		"    workload: data-only\n    productionAccess: deny\n    requiredCapabilities: [workspace.containment, cleanup.ownership, limits.bytes, limits.files]\n", "    requiredCapabilities: [workspace.containment, cleanup.ownership, limits.bytes, limits.files]\n",
+		"  cleanup:\n    strategy: always\n", "", "  outputs: [json]\n", "", "    maxParallel: 1\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if short.Digest != full.Digest {
+		t.Errorf("%+v\n%+v", short.Recovery.Spec, full.Recovery.Spec)
+	}
+}
+
+func TestDerivedScopeAndWorkload(t *testing.T) {
+	const image = "x@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	const start = "  environment: {adapter: docker.isolated, config: {probeImage: '" + image + "'}}\n"
+	const plan = "apiVersion: thawtest/v1alpha3\nkind: RecoveryPlan\nmetadata: {name: x}\nspec:\n  sources: [{id: dump, adapter: filesystem, config: {path: x}}]\n" +
+		"  steps: [{id: db, adapter: postgres.restore, config: {image: '" + image + "', service: db, database: app, source: dump, format: sql}}]\n"
+	const query = "  checks:\n    - {id: rows, adapter: sql.query, config: {service: db, database: app, query: SELECT 1, expected: '1'}}\n"
+	const page = "    - {id: page, adapter: http.json, config: {service: db, port: 80, pointer: '', expected: 1}}\n"
+	reg, err := registry.New(builtin.All("")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		plan, scope string
+		code        spec.Code
+	}{
+		"database":             {plan + start + query, spec.ScopeData, ""},
+		"application":          {plan + start + query + page, spec.ScopeApplication, ""},
+		"optional check":       {plan + start + query + strings.Replace(page, "id: page", "id: page, required: false", 1), spec.ScopeData, ""},
+		"claimed application":  {plan + start + query + "  scope: application\n", "", spec.CodeConfigInvalid},
+		"stated data":          {plan + start + query + page + "  scope: data\n", spec.ScopeData, ""},
+		"data-only":            {plan + start + query + "  policies: {workload: data-only}\n", "", spec.CodeConfigInvalid},
+		"without environment":  {plan + query, "", spec.CodeCapabilityUnavailable},
+		"longer than the plan": {strings.Replace(plan, "id: db,", "id: db, timeout: 2h,", 1) + start + query, "", spec.CodeConfigInvalid},
+	} {
+		r, err := config.Decode("p.yaml", []byte(tt.plan))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		p, err := Build(r, reg)
+		if spec.CodeOf(err) != tt.code {
+			t.Errorf("%s: %v", name, err)
+		} else if err == nil && (r.Spec.Scope != tt.scope || r.Spec.Policies.Workload != spec.WorkloadTrusted || !slices.Contains(p.Capabilities, sdk.CapLimitsMemory)) {
+			t.Errorf("%s: %+v, %v", name, r.Spec, p.Capabilities)
 		}
 	}
 }
