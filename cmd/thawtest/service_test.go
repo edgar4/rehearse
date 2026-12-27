@@ -115,13 +115,22 @@ func TestServeAndCancel(t *testing.T) {
 
 func TestDaemonAndPlans(t *testing.T) {
 	s := setup(t, fixture.Default, time.Now())
-	for _, bad := range [][]string{{"--schedule", "often"}, {"--schedule", "0 3 * * *", "--timezone", "Mars/Base"}, {"--allow-source-root", "missing"}} {
-		if r := s.exec(append([]string{"plans", "add", "--state-dir", "state"}, bad...)...); r.exit != 2 {
+	for _, bad := range [][]string{{"--schedule", "often"}, {"--schedule", "0 3 * * *", "--timezone", "Mars/Base"}, {"--timezone", "UTC"}, {"--schedule", "0 3 * * *", "--no-schedule"}, {"--allow-source-root", "missing"}} {
+		if r := s.exec(append([]string{"plans", "add", "--allow-source-root", "fixtures", "--state-dir", "state"}, bad...)...); r.exit != 2 {
 			t.Errorf("%v: %+v", bad, r)
 		}
 	}
+	if r := s.exec("plans", "add", "--state-dir", "state"); r.exit != 5 || !strings.Contains(r.stderr, "--allow-source-root") {
+		t.Errorf("a plan that cannot run was registered: %+v", r)
+	}
+	if r := s.exec("status", "--state-dir", "state"); r.exit != 1 || !strings.Contains(r.stdout, "No plan is registered") {
+		t.Errorf("status without plans: %+v", r)
+	}
 	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--schedule", "0 3 * * *", "--timezone", "Europe/Berlin", "--state-dir", "state"); r.exit != 0 {
 		t.Fatalf("%+v", r)
+	}
+	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, "Schedule: 0 3 * * * Europe/Berlin, next on ") {
+		t.Errorf("registered again: %+v", r)
 	}
 	s.write("state/service-address", []byte("127.0.0.1:1"))
 	stop, seen := s.background("Schedules are running", "daemon")
@@ -138,6 +147,21 @@ func TestDaemonAndPlans(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	name := strings.Fields(strings.Split(s.exec("plans", "list", "--state-dir", "state").stdout, "\n")[1])[0]
+	if r := s.exec("status", "--state-dir", "state"); r.exit != 1 || !strings.Contains(r.stdout, name+": PROBLEM, last passed: never") {
+		t.Errorf("status before a run: %+v", r)
+	}
+	if r := s.exec("plans", "run", name, "--state-dir", "state"); r.exit != 0 {
+		t.Errorf("run: %+v", r)
+	}
+	if r := s.exec("status", "--max-age", "26h", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, name+": OK") {
+		t.Errorf("status after a run: %+v", r)
+	}
+	if r := s.exec("status", "--max-age", "1ns", "--format", "json", "--state-dir", "state"); r.exit != 1 || !strings.Contains(r.stdout, `"ok": false`) {
+		t.Errorf("status of an old run: %+v", r)
+	}
+	if r := s.exec("plans", "add", "--allow-source-root", "fixtures", "--no-schedule", "--state-dir", "state"); r.exit != 0 || !strings.Contains(r.stdout, "It has no schedule.") {
+		t.Errorf("schedule removed: %+v", r)
+	}
 	if r := s.exec("plans", "remove", name, "--state-dir", "state"); r.exit != 0 {
 		t.Errorf("remove: %+v", r)
 	}

@@ -30,8 +30,9 @@ type Service struct {
 	mu     sync.Mutex
 	active *activeRun
 	closed bool
-	notes  sync.WaitGroup
 	keys   []idempotencyKey
+
+	broken map[string]bool // plans whose schedule cannot be read
 }
 
 type activeRun struct {
@@ -66,7 +67,10 @@ func (p Plans) Ready(id string, load func(file string) (*planner.Plan, error)) (
 		return nil, nil, errChanged
 	}
 	h, err := policy.New(r.File, r.Approvals)
-	return plan, h, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return plan, h, engine.Admit(plan, h)
 }
 
 // pluginsOf maps the plugins that a plan uses to the digests of their
@@ -121,12 +125,15 @@ func (s *Service) Start(id, key string) (string, error) {
 		defer close(a.done)
 		defer cancel()
 		p, h, err := s.Plans.Ready(id, s.Load)
-		var r *spec.Report
 		if err == nil {
-			r, err = s.Engine.Run(ctx, p, h, func(runID string) { accepted <- runID })
-		}
-		if r != nil && s.Notify != nil {
-			s.notes.Go(func() { s.Notify.send(r) })
+			var r *spec.Report
+			var started string
+			r, err = s.Engine.Run(ctx, p, h, func(runID string) {
+				started = runID
+				s.Notify.begin(runID, id)
+				accepted <- runID
+			})
+			s.Notify.finish(started, id, r, err)
 		}
 		s.mu.Lock()
 		s.active = nil
@@ -186,9 +193,14 @@ func (s *Service) current() (plan, runID string, done <-chan struct{}) {
 	return s.active.plan, s.active.runID, s.active.done
 }
 
-// Close refuses new runs, cancels the active one and waits for its cleanup.
+// Close refuses new runs, cancels the active one, waits for its cleanup and
+// tries to send what is left.
 func (s *Service) Close() {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
 	s.closed = true
 	a := s.active
 	s.mu.Unlock()
@@ -196,18 +208,21 @@ func (s *Service) Close() {
 		a.cancel()
 		<-a.done
 	}
-	s.notes.Wait()
+	s.Notify.close()
 }
 
 // Schedule starts plans when they come due until ctx ends. Occurrences that
-// pass while the program or the machine is not running are not made up for.
+// pass while the program or the machine is not running are reported, but not
+// made up for.
 func (s *Service) Schedule(ctx context.Context) {
 	from := s.Now().UTC().Truncate(time.Minute)
-	var waiting []string
+	var waiting []dueRun
+	s.missed(from, true)
 	for {
 		now := s.Now().UTC().Truncate(time.Minute)
-		if now.Sub(from) > 2*time.Minute || now.Before(from) {
-			s.Log.Warn("the clock jumped, so schedules in between were skipped")
+		if now.Sub(from) > 2*time.Minute || now.Before(from.Add(-time.Minute)) {
+			s.Log.Warn("the clock jumped, so schedules in between were not run")
+			s.missed(now, false)
 			from = now
 		}
 		for ; !from.After(now); from = from.Add(time.Minute) {
@@ -218,9 +233,9 @@ func (s *Service) Schedule(ctx context.Context) {
 			if _, _, done = s.current(); done != nil {
 				break
 			}
-			id := waiting[0]
-			waiting = waiting[1:]
-			s.scheduled(id)
+			if s.scheduled(waiting[0]) {
+				waiting = waiting[1:]
+			}
 		}
 		wait := time.NewTimer(from.Sub(s.Now()))
 		select {
@@ -234,13 +249,31 @@ func (s *Service) Schedule(ctx context.Context) {
 	}
 }
 
+// dueRun waits for the runs before it.
+type dueRun struct {
+	plan string
+	occurrence
+}
+
 // collect records every plan that is due in this minute before it starts.
-func (s *Service) collect(minute time.Time, waiting []string) []string {
-	plans, err := s.Plans.List()
+func (s *Service) collect(minute time.Time, waiting []dueRun) []dueRun {
+	plans, damaged, err := s.Plans.all()
 	if err != nil {
 		s.Log.Error("schedules cannot be read", "reason", safe(err))
 		return waiting
 	}
+	broken := map[string]bool{}
+	report := func(id, detail string) {
+		broken[id] = true
+		if !s.broken[id] {
+			s.Log.Error("a schedule is not run", "plan", id, "reason", detail)
+			s.Notify.notRun(id, occurrence{At: minute, Result: "damaged"}, spec.CodeJournalError)
+		}
+	}
+	for _, id := range damaged {
+		report(id, "its registration is damaged; register it again")
+	}
+	defer func() { s.broken = broken }()
 	running, _, _ := s.current()
 	for _, p := range plans {
 		if p.Schedule == nil || !p.Schedule.Enabled {
@@ -248,6 +281,7 @@ func (s *Service) collect(minute time.Time, waiting []string) []string {
 		}
 		c, err := parseCron(p.Schedule.Cron, p.Schedule.Timezone)
 		if err != nil {
+			report(p.ID, safe(err))
 			continue
 		}
 		key, due := c.due(minute)
@@ -256,42 +290,113 @@ func (s *Service) collect(minute time.Time, waiting []string) []string {
 		}
 		last, err := s.Plans.last(p.ID)
 		if err != nil {
-			s.Log.Error("a schedule is not run", "plan", p.ID, "reason", safe(err))
+			// It may have run in this minute already. Later ones are certain again.
+			s.notStarted(p.ID, occurrence{key, p.Schedule.Timezone, minute, "refused", "the last run of the schedule was not known"}, spec.CodeOf(err))
 			continue
 		}
 		if !minute.After(last.At) || last.Timezone == p.Schedule.Timezone && key <= last.Key {
 			continue
 		}
 		o := occurrence{Key: key, Timezone: p.Schedule.Timezone, At: minute, Result: "started"}
-		if running == p.ID || slices.Contains(waiting, p.ID) {
+		if running == p.ID || slices.ContainsFunc(waiting, func(w dueRun) bool { return w.plan == p.ID }) {
 			o.Result, o.Detail = "skipped", "the previous run was still active"
+			s.notStarted(p.ID, o, "")
+			continue
 		}
 		if err := s.Plans.write(occurrenceFile(p.ID), o); err != nil {
-			s.Log.Error("a schedule is not run", "plan", p.ID, "reason", safe(err))
+			o.Result, o.Detail = "refused", safe(err)
+			s.notStarted(p.ID, o, spec.CodeOf(err))
 			continue
 		}
-		if o.Result == "skipped" {
-			s.Log.Warn("a scheduled run was skipped", "plan", p.ID, "reason", o.Detail)
-			continue
-		}
-		waiting = append(waiting, p.ID)
+		waiting = append(waiting, dueRun{p.ID, o})
 	}
 	return waiting
 }
 
-func (s *Service) scheduled(id string) {
-	if p, err := s.Plans.Get(id); err != nil || p.Schedule == nil || !p.Schedule.Enabled {
-		return // it was changed while the run was waiting
-	}
-	runID, err := s.Start(id, "")
-	o, lerr := s.Plans.last(id)
-	if lerr != nil {
+// notStarted records and reports a scheduled run that does not happen.
+func (s *Service) notStarted(id string, o occurrence, code spec.Code) {
+	s.Log.Error("a scheduled run did not start", "plan", id, "due", o.At, "result", o.Result, "reason", o.Detail)
+	s.record(id, o)
+	s.Notify.notRun(id, o, code)
+}
+
+// record keeps a later occurrence, which can be over while an earlier one
+// still waits.
+func (s *Service) record(id string, o occurrence) {
+	if last, err := s.Plans.last(id); err == nil && last.At.After(o.At) {
 		return
 	}
-	o.Detail = runID
-	if err != nil {
-		o.Result, o.Detail = "refused", safe(err)
-		s.Log.Error("a scheduled run was refused", "plan", id, "reason", o.Detail)
+	if err := s.Plans.write(occurrenceFile(id), o); err != nil {
+		s.Log.Error("the schedule cannot be recorded", "plan", id, "reason", safe(err))
 	}
-	s.Plans.write(occurrenceFile(id), o)
+}
+
+// missed reports the latest occurrence of every schedule that passed before
+// the given time without a run. After a restart, that includes one that was
+// recorded but whose run never began.
+func (s *Service) missed(before time.Time, restarted bool) {
+	plans, err := s.Plans.List()
+	if err != nil {
+		s.Log.Error("schedules cannot be read", "reason", safe(err))
+		return
+	}
+	for _, p := range plans {
+		if p.Schedule == nil || !p.Schedule.Enabled {
+			continue
+		}
+		c, err := parseCron(p.Schedule.Cron, p.Schedule.Timezone)
+		if err != nil {
+			continue
+		}
+		last, err := s.Plans.last(p.ID)
+		if err != nil {
+			continue
+		}
+		o := occurrence{Timezone: p.Schedule.Timezone, Result: "missed", Detail: "the daemon or the machine was not running"}
+		if restarted && last.Result == "started" && last.Detail == "" {
+			o.Key, o.At = last.Key, last.At
+		}
+		from := p.scheduledSince()
+		if last.At.After(from) {
+			from = last.At
+		}
+		if from.IsZero() {
+			continue
+		}
+		for due := c.next(from); !due.IsZero() && due.Before(before); due = c.next(due) {
+			o.At = due
+			o.Key, _ = c.due(due)
+		}
+		if o.Key != "" {
+			s.notStarted(p.ID, o, "")
+		}
+	}
+}
+
+// scheduled starts a plan that came due. It is false if another run was
+// quicker, so that the plan has to wait on.
+func (s *Service) scheduled(d dueRun) bool {
+	id, o := d.plan, d.occurrence
+	if p, err := s.Plans.Get(id); err != nil || p.Schedule == nil || !p.Schedule.Enabled {
+		// It was changed while the run was waiting.
+		if err == nil {
+			o.Result, o.Detail = "skipped", "the schedule was turned off"
+			s.record(id, o)
+		}
+		return true
+	}
+	runID, err := s.Start(id, "")
+	switch {
+	case err == errBusy:
+		return false
+	case err == errStopped:
+		return true // the next start of the service reports it
+	case err != nil:
+		o.Result, o.Detail = "refused", safe(err)
+		s.notStarted(id, o, spec.CodeOf(err))
+	default:
+		o.Detail = runID
+		s.record(id, o)
+	}
+	return true
 }

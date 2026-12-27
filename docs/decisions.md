@@ -51,6 +51,7 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 023 | A chain of backups is described by a catalog that the operator writes, and becomes one artifact, a tar file with an index. Accepted on 2026-12-27 | the engine and the format of a run stay the same, and any tool can produce the catalog | file times and names are never interpreted; what the catalog claims is shown as a claim |
 | 024 | Several sources have a common RPO if the plan limits the time between their recovery points (`objectives.skew`). Extends ADR 014. Accepted on 2026-12-27 | few systems can prove a common snapshot, but the distance can always be measured | the spread is reported on its own and is no proof of consistency |
 | 025 | Rehearsals on several machines start registered plans through the installed `ssh` and collect their reports. Accepted on 2026-12-27 | no agent, port, account or certificate of our own; approvals stay where the backups are | a member is one complete run, so members cannot connect to each other; a report from another machine is a statement of that machine |
+| 026 | Scheduled runs that did not happen are recorded and reported, but not made up for. Notifications are stored until they are delivered. Accepted on 2026-12-27 | silence must not look like success | delivery is at least once, so receivers use `id`; only `thawtest status`, called from outside, notices that the daemon is gone |
 
 ## Name, licence and scope
 

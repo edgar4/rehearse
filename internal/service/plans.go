@@ -31,6 +31,31 @@ type Registered struct {
 	Approvals policy.Approvals  `json:"approvals"`
 	Schedule  *Schedule         `json:"schedule,omitempty"`
 	AddedAt   time.Time         `json:"addedAt"`
+	// ScheduledAt is when the schedule got its present form. Alpha.3 and older
+	// did not record it.
+	ScheduledAt time.Time `json:"scheduledAt,omitzero"`
+}
+
+func (r Registered) scheduledSince() time.Time {
+	if r.ScheduledAt.IsZero() {
+		return r.AddedAt
+	}
+	return r.ScheduledAt
+}
+
+// reschedule remembers since when a schedule is valid, because occurrences
+// before that time were not missed.
+func (r *Registered) reschedule(s *Schedule, now time.Time) error {
+	if s != nil {
+		if err := s.check(); err != nil {
+			return err
+		}
+	}
+	if r.Schedule == nil || s == nil || *r.Schedule != *s {
+		r.ScheduledAt = now.UTC()
+	}
+	r.Schedule = s
+	return nil
 }
 
 type Schedule struct {
@@ -45,7 +70,7 @@ type occurrence struct {
 	Key      string    `json:"key"`
 	Timezone string    `json:"timezone"`
 	At       time.Time `json:"at"`
-	Result   string    `json:"result"` // started, skipped or refused
+	Result   string    `json:"result"` // started, skipped, refused or missed
 	Detail   string    `json:"detail"`
 }
 
@@ -70,11 +95,28 @@ func (p Plans) write(name string, v any) error {
 	return nil
 }
 
-// Register approves a plan as it is now.
-func (p Plans) Register(plan *planner.Plan, file string, a policy.Approvals, s *Schedule, now time.Time) error {
+// Register approves a plan as it is now. Without a schedule it keeps the one
+// that the plan already has, and an empty schedule removes it.
+func (p Plans) Register(plan *planner.Plan, file string, a policy.Approvals, s *Schedule, now time.Time) (Registered, error) {
 	id := plan.Recovery.Metadata.Name
-	return p.change(func() error {
-		if err := p.add(Registered{ID: id, File: file, SHA256: plan.Digest, Plugins: pluginsOf(plan), Approvals: a, Schedule: s, AddedAt: now.UTC()}); err != nil {
+	r := Registered{ID: id, File: file, SHA256: plan.Digest, Plugins: pluginsOf(plan), Approvals: a, AddedAt: now.UTC()}
+	return r, p.change(func() error {
+		old, err := p.Get(id)
+		switch {
+		case err == nil:
+			r.Schedule, r.ScheduledAt = old.Schedule, old.scheduledSince()
+		case spec.CodeOf(err) != spec.CodeReferenceInvalid && s == nil:
+			return spec.NewError(spec.CodeJournalError, "the registration of the plan is damaged, so its schedule is not known; give one with --schedule or --no-schedule")
+		}
+		if s != nil {
+			if *s == (Schedule{}) {
+				s = nil
+			}
+			if err := r.reschedule(s, now); err != nil {
+				return err
+			}
+		}
+		if err := p.add(r); err != nil {
 			return err
 		}
 		if _, err := p.last(id); err != nil {
@@ -85,13 +127,15 @@ func (p Plans) Register(plan *planner.Plan, file string, a policy.Approvals, s *
 }
 
 // SetSchedule keeps everything else that was approved.
-func (p Plans) SetSchedule(id string, s Schedule) error {
+func (p Plans) SetSchedule(id string, s Schedule, now time.Time) error {
 	return p.change(func() error {
 		r, err := p.Get(id)
 		if err != nil {
 			return err
 		}
-		r.Schedule = &s
+		if err := r.reschedule(&s, now); err != nil {
+			return err
+		}
 		return p.add(r)
 	})
 }
@@ -116,11 +160,6 @@ func (p Plans) add(r Registered) error {
 	if !planID.MatchString(r.ID) || !filepath.IsAbs(r.File) {
 		return spec.NewError(spec.CodeConfigInvalid, "the plan cannot be registered")
 	}
-	if r.Schedule != nil {
-		if err := r.Schedule.check(); err != nil {
-			return err
-		}
-	}
 	return p.write(planFile(r.ID), r)
 }
 
@@ -130,6 +169,18 @@ func (s *Schedule) check() error {
 	}
 	_, err := parseCron(s.Cron, s.Timezone)
 	return err
+}
+
+// Next is when the schedule comes due after now in its own time zone, or zero.
+func (s *Schedule) Next(now time.Time) time.Time {
+	if s == nil || !s.Enabled {
+		return time.Time{}
+	}
+	c, err := parseCron(s.Cron, s.Timezone)
+	if err != nil {
+		return time.Time{}
+	}
+	return c.next(now).In(c.zone)
 }
 
 func (p Plans) Get(id string) (Registered, error) {
@@ -149,20 +200,28 @@ func (p Plans) Get(id string) (Registered, error) {
 
 // List leaves out damaged registrations, which can therefore never run.
 func (p Plans) List() ([]Registered, error) {
+	out, _, err := p.all()
+	return out, err
+}
+
+func (p Plans) all() (_ []Registered, damaged []string, _ error) {
 	names, err := p.Store.FileNames("plans")
 	if err != nil {
-		return nil, spec.NewError(spec.CodeJournalError, "the registered plans cannot be read")
+		return nil, nil, spec.NewError(spec.CodeJournalError, "the registered plans cannot be read")
 	}
 	out := []Registered{}
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name, ".json"); ok {
-			if r, err := p.Get(id); err == nil {
+			r, err := p.Get(id)
+			if err == nil {
 				out = append(out, r)
+			} else if spec.CodeOf(err) != spec.CodeReferenceInvalid {
+				damaged = append(damaged, id)
 			}
 		}
 	}
 	slices.SortFunc(out, func(a, b Registered) int { return strings.Compare(a.ID, b.ID) })
-	return out, nil
+	return out, damaged, nil
 }
 
 func (p Plans) Remove(id string) error {

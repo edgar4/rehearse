@@ -22,7 +22,7 @@ var assets embed.FS
 var marks = map[string]string{
 	"passed": "✓", "completed": "✓", "ready": "✓", "satisfied": "✓", "started": "✓",
 	"failed": "✕", "error": "!", "violation": "!", "incomplete": "!", "damaged": "!", "refused": "!", "overdue": "!", "blocked": "!",
-	"inconclusive": "?", "unknown": "?", "skipped": "–", "cancelled": "■", "active": "…",
+	"inconclusive": "?", "unknown": "?", "skipped": "–", "missed": "!", "cancelled": "■", "active": "…",
 }
 
 type badge struct{ Mark, Text, Class string }
@@ -253,7 +253,7 @@ func (s *Server) overview() (*overview, error) {
 			t.Target = &p.Objectives.RTO
 		}
 		for _, r := range runs {
-			if r.Plan == p.ID && len(t.Runs) < shown {
+			if r.Plan == p.ID && r.PlanSHA256 == p.SHA256 && len(t.Runs) < shown {
 				t.Runs = append(t.Runs, r)
 			}
 		}

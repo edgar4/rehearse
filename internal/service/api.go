@@ -166,7 +166,7 @@ func decode(r *http.Request, v any) error {
 }
 
 func (s *Server) setSchedule(id string, x Schedule) error {
-	return s.Service.Plans.SetSchedule(id, x)
+	return s.Service.Plans.SetSchedule(id, x, s.Service.Now())
 }
 
 type planView struct {
@@ -201,20 +201,10 @@ type scheduleView struct {
 
 func (s *Server) view(p Registered, runs []history.Entry) planView {
 	v := planView{ID: p.ID, SHA256: p.SHA256, Status: "ready", Schedule: s.scheduleView(p)}
-	since := p.AddedAt
-	for i := range runs {
-		if runs[i].Plan != p.ID {
-			continue
-		}
-		if v.Last == nil {
-			v.Last = &runs[i]
-		}
-		if runs[i].State == string(spec.OutcomePassed) {
-			since = runs[i].StartedAt
-			break
-		}
+	if i := slices.IndexFunc(runs, p.ran); i >= 0 {
+		v.Last = &runs[i]
 	}
-	v.Overdue = overdue(p.Schedule, since, s.Service.Now())
+	v.Overdue = p.overdue(p.lastPassed(runs), s.Service.Now())
 	plan, _, err := s.Service.Plans.Ready(p.ID, s.Service.Load)
 	if err != nil {
 		v.Status = publicError(err).Message
@@ -224,13 +214,28 @@ func (s *Server) view(p Registered, runs []history.Entry) planView {
 	return v
 }
 
-func overdue(s *Schedule, since, now time.Time) bool {
-	if s == nil || !s.Enabled {
+// ran tells whether a run belongs to the plan as it is registered now.
+func (r Registered) ran(e history.Entry) bool { return e.Plan == r.ID && e.PlanSHA256 == r.SHA256 }
+
+func (r Registered) lastPassed(runs []history.Entry) *history.Entry {
+	i := slices.IndexFunc(runs, func(e history.Entry) bool { return r.ran(e) && e.State == string(spec.OutcomePassed) })
+	if i < 0 {
+		return nil
+	}
+	return &runs[i]
+}
+
+func (r Registered) overdue(passed *history.Entry, now time.Time) bool {
+	if r.Schedule == nil || !r.Schedule.Enabled {
 		return false
 	}
-	c, err := parseCron(s.Cron, s.Timezone)
+	c, err := parseCron(r.Schedule.Cron, r.Schedule.Timezone)
 	if err != nil {
 		return true
+	}
+	since := r.scheduledSince()
+	if passed != nil && passed.StartedAt.After(since) {
+		since = passed.StartedAt
 	}
 	const grace = time.Hour
 	next := c.next(since)
@@ -290,10 +295,8 @@ func (s *Server) scheduleView(p Registered) *scheduleView {
 	if o, err := s.Service.Plans.last(p.ID); err == nil && o.Key != "" {
 		v.Last = &o
 	}
-	if c, err := parseCron(p.Schedule.Cron, p.Schedule.Timezone); err == nil && p.Schedule.Enabled {
-		if next := c.next(s.Service.Now()); !next.IsZero() {
-			v.Next = &next
-		}
+	if next := p.Schedule.Next(s.Service.Now()).UTC(); !next.IsZero() {
+		v.Next = &next
 	}
 	return v
 }

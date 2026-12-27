@@ -67,9 +67,8 @@ type run struct {
 // maxParts keeps journals and reports far below the size that can be read again.
 const maxParts = 32768
 
-// Run executes the plan. An error means that no report exists: either the
-// plan was refused before the run began, or the evidence could not be stored.
-func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted func(runID string)) (*spec.Report, error) {
+// Admit decides whether the operator approved everything that the plan names.
+func Admit(p *planner.Plan, host Host) error {
 	type use struct {
 		adapter string
 		config  json.RawMessage
@@ -89,12 +88,18 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 		}{{d.HostPaths, host.Check}, {d.EndpointKeys, host.CheckEndpoint}, {d.CredentialKeys, host.CheckCredential}} {
 			for _, value := range planner.Properties(x.config, need.keys) {
 				if err := need.check(value); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
 	}
-	if err := host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes); err != nil {
+	return host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes)
+}
+
+// Run executes the plan. An error means that no report exists: either the
+// plan was refused before the run began, or the evidence could not be stored.
+func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted func(runID string)) (*spec.Report, error) {
+	if err := Admit(p, host); err != nil {
 		return nil, err
 	}
 	start := e.Now()
