@@ -71,13 +71,21 @@ type extensionImage struct {
 
 // extensionImages have what the official images of PostgreSQL lack.
 var extensionImages = []extensionImage{
-	{[]string{"postgis", "postgis_raster", "postgis_sfcgal", "postgis_tiger_geocoder", "postgis_topology", "address_standardizer", "address_standardizer_data_us"}, []serverImage{
+	{[]string{"postgis", "postgis_raster", "postgis_sfcgal", "postgis_topology"}, []serverImage{
 		{[2]int{14, 99}, "postgis/postgis@sha256:3dc3341756d3c450be6d0beaf800651f3a9b0da39df977774a5ef2927f053867"},
 		{[2]int{15, 99}, "postgis/postgis@sha256:c217861d2d86ee28f713e011d4b67708e8b8bd99192fcc0cb1b70cb3ff6aeeee"},
 		{[2]int{16, 99}, "postgis/postgis@sha256:c0b558840d0973b53d4333d7f6314e202a144183c577c08d48c0cacff370d280"},
 		{[2]int{17, 99}, "postgis/postgis@sha256:5e7de529a138ed368638dc22552de7e7de948789dee397ddf54587f64e4dedf0"},
 		{[2]int{18, 99}, "postgis/postgis@sha256:ff98c115b17f2291395442fc1f376e20591a3e64f3c10758624532c4f2e2d7a6"},
 		{[2]int{19, 99}, "postgis/postgis@sha256:dcf5c5c627cbbc1335676690aa9efb57221f25b93092a1433218741adc3eaccc"},
+	}},
+	// PostGIS 3.6, the last version with the geocoder and the address standardizer.
+	{[]string{"postgis", "postgis_raster", "postgis_sfcgal", "postgis_tiger_geocoder", "postgis_topology", "address_standardizer", "address_standardizer_data_us"}, []serverImage{
+		{[2]int{14, 99}, "postgis/postgis@sha256:bbbebdcaa27bdf1018fcb8babbb964b9581c5172deb2e6fd81b42c93f44b5986"},
+		{[2]int{15, 99}, "postgis/postgis@sha256:b87bd91ea6c33c92beae29d94bdd252a7d07d0b1681523d2b803d971fcdb6952"},
+		{[2]int{16, 99}, "postgis/postgis@sha256:d5955943c6e633219d80bd1d7fd986a097fdd44f3979c53d4839d62647bba478"},
+		{[2]int{17, 99}, "postgis/postgis@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0"},
+		{[2]int{18, 99}, "postgis/postgis@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef"},
 	}},
 	{[]string{"vector"}, []serverImage{
 		{[2]int{14, 99}, "pgvector/pgvector@sha256:191aad5c6a538ab0d596b8bc43e15a10f447a4788b274b7f680399ad9c4028d9"},

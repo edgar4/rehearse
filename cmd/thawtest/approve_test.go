@@ -37,7 +37,7 @@ func TestApprovalAtTheTerminal(t *testing.T) {
 	}
 	_, again, _ := strings.Cut(r.stderr, "  thawtest ")
 	again, _, _ = strings.Cut(again, "\n")
-	if r := s.exec(append(strings.Fields(again), "--state-dir", "state")...); r.exit != 0 {
+	if r := s.exec(append(strings.Fields(strings.NewReplacer(`"`, "", "'", "").Replace(again)), "--state-dir", "state")...); r.exit != 0 {
 		t.Errorf("%q: %+v", again, r)
 	}
 	if r := s.at("", "run", "--allow-source-root", "fixtures", "--state-dir", "state"); r.exit != 0 || strings.Contains(r.stderr, "Approve") {

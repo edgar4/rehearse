@@ -354,7 +354,8 @@ func TestInitForADump(t *testing.T) {
 	for name, tt := range map[string]struct{ dump, image, query string }{
 		"contrib":    {extension("plpgsql", `"uuid-ossp"`), serverImages[dump.PostgreSQL][3].name, "probeImage: postgres@"},
 		"postgis":    {extension("hstore", "postgis", "postgis_topology"), extensionImages[0].images[3].name, "probeImage: postgis/"},
-		"pgvector":   {extension("vector"), extensionImages[1].images[3].name, "probeImage: " + busybox},
+		"pgvector":   {extension("vector"), extensionImages[2].images[3].name, "probeImage: " + busybox},
+		"geocoder":   {extension("fuzzystrmatch", "postgis", "postgis_tiger_geocoder", "address_standardizer"), extensionImages[1].images[3].name, "probeImage: postgis/"},
 		"postgres":   {fmt.Sprintf(postgres, "12.1"), serverImages[dump.PostgreSQL][0].name, `query: "SELECT count(*) > 0 FROM public.\"Orders\""`},
 		"postgres17": {fmt.Sprintf(postgres, "17.6"), serverImages[dump.PostgreSQL][3].name, "expected: \"t\""},
 		"mysql":      {"-- Server version\t8.1.0\nINSERT INTO `orders` VALUES (1);\n", serverImages[dump.MySQL][1].name, "FROM `orders`"},
