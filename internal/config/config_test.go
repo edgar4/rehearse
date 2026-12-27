@@ -199,3 +199,26 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestDecodeRehearsal(t *testing.T) {
+	good, err := os.ReadFile("../../examples/rehearsal.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := DecodeRehearsal("r.yaml", good); err != nil || len(r.Spec.Members) != 2 || r.Spec.Objectives.Skew == 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	for name, edit := range map[string][2]string{
+		"version":       {"thawtest/v1alpha2", "thawtest/v1alpha3"},
+		"kind":          {"RecoveryRehearsal", "RecoveryPlan"},
+		"address":       {"machine: db-host", "machine: root@db-host"},
+		"plan is path":  {"plan: shop-database", "plan: ../x"},
+		"unknown field": {"  policies:", "  command: x\n  policies:"},
+		"two targets":   {"age: 1h", "age: 1h\n    time: 2026-01-01T00:00:00Z"},
+		"too long":      {"maxDuration: 2h", "maxDuration: 25h"},
+	} {
+		if _, err := DecodeRehearsal("r.yaml", []byte(strings.Replace(string(good), edit[0], edit[1], 1))); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

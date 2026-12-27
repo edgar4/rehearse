@@ -61,6 +61,7 @@ The first command writes a plan, `thawtest.yaml`. Add the files that matter to y
 - **Files** - unpack a tar.gz archive and check what is in it.
 - **Databases** - load a PostgreSQL, MySQL or MariaDB dump and run queries on it, or [go back to an exact moment](https://edgar4.github.io/thawtest/point-in-time.html) with incremental backups and logs.
 - **Applications** - start your application with the restored data, in containers without a way out to the network.
+- **Several machines** - run the plans of [several machines](https://edgar4.github.io/thawtest/machines.html) as one test, over SSH.
 - **Backup storage** - read from a folder or from S3-compatible storage.
 - **Anything else** - add steps and checks with [plugins](docs/plugins.md) in any language.
 

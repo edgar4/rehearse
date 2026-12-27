@@ -390,3 +390,19 @@ func TestInterruptCancelsAndCleansUp(t *testing.T) {
 		t.Errorf("exit = %d\n%s", got, out.String())
 	}
 }
+
+func TestRunCleansUpIfNobodyReadsItsOutput(t *testing.T) {
+	s := setup(t, fixture.Default, time.Now())
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	cmd := exec.Command(binary, "run", "--allow-source-root", "fixtures", "--state-dir", "state")
+	cmd.Dir, cmd.Stdout, cmd.Stderr = s.dir, w, w
+	cmd.Run()
+	w.Close()
+	if h := s.exec("history", "--state-dir", "state", "--format", "json"); !strings.Contains(h.stdout, `"state": "passed"`) {
+		t.Errorf("%+v", h)
+	}
+}

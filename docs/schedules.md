@@ -12,7 +12,7 @@ thawtest plans add --allow-source-root /backups --schedule "30 3 * * *" --timezo
 thawtest daemon --listen 127.0.0.1:7331
 ```
 
-`plans add` stores the plan's path and digest together with the approvals. If the plan or a plugin changes, the plan is blocked until it is registered again.
+`plans add` stores the plan's path and digest together with the approvals. If the plan or a plugin changes, the plan is blocked until it is registered again. `thawtest plans run NAME` runs it once without the service.
 
 `daemon` runs the scheduler in the foreground, and serves the dashboard and API only with `--listen`. `serve` does the opposite: dashboard and API, no scheduler. Use systemd, launchd or similar to keep the daemon running.
 

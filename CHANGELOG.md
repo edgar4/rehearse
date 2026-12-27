@@ -20,6 +20,7 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - `filesystem.chain` and `s3.chain` read full backups, incremental backups and logs from a catalog.
 - `postgres.recover` restores physical backups of PostgreSQL and replays the write-ahead log. `archive.extract` restores incremental archives of GNU tar.
 - `objectives.skew` limits how far the recovery points of several sources may lie apart.
+- [Rehearsals](docs/machines.md) on several machines: `thawtest rehearse` starts registered plans over SSH and writes one report, and `thawtest plans run` runs a registered plan once.
 - Plugin protocol 2: steps and checks can start approved images in the recovery environment, and sources and steps can receive credentials. Plugins with protocol 1 still work.
 - `thawtest plugin new`, which writes a working plugin in Python or Go, and `thawtest plugin seal`, which writes the digest of the program into its manifest
 - An example plugin that restores Redis
@@ -32,6 +33,7 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 ### Fixed
 
 - `serve` creates the access token file before it prints its location.
+- A run also cleans up if nobody reads its output any more, for example after `thawtest run | head`.
 
 ## 0.1.0-alpha.2 (2026-12-27)
 

@@ -1,0 +1,22 @@
+apiVersion: thawtest/v1alpha2
+kind: RecoveryRehearsal
+metadata:
+  name: shop
+  description: Restores the database and the website of a shop on two machines
+spec:
+  recoveryPoint:
+    age: 1h
+  members:
+    - id: database
+      machine: db-host
+      plan: shop-database
+    - id: website
+      machine: web-host
+      plan: shop-website
+      dependsOn: [database]
+  objectives:
+    rto: 1h
+    rpo: 15m
+    skew: 5m
+  policies:
+    maxDuration: 2h

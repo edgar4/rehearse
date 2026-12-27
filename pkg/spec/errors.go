@@ -28,6 +28,7 @@ const (
 	CodeCleanupIncomplete     Code = "CLEANUP_INCOMPLETE"
 	CodeEvidenceUnknown       Code = "EVIDENCE_UNKNOWN"
 	CodeObjectiveMissed       Code = "OBJECTIVE_MISSED"
+	CodeMachineUnavailable    Code = "MACHINE_UNAVAILABLE"
 )
 
 // Error is a failure whose message is safe to show and store: it must never
