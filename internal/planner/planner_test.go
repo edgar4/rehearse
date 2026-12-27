@@ -3,6 +3,7 @@
 package planner
 
 import (
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
@@ -11,10 +12,16 @@ import (
 	"github.com/edgar4/thawtest/internal/builtin"
 	"github.com/edgar4/thawtest/internal/config"
 	"github.com/edgar4/thawtest/internal/registry"
+	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
 func build(t *testing.T, edits ...string) (*Plan, error) {
+	t.Helper()
+	return buildWith(t, nil, edits...)
+}
+
+func buildWith(t *testing.T, more []sdk.Adapter, edits ...string) (*Plan, error) {
 	t.Helper()
 	b, err := os.ReadFile("../../examples/filesystem.yaml")
 	if err != nil {
@@ -31,7 +38,7 @@ func build(t *testing.T, edits ...string) (*Plan, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := registry.New(builtin.All("")...)
+	reg, err := registry.New(append(builtin.All(""), more...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +91,7 @@ func TestBuildRejects(t *testing.T) {
 		{"duplicate source", spec.CodeConfigInvalid, []string{"  environment:", "    - {id: files, adapter: filesystem, config: {path: x}}\n  environment:"}},
 		{"step and check share an ID", spec.CodeConfigInvalid, []string{"id: file-present", "id: extract"}},
 		{"unknown config key", spec.CodeConfigInvalid, []string{"config: {}", "config: {network: host}"}},
+		{"newer setting in an older plan", spec.CodeConfigInvalid, []string{"thawtest/v1alpha2", "thawtest/v1alpha1", "format: tar.gz", "format: tar.gz-incremental"}},
 		{"unsafe destination", spec.CodeConfigInvalid, []string{"destination: recovered", "destination: ../recovered"}},
 		{"absolute check path", spec.CodeConfigInvalid, []string{"path: recovered/ready.txt", "path: /etc/passwd"}},
 		{"execution on data.local", spec.CodeCapabilityUnavailable, []string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}},
@@ -172,6 +180,23 @@ func TestReleasedPlansKeepTheirDigest(t *testing.T) {
 		}
 		if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0], "thawtest migrate") {
 			t.Errorf("%s: warnings = %v", name, p.Warnings)
+		}
+	}
+}
+
+type twoImages struct{ sdk.Step }
+
+func (twoImages) Describe() sdk.Descriptor {
+	return sdk.Descriptor{Name: "test.images", Kind: sdk.KindStep, Version: "1", ImageRefs: []string{"image", "second"},
+		ConfigSchema: json.RawMessage(`{"type":"object","properties":{"image":{"type":"string"},"second":{"type":"string"}}}`)}
+}
+
+func TestImagesCanBeOptional(t *testing.T) {
+	image := "x@sha256:" + strings.Repeat("a", 64)
+	for cfg, ok := range map[string]bool{"{image: '" + image + "'}": true, "{image: '" + image + "', second: ''}": false, "{image: '" + image + "', second: latest}": false} {
+		p, err := buildWith(t, []sdk.Adapter{twoImages{}}, step, "    - {id: images, adapter: test.images, config: "+cfg+"}\n"+step)
+		if (err == nil) != ok || ok && !slices.Equal(p.Images, []string{image}) {
+			t.Errorf("%s: %v", cfg, err)
 		}
 	}
 }

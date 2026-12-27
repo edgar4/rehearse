@@ -17,6 +17,14 @@ import (
 // maxDumpdir limits the list of names in one folder.
 const maxDumpdir = 64 << 20
 
+// All names of one archive are in memory. A plan can have a million files at
+// most, but an older archive may list some that are gone.
+const (
+	maxListed      = 4_000_000
+	maxListedBytes = 512 << 20
+	maxFolderName  = 64 << 10
+)
+
 func inconsistent(what string) error {
 	return spec.NewError(spec.CodeIntegrityMismatch, "the incremental archives do not fit together: "+what)
 }
@@ -55,15 +63,34 @@ func extractIncremental(ctx context.Context, w sdk.Workspace, source, destinatio
 				want[name] = name
 			}
 		}
-		older := map[string]string{}
+		older, folders, size := map[string]string{}, map[string]string{}, 0
 		for name, final := range want {
 			inArchive, ok := l.files[name]
 			if !ok {
 				return inconsistent("an older one does not know a file that is said to be unchanged")
 			}
-			if !inArchive {
-				older[l.before(name)] = final
+			if inArchive {
+				continue
 			}
+			folder, base := path.Split(name)
+			before, known := folders[folder]
+			if !known {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if before, err = l.before(folder); err != nil {
+					return err
+				}
+				folders[folder] = before
+			}
+			before += base
+			if size += len(before); size > maxListedBytes {
+				return spec.NewError(spec.CodeLimitExceeded, "an incremental archive lists too many files")
+			}
+			if _, twice := older[before]; twice {
+				return inconsistent("two files have the same origin")
+			}
+			older[before] = final
 		}
 		want = older
 	}
@@ -79,15 +106,17 @@ type layer struct {
 	renamed [][2]string     // folders, from and to, in this order
 }
 
-// before gives the name that a file had when the archive before this one was
-// made.
-func (l *layer) before(name string) string {
+// before gives the name that a folder had when the archive before this one was
+// made. Both end with a slash, except for the folder of the archive itself.
+func (l *layer) before(folder string) (string, error) {
 	for _, r := range slices.Backward(l.renamed) {
-		if rest, ok := strings.CutPrefix(name, r[1]+"/"); ok {
-			name = r[0] + "/" + rest
+		if rest, ok := strings.CutPrefix(folder, r[1]+"/"); ok {
+			if folder = r[0] + "/" + rest; len(folder) > maxFolderName {
+				return "", inconsistent("the name of a folder is too long")
+			}
 		}
 	}
-	return name
+	return folder, nil
 }
 
 // extractLayer writes the files of one archive that are wanted, or all of them
@@ -98,6 +127,13 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 	l := &layer{files: listed}
 	from := ""
 	var below []string
+	names, size := 0, 0
+	count := func(name string) error {
+		if names, size = names+1, size+len(name); names > maxListed || size > maxListedBytes {
+			return spec.NewError(spec.CodeLimitExceeded, "an incremental archive lists too many files")
+		}
+		return nil
+	}
 	tr := tar.NewReader(r)
 	for n := 1; ; n++ {
 		h, err := tr.Next()
@@ -106,6 +142,9 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 		}
 		if err != nil {
 			return nil, damaged
+		}
+		if strings.HasPrefix(h.Name, "/") {
+			return nil, unsafeEntry(n, "has an absolute path")
 		}
 		name := strings.Trim(strings.TrimPrefix(h.Name, "./"), "/")
 		dump, isFolder := h.PAXRecords["GNU.dumpdir"]
@@ -127,12 +166,18 @@ func extractLayer(r io.Reader, w sdk.Workspace, destination string, want map[str
 					}
 				}
 			}
+			if err := count(name); err != nil {
+				return nil, err
+			}
 			folders[name] = true
 			for entry := range strings.SplitSeq(strings.TrimRight(dump, "\x00"), "\x00") {
 				if entry == "" {
 					continue
 				}
 				child := path.Join(name, entry[1:])
+				if err := count(child); err != nil {
+					return nil, err
+				}
 				switch entry[0] {
 				case 'Y', 'N':
 					if strings.Contains(entry[1:], "/") {

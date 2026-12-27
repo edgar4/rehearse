@@ -126,13 +126,13 @@ func TestApplicationPostgresOnDisk(t *testing.T) {
 }
 
 func TestApplicationThatFillsItsDiskIsStopped(t *testing.T) {
-	// The table is larger than the space, and grows inside the server.
-	dump := "CREATE TABLE big (b LONGBLOB);\nINSERT INTO big VALUES (REPEAT('x', 1000000));\n" + strings.Repeat("INSERT INTO big SELECT * FROM big;\n", 10)
+	// The service has the name that helpers once had. The table is larger than the space, and grows inside the server.
+	dump := "CREATE TABLE big (b LONGBLOB);\n" + strings.Repeat("INSERT INTO big VALUES (REPEAT('x', 1000000));\n", 5000)
 	s, flags := containerPlan(t, zipped(t, dump), `
   steps:
-    - {id: db, adapter: mysql.restore, config: {image: `+mariadbImage+`, service: db, database: app, source: backup, format: sql.gz, storage: disk, storageBytes: 268435456}}
+    - {id: db, adapter: mysql.restore, config: {image: `+mariadbImage+`, service: files-1, database: app, source: backup, format: sql.gz, storage: disk, storageBytes: 268435456}}
   checks:
-    - {id: x, adapter: container.check, config: {service: db, command: ["true"], expected: ""}}`, mariadbImage)
+    - {id: x, adapter: container.check, config: {service: files-1, command: ["true"], expected: ""}}`, mariadbImage)
 	r, rep := s.run(flags...)
 	if r.exit != 3 || stepByID(rep, "db").Code != spec.CodeLimitExceeded {
 		t.Errorf("exit %d\n%s\n%s", r.exit, r.stdout, r.stderr)

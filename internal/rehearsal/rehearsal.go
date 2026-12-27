@@ -7,6 +7,7 @@ package rehearsal
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -19,6 +20,10 @@ import (
 	"github.com/edgar4/thawtest/internal/report"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
+
+// maxReports leaves room for the indentation of the stored report, which can
+// only be read up to 64 MiB.
+const maxReports = 16 << 20
 
 type Runner struct {
 	Store    *journal.Store
@@ -68,22 +73,29 @@ func next(left []spec.Member, done map[string]bool) int {
 	})
 }
 
+// Target is the moment that was asked for, or else the one in the definition.
+func Target(def *spec.Rehearsal, target *time.Time, now time.Time) (*time.Time, error) {
+	var err error
+	if target == nil {
+		target, err = def.Spec.RecoveryPoint.At(now)
+	}
+	if err == nil && target != nil && target.After(now) {
+		err = invalid("the recovery point is in the future")
+	}
+	return target, err
+}
+
 // Run starts every member as soon as those it depends on have passed. A
 // machine runs one member at a time. The stored report is complete at any
 // moment, so an interrupted rehearsal shows what was started where.
-func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Time, accepted func(id string)) (*spec.RehearsalReport, error) {
+func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Time, announce func(id string)) (*spec.RehearsalReport, error) {
 	order, err := Check(def, r.Machines)
 	if err != nil {
 		return nil, err
 	}
 	start := r.Now()
-	if target == nil {
-		if target, err = def.Spec.RecoveryPoint.At(start); err != nil {
-			return nil, err
-		}
-	}
-	if target != nil && target.After(start) {
-		return nil, invalid("the recovery point is in the future")
+	if target, err = Target(def, target, start); err != nil {
+		return nil, err
 	}
 	digest, err := config.Digest(def)
 	if err != nil {
@@ -104,19 +116,22 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 	if _, err := r.save(e, unfinished); err != nil {
 		return nil, err
 	}
-	accepted(e.ID)
+	announce(e.ID)
 
-	ctx, cancel := context.WithTimeout(user, def.Spec.Policies.MaxDuration.Std())
+	ctx, cancel := context.WithTimeout(user, def.Spec.Policies.MaxDuration.Std()-r.Now().Sub(start))
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	log := &shared{w: r.Log}
-	since := func() *int64 { ms := max(0, r.Now().Sub(start).Milliseconds()); return &ms }
+	// Rounded up, so that an objective is never met by rounding.
+	since := func() *int64 { ms := int64((r.Now().Sub(start) + time.Millisecond - 1) / time.Millisecond); return &ms }
 	type update struct {
 		member spec.Member
+		at     *int64
 		runID  string
 		result *spec.MemberResult
 	}
+	accepted, size := map[string]*int64{}, 0
 	updates := make(chan update)
 	running, passed, busy := 0, map[string]bool{}, map[string]bool{}
 	// Nothing goes on if it cannot be recorded.
@@ -128,7 +143,9 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 	}
 	for {
 		for ctx.Err() == nil {
-			i := slices.IndexFunc(order, func(m spec.Member) bool { return !busy[m.Machine] && next([]spec.Member{m}, passed) == 0 })
+			i := slices.IndexFunc(order, func(m spec.Member) bool {
+				return !busy[r.Machines[m.Machine].Address] && next([]spec.Member{m}, passed) == 0
+			})
 			if i < 0 {
 				break
 			}
@@ -141,10 +158,10 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 				break
 			}
 			running++
-			busy[m.Machine] = true
+			busy[r.Machines[m.Machine].Address] = true
 			go func() {
-				result := r.Machines[m.Machine].run(ctx, m, target, log, func(runID string) { updates <- update{m, runID, nil} })
-				updates <- update{m, "", &result}
+				result := r.Machines[m.Machine].run(ctx, m, target, log, func(runID string) { updates <- update{m, since(), runID, nil} })
+				updates <- update{m, since(), "", &result}
 			}()
 		}
 		if running == 0 {
@@ -154,17 +171,22 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 		res := &e.Results[at[u.member.ID]]
 		if u.result == nil {
 			// The run was accepted at most this late.
-			res.RunID, res.VerifiedAfterMs = u.runID, since()
+			res.RunID, accepted[u.member.ID] = u.runID, u.at
 			record()
 			continue
 		}
 		running--
-		busy[u.member.Machine] = false
-		accepted := res.VerifiedAfterMs
-		res.VerifiedAfterMs = nil
-		if x := u.result.Report; x != nil && x.RecoveryDurationMs != nil && accepted != nil {
-			ms := min(*accepted+*x.RecoveryDurationMs, *since())
-			res.VerifiedAfterMs = &ms
+		// After a lost connection, the run could still be active there.
+		busy[r.Machines[u.member.Machine].Address] = u.result.Code == spec.CodeMachineUnavailable
+		if x := u.result.Report; x != nil {
+			b, err := json.Marshal(x)
+			if size += len(b); err != nil || size > maxReports {
+				tooLarge := failed(spec.CodeLimitExceeded, "the reports of all members are too large together; this one is only on its machine")
+				u.result = &tooLarge
+			} else if begun := accepted[u.member.ID]; x.RecoveryDurationMs != nil && begun != nil {
+				ms := min(*begun+*x.RecoveryDurationMs, *u.at)
+				res.VerifiedAfterMs = &ms
+			}
 		}
 		res.Status, res.Code, res.Message, res.Report = u.result.Status, u.result.Code, u.result.Message, u.result.Report
 		passed[u.member.ID] = res.Status == spec.StatusPassed
@@ -185,6 +207,9 @@ func (r *Runner) Run(user context.Context, def *spec.Rehearsal, target *time.Tim
 	for _, m := range order {
 		res := &e.Results[at[m.ID]]
 		res.Status, res.Code, res.Message = rest.Status, rest.Code, rest.Message
+		if ctx.Err() == nil && busy[r.Machines[m.Machine].Address] {
+			res.Message = "not run because its machine did not answer before"
+		}
 	}
 	return r.save(e, nil)
 }

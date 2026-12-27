@@ -48,7 +48,7 @@ func (a *approvals) flags(fs *flag.FlagSet) {
 	fs.Var(&a.roots, "allow-source-root", "approve reading backups below this `folder` (repeatable)")
 	fs.Var(&a.images, "trust-image", "approve starting this container `image`, exactly as the plan names it (repeatable)")
 	fs.Var(&a.endpoints, "allow-endpoint", "approve reading backups from this server `URL`, exactly as the plan names it (repeatable)")
-	fs.Var(&a.credentials, "credential", "supply a credential to sources, as `NAME=FILE` (repeatable)")
+	fs.Var(&a.credentials, "credential", "supply a credential to sources and plugin steps, as `NAME=FILE` (repeatable)")
 	fs.BoolVar(&a.dedicated, "dedicated-host", false, "confirm that this machine is set aside for recovery tests; containers share its kernel")
 	fs.Int64Var(&a.maxBytes, "max-bytes", 0, "refuse plans whose maxBytes is above this `number`; 0 allows any")
 }
@@ -90,6 +90,9 @@ func interruptible() (context.Context, context.CancelFunc) {
 
 func targetFlag(fs *flag.FlagSet, target **time.Time) {
 	fs.Func("target-time", "restore to this RFC 3339 `time` instead of the recoveryPoint of the plan", func(s string) (err error) {
+		if s == "" {
+			return usageError("--target-time is empty")
+		}
 		*target, err = (&spec.TargetPoint{Time: s}).At(time.Time{})
 		return err
 	})
@@ -212,7 +215,9 @@ func (c *cli) run(args []string) error {
 	if err != nil {
 		return err
 	}
-	p.Target = target
+	if err := p.Aim(target); err != nil {
+		return err
+	}
 	if err := c.plugins(dir).Verify(p.Adapters); err != nil {
 		return err
 	}

@@ -112,9 +112,14 @@ func (v *verdict) important() []spec.Error {
 	return out[:min(len(out), maxCauses)]
 }
 
+// maxOptional keeps the limitations of a large plan short; the checks
+// themselves are all in the report.
+const maxOptional = 100
+
 // Build evaluates the evidence. Anything unknown stays unknown: only complete
 // and positive evidence leads to exit 0.
 func Build(e Evidence) *spec.Report {
+	optional := 0
 	l := e.Lock
 	r := &spec.Report{
 		SchemaVersion: spec.ReportVersion, RunID: l.RunID,
@@ -151,13 +156,18 @@ func Build(e Evidence) *spec.Report {
 				verified = verified && !t.Required
 				v.add(cause)
 			} else {
-				r.Limitations = append(r.Limitations, fmt.Sprintf("Optional check %s did not pass (%s).", t.ID, res.Code))
+				if optional++; optional <= maxOptional {
+					r.Limitations = append(r.Limitations, fmt.Sprintf("Optional check %s did not pass (%s).", t.ID, res.Code))
+				}
 			}
 		}
 		return out
 	}
 	r.Steps = collect("restore", l.Steps)
 	r.Checks = collect("verify", l.Checks)
+	if optional > maxOptional {
+		r.Limitations = append(r.Limitations, fmt.Sprintf("%d more optional checks did not pass.", optional-maxOptional))
+	}
 	verified = verified && !e.VerifiedAt.IsZero()
 
 	if verified {
@@ -167,7 +177,7 @@ func Build(e Evidence) *spec.Report {
 	if l.Target != nil {
 		reference = *l.Target
 	}
-	complete := e.Points
+	complete := plausible(e.Points, l.AcceptedAt)
 	if len(complete) != len(l.Plan.Spec.Sources) {
 		complete = nil
 	}
@@ -193,7 +203,10 @@ func milliseconds(d time.Duration) *int64 {
 	if d < 0 {
 		return nil
 	}
-	ms := int64((d + time.Millisecond - 1) / time.Millisecond)
+	ms := int64(d / time.Millisecond)
+	if d%time.Millisecond > 0 {
+		ms++
+	}
 	return &ms
 }
 
@@ -210,6 +223,18 @@ func objective(target spec.Duration, observed *int64) spec.ObjectiveResult {
 		}
 	}
 	return res
+}
+
+// plausible drops times after the start of the run. A backup cannot have them,
+// so a clock is wrong and nothing is known.
+func plausible(points []spec.RecoveryPoint, start time.Time) []spec.RecoveryPoint {
+	out := slices.Clone(points)
+	for i, p := range out {
+		if p.RecoveredAt != nil && p.RecoveredAt.After(start) {
+			out[i].RecoveredAt = nil
+		}
+	}
+	return out
 }
 
 // skew is the time between the oldest and the newest recovery point.
@@ -257,7 +282,7 @@ func limitations(l *journal.Lock) []string {
 		if x.Step == "" {
 			out = append(out, "The external system "+x.Name+" was not available, so nothing that needs it was tested.")
 		} else {
-			out = append(out, "The external system "+x.Name+" was replaced by a stand-in (step "+x.Step+"), so the real one was not tested.")
+			out = append(out, "The external system "+x.Name+" has a stand-in in this plan (step "+x.Step+"), so the real one was not tested.")
 		}
 	}
 	parallel := "Steps and checks ran one at a time."

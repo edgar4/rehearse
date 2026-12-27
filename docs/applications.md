@@ -53,13 +53,13 @@ A dump that was cut off between two statements can load without an error. State 
 | `storage` | Behaviour |
 |---|---|
 | `memory` (default) | A tmpfs. It also counts against `memoryBytes` of the environment. |
-| `disk` | A labelled volume of the Docker engine, for databases that do not fit into memory. `storageBytes` counts against `maxBytes` of the plan. The size is measured every second; a service that exceeds it is stopped, and the run ends with `LIMIT_EXCEEDED`. It can write more until then. |
+| `disk` | A labelled volume of the Docker engine, for databases that do not fit into memory. `storageBytes` counts against `maxBytes` of the plan. The size is measured every second with the program `du` of the image, as the user of the service, who must be able to read the folder; a service that exceeds it is stopped, and the run ends with `LIMIT_EXCEEDED`. It can write more until then. |
 
 ## Checks
 
 - `http.status` and `http.json` send the request from the probe container, inside the network. No port is published on the host.
 - `container.check` compares what a program in a service prints. Use it for systems without an adapter of their own, for example `redis-cli get key`. It can do anything that the container allows, so choose a command that only reads.
-- `mysql.query` accepts one query and runs it as a user that has only `SELECT` and `SHOW VIEW`.
+- `mysql.query` accepts one query and runs it as a user that has only `SELECT` and `SHOW VIEW`. In both kinds of query, a result without a row never passes, and tabs, line breaks and backslashes in a value appear as `\t`, `\n` and `\\`.
 - `sql.query` accepts one query, with a semicolon only at its end; write `chr(59)` for one inside a string. It wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data`, in a read-only transaction with a statement timeout.
 
 ## Several systems

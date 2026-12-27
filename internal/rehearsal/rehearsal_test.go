@@ -4,13 +4,13 @@ package rehearsal
 
 import (
 	"bytes"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/edgar4/thawtest/internal/journal"
+	"github.com/edgar4/thawtest/internal/report"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
@@ -28,6 +28,9 @@ func TestAddressesOfMachines(t *testing.T) {
 		if err != nil || id != "a" || !strings.HasSuffix(last(m), want) {
 			t.Errorf("%s: %v\n got %s\nwant %s", in, err, last(m), want)
 		}
+		if m.SSH != nil && !strings.Contains(last(m), " ControlPath=none ") {
+			t.Errorf("%s could use an open connection: %s", in, last(m))
+		}
 	}
 	for _, bad := range []string{
 		"", "a", "a=", "A=local", "a=local:", "a=http://x", "a=ssh://", "a=ssh://-oProxyCommand=x", "a=ssh://x:y@host", "a=ssh://-l@host", "a=ssh://host:x",
@@ -35,6 +38,13 @@ func TestAddressesOfMachines(t *testing.T) {
 	} {
 		if _, m, err := ParseMachine(bad, "/bin/self", "/state", "thawtest"); spec.CodeOf(err) != spec.CodeConfigInvalid {
 			t.Errorf("%q was accepted: %v", bad, m)
+		}
+	}
+	for address, same := range map[string]bool{"ssh://x@DB:22/other": true, "ssh://db:2222": true, "ssh://db2": false, "local": false} {
+		_, a, _ := ParseMachine("a=ssh://db", "", "", "thawtest")
+		_, b, err := ParseMachine("b="+address, "", "", "thawtest")
+		if err != nil || (a.Address == b.Address) != same {
+			t.Errorf("%s: %q, %v", address, b.Address, err)
 		}
 	}
 	for _, bad := range []string{"", "-x", "a b", "a;b", "a'b", "a\nb"} {
@@ -95,13 +105,35 @@ func TestPruneKeepsWhatIsActive(t *testing.T) {
 	}
 	defer s.Close()
 	now := time.Now()
-	store := func(letter string, at time.Time) string {
+	encode := func(letter string, at time.Time) (string, []byte) {
 		id := "rehearsal-" + strings.Repeat(letter, 26)
-		b, _ := json.Marshal(spec.RehearsalReport{RehearsalID: id, StartedAt: at})
+		b, err := report.EncodeRehearsal(report.BuildRehearsal(report.RehearsalEvidence{ID: id, SHA256: strings.Repeat("a", 64), EngineVersion: "x",
+			Rehearsal: &spec.Rehearsal{Metadata: spec.Metadata{Name: "x"}}, StartedAt: at, FinishedAt: at,
+			Results: []spec.MemberResult{{ID: "a", Machine: "m", Plan: "p", Status: spec.StatusSkipped, Code: spec.CodeEvidenceUnknown}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, b
+	}
+	store := func(letter string, at time.Time) string {
+		id, b := encode(letter, at)
 		if err := s.WriteFile(file(id), b); err != nil {
 			t.Fatal(err)
 		}
 		return id
+	}
+	damaged, b := encode("d", now)
+	for name, content := range map[string]string{
+		"nothing in it":           `{"rehearsalId": "` + damaged + `"}`,
+		"passed without a report": strings.Replace(string(b), `"status": "skipped"`, `"status": "passed"`, 1),
+		"empty report":            strings.Replace(string(b), `"status": "skipped"`, `"report": {}, "status": "skipped"`, 1),
+	} {
+		if err := s.WriteFile(file(damaged), []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Read(s, damaged); spec.CodeOf(err) != spec.CodeJournalError || content == string(b) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	old, active, fresh := store("a", now.Add(-48*time.Hour)), store("b", now.Add(-48*time.Hour)), store("c", now)
 	lock, err := s.Exclusive(active)
@@ -117,5 +149,15 @@ func TestPruneKeepsWhatIsActive(t *testing.T) {
 	all, err := List(s)
 	if err != nil || len(all) != 2 || all[0].RehearsalID != fresh {
 		t.Errorf("%v, %v", all, err)
+	}
+}
+
+func TestPartOfAReportIsNoReport(t *testing.T) {
+	x := spec.Member{ID: "a", Plan: "p"}
+	d := &diagnostics{runID: "run-" + strings.Repeat("a", 26)}
+	for exit, want := range map[int]spec.Code{255: spec.CodeMachineUnavailable, -1: spec.CodeMachineUnavailable, 0: spec.CodeAdapterError} {
+		if r := (Machine{}).result(x, nil, answer{b: []byte(`{"schemaVersion": "1alpha2", "runId"`)}, exit, d); r.Code != want || r.Status != spec.StatusError {
+			t.Errorf("exit %d: %+v", exit, r)
+		}
 	}
 }

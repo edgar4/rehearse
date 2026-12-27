@@ -112,6 +112,15 @@ func TestRehearsalOnSeveralMachines(t *testing.T) {
 	if h := here.exec("history", "--rehearsals", "--state-dir", "state"); !strings.Contains(h.stdout, rep.RehearsalID) || !strings.Contains(h.stdout, "passed") {
 		t.Errorf("%+v", h)
 	}
+	stored := filepath.Join(here.dir, "state", "rehearsals", rep.RehearsalID+".json")
+	content := read(t, stored)
+	for _, change := range [][2]string{{`"planName": "shop-db"`, `"planName": "other"`}, {`"runId": "` + db.RunID, `"runId": "run-` + strings.Repeat("a", 26)}, {`"recoveryTarget": "2`, `"recoveryTarget": "1`}} {
+		here.write("state/rehearsals/"+rep.RehearsalID+".json", bytes.Replace(content, []byte(change[0]), []byte(change[1]), 1))
+		if r := here.exec("report", rep.RehearsalID, "--state-dir", "state"); r.exit == 0 {
+			t.Errorf("%s: the report of another run was accepted", change[0])
+		}
+	}
+	here.write("state/rehearsals/"+rep.RehearsalID+".json", content)
 	if p := here.exec("prune", "--older-than-days", "1", "--state-dir", "state"); p.exit != 0 || strings.Contains(p.stdout, rep.RehearsalID) {
 		t.Errorf("%+v", p)
 	}
@@ -129,6 +138,9 @@ func TestRehearsalOnSeveralMachines(t *testing.T) {
 	}
 	if r := here.exec("rehearse", "--dry-run", "-f", example, "--machine", "db-host=local", "--machine", "web-host=local"); r.exit != 0 {
 		t.Errorf("the example: %+v", r)
+	}
+	if r := here.exec("rehearse", "--dry-run", "--target-time", "2999-01-01T00:00:00Z", "--machine", "a=local", "--machine", "b=local"); r.exit != 2 {
+		t.Errorf("a recovery point in the future: %+v", r)
 	}
 	if r := here.exec("rehearse", "--dry-run", "--machine", "a=local", "--machine", "b=local"); r.exit != 0 || strings.Index(r.stdout, "db: ") > strings.Index(r.stdout, "web: ") {
 		t.Errorf("%+v", r)
@@ -188,6 +200,14 @@ func TestRehearsalNeverPassesWithoutProof(t *testing.T) {
 			}
 		})
 	}
+	t.Run("same machine after a broken connection", func(t *testing.T) {
+		t.Parallel()
+		here := site{t, t.TempDir()}
+		_, rep := here.rehearse("  members: [{id: x, machine: x, plan: slow}, {id: y, machine: x, plan: slow}]\n  policies: {maxDuration: 5m}\n", "--machine", "x="+slow.address("breaks"))
+		if y := memberByID(rep, "y"); y.Status != spec.StatusSkipped || !strings.Contains(y.Message, "did not answer") {
+			t.Errorf("%+v", y)
+		}
+	})
 	t.Run("stopped", func(t *testing.T) {
 		for name, stop := range map[string]func(*exec.Cmd) error{"interrupt": interrupt, "time limit": nil, "kill": func(c *exec.Cmd) error { return c.Process.Kill() }} {
 			t.Run(name, func(t *testing.T) {
@@ -258,5 +278,36 @@ func TestRehearsalNeverPassesWithoutProof(t *testing.T) {
 	})
 	if left, _ := os.ReadDir(filepath.Join(slow.dir, "state", "workspaces")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestForcedCommandForRehearsals(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "thawtest"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const ok = "plans run shop --attached --format json"
+	for command, want := range map[string]string{
+		"thawtest " + ok: ok,
+		"/opt/thawtest " + ok + " --expect-sha256 abc --target-time 2026-01-01T00:00:00Z": ok + " --expect-sha256 abc --target-time 2026-01-01T00:00:00Z",
+		"thawtest " + ok + " --state-dir /tmp/x":                                          "",
+		"thawtest " + ok + " -state-dir=/tmp/x":                                           "",
+		"thawtest " + ok + " --attached=false":                                            "",
+		"thawtest plans run shop --format json":                                           "",
+		"thawtest plans run --state-dir --attached --format json":                         "",
+		"thawtest plans add --attached --format json x":                                   "",
+		"thawtest " + ok + " ; id":                                                        ok + " ; id",
+		"sh -c id":                                                                        "",
+		"":                                                                                "",
+	} {
+		cmd := exec.Command("../../examples/only-rehearsals.sh")
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "SSH_ORIGINAL_COMMAND=" + command}
+		out, err := cmd.Output()
+		if strings.TrimSpace(string(out)) != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", command, out, err)
+		}
 	}
 }

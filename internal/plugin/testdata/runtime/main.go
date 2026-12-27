@@ -50,6 +50,15 @@ func run(ctx context.Context, p plugin.Params) error {
 			xerr = errors.Join(xerr, spec.NewError(spec.CodeAssertionFailed, "another answer arrived"))
 		}
 		return errors.Join(err, xerr)
+	case "large":
+		_, err := rt.Exchange(ctx, plugin.ExchangeParams{Service: "db", Port: 80, Request: make([]byte, 1<<20)})
+		return err
+	case "crowd":
+		for range 100 {
+			go rt.Exec(ctx, plugin.ExecParams{Service: "db", Command: []string{"hang"}})
+		}
+		<-ctx.Done()
+		return ctx.Err()
 	case "parallel":
 		var wg sync.WaitGroup
 		all := make([]error, 20)
@@ -62,6 +71,9 @@ func run(ctx context.Context, p plugin.Params) error {
 		return rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image, Files: []plugin.ServiceFiles{{Path: "existing", Target: cfg.Target}}})
 	case "other-image":
 		return rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image + "0"})
+	case "swallow":
+		rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image + "0"})
+		return nil
 	case "artifact":
 		return exec(&plugin.Input{Artifact: "other"})
 	case "file":

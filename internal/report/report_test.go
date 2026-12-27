@@ -3,6 +3,9 @@
 package report
 
 import (
+	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +188,30 @@ func TestRecoveryPointsAreComparedWithTheTarget(t *testing.T) {
 		if _, err := Encode(r); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestManyOptionalChecksFitIntoAReport(t *testing.T) {
+	e := evidence()
+	for i := range 1022 {
+		id := fmt.Sprintf("c%d", i)
+		e.Lock.Checks = append(e.Lock.Checks, journal.Task{ID: id, Adapter: "file.exists", Category: "data"})
+		set(id, spec.StatusFailed, spec.CodeAssertionFailed)(&e)
+	}
+	r := Build(e)
+	r.RunID = "run-" + strings.Repeat("a", 26)
+	if _, err := Encode(r); err != nil || r.ExitCode != 0 || !slices.Contains(r.Limitations, "922 more optional checks did not pass.") {
+		t.Errorf("%v, exit %d, %d limitations", err, r.ExitCode, len(r.Limitations))
+	}
+}
+
+func TestDurationsAreRoundedUp(t *testing.T) {
+	for d, want := range map[time.Duration]int64{0: 0, 1: 1, time.Millisecond: 1, time.Millisecond + 1: 2, math.MaxInt64: math.MaxInt64/1_000_000 + 1} {
+		if got := milliseconds(d); got == nil || *got != want {
+			t.Errorf("%d: %v", d, got)
+		}
+	}
+	if milliseconds(-1) != nil {
+		t.Error("a negative duration is known")
 	}
 }

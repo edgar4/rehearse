@@ -131,6 +131,12 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "parallel"}); err != nil {
 		t.Errorf("parallel: %v", err)
 	}
+	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "large"}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("a request that is too large: %v", err)
+	}
+	if err := run(step, &fakeRuntime{Workspace: space(t)}, 20*time.Second, map[string]string{"mode": "crowd"}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("too many requests at the same time: %v", err)
+	}
 	if err := run(step, f, 20*time.Second, map[string]string{"mode": "all", "key": "other"}); spec.CodeOf(err) != spec.CodePolicyDenied {
 		t.Errorf("unknown credential: %v", err)
 	}
@@ -143,7 +149,8 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 		want spec.Code
 		log  string
 	}{
-		"other image":          {map[string]string{"mode": "other-image"}, spec.CodeAdapterError, "only start an image"},
+		"other image":          {map[string]string{"mode": "other-image"}, spec.CodePolicyDenied, "only start an image"},
+		"refusal is hidden":    {map[string]string{"mode": "swallow"}, spec.CodePolicyDenied, ""},
 		"option in a target":   {map[string]string{"mode": "start", "target": "/in,readonly=false"}, spec.CodeConfigInvalid, ""},
 		"relative target":      {map[string]string{"mode": "start", "target": "in"}, spec.CodeConfigInvalid, ""},
 		"target upwards":       {map[string]string{"mode": "start", "target": "/a/../b"}, spec.CodeConfigInvalid, ""},

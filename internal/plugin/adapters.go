@@ -60,11 +60,31 @@ func (p *installed) operation(ctx context.Context, method string, params plugin.
 }
 
 func (p *installed) operationWith(ctx context.Context, method string, params plugin.Params, result any, host *host) error {
-	s, err := p.start(ctx, params.RunID)
+	s, params, err := p.begin(ctx, method, params)
 	if err != nil {
 		return err
 	}
 	defer s.close()
+	if err := s.converseWith(ctx, method, method, params, result, host); err != nil {
+		return err
+	}
+	c, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	s.request(c, plugin.MethodShutdown, "", struct{}{}, &struct{}{})
+	return nil
+}
+
+// begin starts the plugin and does everything that comes before an operation.
+func (p *installed) begin(ctx context.Context, method string, params plugin.Params) (_ *session, _ plugin.Params, err error) {
+	s, err := p.start(ctx, params.RunID)
+	if err != nil {
+		return nil, params, err
+	}
+	defer func() {
+		if err != nil {
+			s.close()
+		}
+	}()
 	params.OperationID = method
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -73,25 +93,19 @@ func (p *installed) operationWith(ctx context.Context, method string, params plu
 	params.Deadline = deadline.UTC()
 	base := plugin.Params{OperationID: method, RunID: params.RunID, Deadline: params.Deadline, Config: params.Config}
 	if err := s.request(ctx, plugin.MethodValidate, method, base, &struct{}{}); err != nil {
-		return err
+		return nil, params, err
 	}
 	// Cleanup must work even if the plugin could not start anything new.
 	if method != plugin.MethodInspect && method != plugin.MethodDestroy {
 		var have plugin.PreflightResult
 		if err := s.request(ctx, plugin.MethodPreflight, method, base, &have); err != nil {
-			return err
+			return nil, params, err
 		}
 		if !same(have.Capabilities, p.manifest.Capabilities) {
-			return spec.NewError(spec.CodeCapabilityUnavailable, "the plugin does not provide all capabilities of its manifest here")
+			return nil, params, spec.NewError(spec.CodeCapabilityUnavailable, "the plugin does not provide all capabilities of its manifest here")
 		}
 	}
-	if err := s.converseWith(ctx, method, method, params, result, host); err != nil {
-		return err
-	}
-	c, cancel := context.WithTimeout(ctx, grace)
-	defer cancel()
-	s.request(c, plugin.MethodShutdown, "", struct{}{}, &struct{}{})
-	return nil
+	return s, params, nil
 }
 
 func config(raw json.RawMessage) jsontext.Value {
@@ -161,7 +175,8 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 		return sdk.Point{}, err
 	}
 	params := plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes, Credentials: secrets}
-	if slices.Contains(p.protocols(), plugin.ProtocolVersion) {
+	current := slices.Contains(p.protocols(), plugin.ProtocolVersion)
+	if current {
 		params.Target = req.Target
 	}
 	var got plugin.Point
@@ -173,7 +188,7 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 		return sdk.Point{}, errProtocol
 	}
 	parts, ok := partsOf(got.Parts)
-	if !ok {
+	if !ok || !current && len(parts) > 0 {
 		return sdk.Point{}, errProtocol
 	}
 	if got.SizeBytes > req.MaxBytes {
@@ -185,7 +200,7 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 
 func partsOf(in []plugin.Part) (out []spec.PointPart, ok bool) {
 	for _, x := range in {
-		if !identifier.MatchString(x.ID) || !slices.Contains([]string{spec.BackupFull, spec.BackupIncremental, spec.BackupLog}, x.Type) || !digest.MatchString(x.SHA256) || x.SizeBytes < 0 {
+		if !identifier.MatchString(x.ID) || !slices.Contains([]string{spec.BackupFull, spec.BackupIncremental, spec.BackupLog}, x.Type) || !digest.MatchString(x.SHA256) || x.SizeBytes < 0 || x.SizeBytes > 1<<53-1 || x.RecoveredAt.IsZero() {
 			return nil, false
 		}
 		out = append(out, spec.PointPart(x))
@@ -357,6 +372,10 @@ func (p check) Verify(ctx context.Context, req sdk.CheckRequest) error {
 	if err := p.operationWith(ctx, plugin.MethodVerify, params, &r, host); err != nil {
 		return err
 	}
+	return p.verdict(r)
+}
+
+func (p *installed) verdict(r plugin.VerifyResult) error {
 	switch {
 	case r.Category != "" && r.Category != p.desc.Category:
 		return errProtocol

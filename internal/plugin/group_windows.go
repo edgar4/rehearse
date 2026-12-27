@@ -45,13 +45,17 @@ func startGroup(cmd *exec.Cmd) (*group, error) {
 	return nil, err
 }
 
-func (g *group) wait(limit time.Duration) {
-	windows.WaitForSingleObject(g.process, uint32(limit.Milliseconds()))
+func (g *group) wait(limit time.Duration) bool {
+	event, err := windows.WaitForSingleObject(g.process, uint32(limit.Milliseconds()))
+	return err == nil && event == windows.WAIT_OBJECT_0
 }
 
 func (g *group) kill() {
-	windows.CloseHandle(g.process)
-	windows.CloseHandle(g.job)
+	if g.job != 0 {
+		windows.CloseHandle(g.process)
+		windows.CloseHandle(g.job)
+		g.process, g.job = 0, 0
+	}
 }
 
 // alone is not checked here: closing the job ends every process anyway.

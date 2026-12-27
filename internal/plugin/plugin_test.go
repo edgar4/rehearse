@@ -110,6 +110,7 @@ func TestInstallRefusals(t *testing.T) {
 		"absolute path":            {bad("verify", change("executable", "/bin/sh")), badProgram, spec.CodeUnsafePath},
 		"missing program":          {bad("verify", change("executable", "none")), badProgram, spec.CodeConfigInvalid},
 		"other platform":           {bad("verify", change("platforms", []string{"plan9/arm"})), badProgram, spec.CodeCapabilityUnavailable},
+		"unknown manifest version": {bad("verify", change("manifestVersion", "3")), badProgram, spec.CodeVersionUnsupported},
 		"other protocol":           {bad("verify", change("protocolVersions", []string{"3"})), badProgram, spec.CodeConfigInvalid},
 		"new roles in protocol 1":  {bad("step", change("configSchema", schema("credential"))), badProgram, spec.CodeConfigInvalid},
 		"image without permission": {bad("step", change("configSchema", schema("image"))), badProgram, spec.CodeConfigInvalid},
@@ -330,7 +331,7 @@ func TestSourceIsCheckedIndependently(t *testing.T) {
 func TestRecoveryPointOfAPlugin(t *testing.T) {
 	t.Parallel()
 	target := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	for protocol, want := range map[string]string{"1": "target:", "2": "target:2026-01-02T03:04:05Z"} {
+	for protocol, want := range map[string]string{"1": "", "2": "target:2026-01-02T03:04:05Z"} {
 		_, a, _ := install(t, bad("source", func(m manifest) {
 			m["manifestVersion"], m["protocolVersions"] = protocol, []string{protocol}
 		}))
@@ -339,8 +340,20 @@ func TestRecoveryPointOfAPlugin(t *testing.T) {
 			defer cancel()
 			return a.(sdk.Source).Discover(ctx, sdk.DiscoverRequest{RunID: "run", Config: json.RawMessage(`{"mode":"parts","note":"` + kind + `"}`), MaxBytes: 100, Target: &target})
 		}
+		if protocol == "1" {
+			if _, err := discover("log"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+				t.Errorf("protocol 1 has no parts: %v", err)
+			}
+			continue
+		}
 		if p, err := discover("log"); err != nil || p.ID != want || len(p.Parts) != 1 || p.Parts[0].Type != spec.BackupLog {
 			t.Errorf("protocol %s: %+v, %v", protocol, p, err)
+		}
+		if _, err := discover("large"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+			t.Errorf("protocol %s, impossible size: %v", protocol, err)
+		}
+		if _, err := discover("undated"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+			t.Errorf("protocol %s, no time: %v", protocol, err)
 		}
 		if _, err := discover("differential"); spec.CodeOf(err) != spec.CodePluginProtocolError {
 			t.Errorf("protocol %s, unknown type: %v", protocol, err)
@@ -397,6 +410,40 @@ func TestSamplesConform(t *testing.T) {
 	}
 	all("go", Trial{Manifest: buildSample(t), Config: json.RawMessage(`{}`)})
 
+	conform := func(m manifest, config string) []Outcome {
+		path := write(t, m, badProgram)
+		own := filepath.Join(filepath.Dir(path), "manifest.json") // where the program looks for its name
+		if err := os.Rename(path, own); err != nil {
+			t.Fatal(err)
+		}
+		cases, _, err := s.Conform(context.Background(), Trial{Manifest: own, Config: json.RawMessage(config), Workspace: dir})
+		if err != nil {
+			t.Error(err)
+		}
+		return cases
+	}
+	both := bad("verify", func(m manifest) { m["manifestVersion"], m["protocolVersions"] = "2", []string{"1", "2"} })
+	cases := conform(both, `{"mode":"good"}`)
+	for _, name := range []string{"protocol 1: passes with the sample", "protocol 2: passes with the sample", "protocol 2 or 1: describes itself like the manifest"} {
+		if !slices.Contains(cases, Outcome{Case: name, Passed: true}) {
+			t.Errorf("%s: %+v", name, cases)
+		}
+	}
+	malformed := func(cases []Outcome) bool {
+		return slices.ContainsFunc(cases, func(o Outcome) bool { return strings.HasSuffix(o.Case, "after a malformed line") && o.Passed })
+	}
+	if !malformed(cases) {
+		t.Errorf("a plugin that ends at once: %+v", cases)
+	}
+	if cases := conform(bad("verify", func(m manifest) { m["name"] = "bad.deaf" }), `{"mode":"good"}`); malformed(cases) {
+		t.Errorf("a plugin that ignores the line: %+v", cases)
+	}
+	both["name"] = "bad.oldest"
+	if cases := conform(both, `{"mode":"good"}`); !slices.ContainsFunc(cases, func(o Outcome) bool {
+		return o.Case == "protocol 2 or 1: describes itself like the manifest" && !o.Passed
+	}) {
+		t.Errorf("a plugin that chooses the oldest version: %+v", cases)
+	}
 	cases, _, err := s.Conform(context.Background(), Trial{Manifest: write(t, bad("verify", nil), badProgram), Config: json.RawMessage(`{"mode":"exit"}`), Workspace: dir})
 	if err != nil || !slices.ContainsFunc(cases, func(o Outcome) bool { return !o.Passed }) {
 		t.Errorf("a bad plugin conforms: %+v, %v", cases, err)
@@ -429,4 +476,88 @@ func buildSample(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestSealing(t *testing.T) {
+	path := write(t, bad("verify", func(m manifest) { m["executableSha256"] = strings.Repeat("0", 64) }), badProgram)
+	if err := Seal(path); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := ReadManifest(path)
+	if err != nil || m.ExecutableSHA256 != sha(badProgram) {
+		t.Errorf("%+v, %v", m, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".thawtest-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	if !canLink(t) {
+		return
+	}
+	link := filepath.Join(filepath.Dir(path), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seal(link); err == nil {
+		t.Error("a link instead of a manifest was replaced")
+	}
+	program := filepath.Join(filepath.Dir(path), "bad.exe")
+	if err := errors.Join(os.Rename(program, program+"2"), os.Symlink(program+"2", program)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Seal(path); err == nil {
+		t.Error("a link was sealed")
+	}
+}
+
+func TestPluginThatDoesNotEndIsKilled(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"bad.stubborn", "bad.lingering"} {
+		_, a, _ := install(t, bad("verify", func(m manifest) { m["name"] = name }))
+		x, err := a.(check).launch("run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, start := x.cmd.Process.Pid, time.Now()
+		if err := x.converse(context.Background(), func(x *session) error { return x.handshake(context.Background()) }); err == nil || time.Since(start) > 20*time.Second {
+			t.Errorf("%s: %v after %s", name, err, time.Since(start))
+		}
+		if runtime.GOOS != "windows" && alive(pid) {
+			t.Errorf("%s still runs", name)
+		}
+	}
+}
+
+func TestReinstalledPluginIsNotTheApprovedOne(t *testing.T) {
+	t.Parallel()
+	m := bad("verify", nil)
+	s, a, _ := install(t, m)
+	before := a.Describe()
+	if err := s.Remove(before.Name); err != nil {
+		t.Fatal(err)
+	}
+	m["configSchema"] = map[string]any{"type": "object", "description": "other permissions"}
+	if _, err := s.Install(write(t, m, badProgram), func(string) bool { return false }, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Verify([]sdk.Descriptor{before}); spec.CodeOf(err) != spec.CodePolicyDenied {
+		t.Errorf("a program that knows the old manifest: %v", err)
+	}
+}
+
+func TestSamplesAreRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		if err := os.Mkdir(filepath.Join(dir, "pipe"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := exec.Command("mkfifo", filepath.Join(dir, "pipe")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	s := &trialSpace{trial: Trial{Workspace: dir, Artifact: filepath.Join(dir, "pipe")}}
+	if _, err := s.Open("pipe"); spec.CodeOf(err) != spec.CodeUnsafePath {
+		t.Errorf("workspace: %v", err)
+	}
+	if _, err := s.OpenArtifact("x"); spec.CodeOf(err) != spec.CodeUnsafePath {
+		t.Errorf("artifact: %v", err)
+	}
 }

@@ -29,6 +29,9 @@ func mark(p plugin.Params) string   { return folder(p) + ".owner" }
 // comes first and goes last, so that an interrupted run can always be
 // recognized.
 func prepare(_ context.Context, p plugin.Params) (plugin.PrepareResult, error) {
+	if _, err := os.Lstat(folder(p)); !errors.Is(err, fs.ErrNotExist) {
+		return plugin.PrepareResult{}, spec.NewError(spec.CodeUnsafePath, "the folder already exists")
+	}
 	f, err := os.OpenFile(mark(p), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return plugin.PrepareResult{}, err
@@ -37,7 +40,11 @@ func prepare(_ context.Context, p plugin.Params) (plugin.PrepareResult, error) {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return plugin.PrepareResult{}, err
 	}
-	return plugin.PrepareResult{Path: folder(p)}, os.Mkdir(folder(p), 0o700)
+	if err := os.Mkdir(folder(p), 0o700); err != nil {
+		// Whatever is there is not ours, so it must not carry our mark.
+		return plugin.PrepareResult{}, errors.Join(err, os.Remove(mark(p)))
+	}
+	return plugin.PrepareResult{Path: folder(p)}, nil
 }
 
 func inspect(_ context.Context, p plugin.Params) (plugin.InspectResult, error) {

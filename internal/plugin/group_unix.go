@@ -22,17 +22,19 @@ func startGroup(cmd *exec.Cmd) (*group, error) {
 	return &group{cmd.Process.Pid}, nil
 }
 
-// wait returns once the first process has ended or the time is over. The
-// process is not reaped yet, so its ID cannot be given to another one.
-func (g *group) wait(limit time.Duration) {
+// wait returns once the first process has ended or the time is over,
+// and reports whether it ended by itself. It is not reaped yet, so its ID
+// cannot be given to another one.
+func (g *group) wait(limit time.Duration) bool {
 	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if ended(g.pid) {
-			return
+			return true
 		}
 	}
 	unix.Kill(-g.pid, unix.SIGTERM)
 	for end := time.Now().Add(time.Second); time.Now().Before(end) && !ended(g.pid); time.Sleep(5 * time.Millisecond) {
 	}
+	return false
 }
 
 func (g *group) kill() { unix.Kill(-g.pid, unix.SIGKILL) }

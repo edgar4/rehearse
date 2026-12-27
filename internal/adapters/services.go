@@ -59,7 +59,10 @@ type input struct {
 
 func (i *input) Close() error { return i.f.Close() }
 
+// failure also reads what the program left over, because only the end of a
+// compressed file proves that it is intact.
 func (i *input) failure() error {
+	io.Copy(io.Discard, i.Reader)
 	if i.raw.err != nil || i.out.err != nil {
 		return spec.NewError(spec.CodeIntegrityMismatch, "the dump cannot be read completely")
 	}
@@ -435,5 +438,13 @@ func (SQLQuery) Verify(ctx context.Context, req sdk.CheckRequest) error {
 			// COPY accepts exactly one query and nothing that changes data. The
 			// config schema refuses a semicolon that could start a second one.
 			"--command", "COPY (" + strings.TrimRight(strings.TrimSpace(cfg.Query), "; \n\t") + "\n) TO STDOUT"}})
-	return compare(res, err, cfg.Expected, "the query failed")
+	return compareRows(res, err, cfg.Expected)
+}
+
+// compareRows tells an empty value from a query that found nothing.
+func compareRows(res sdk.ExecResult, err error, expected string) error {
+	if err == nil && res.ExitCode == 0 && len(res.Stdout) == 0 {
+		return spec.NewError(spec.CodeAssertionFailed, "the query found nothing")
+	}
+	return compare(res, err, expected, "the query failed")
 }

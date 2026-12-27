@@ -75,7 +75,9 @@ func (c *cli) plansRun(args []string) error {
 	if digest != "" && digest != p.Digest {
 		return spec.NewError(spec.CodePolicyDenied, "the registered plan is not the expected one")
 	}
-	p.Target = target
+	if err := p.Aim(target); err != nil {
+		return err
+	}
 	c.warn(p)
 	ctx, stop := interruptible()
 	defer stop()
@@ -92,7 +94,12 @@ func (c *cli) loader(e *engine.Engine, dir string) func(file string) (*planner.P
 		if err != nil {
 			return nil, err
 		}
-		p, err := planner.Build(r, e.Registry)
+		// A plugin may have been installed again since the service started.
+		reg, err := c.registry(dir, e.Store.WorkspaceDir())
+		if err != nil {
+			return nil, err
+		}
+		p, err := planner.Build(r, reg)
 		if err != nil {
 			return nil, err
 		}

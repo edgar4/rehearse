@@ -56,10 +56,10 @@ type server struct {
 	waiting map[string]chan *Message
 }
 
-func (s *server) send(m Message) {
+func (s *server) send(m Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	Write(s.out, m)
+	return Write(s.out, m)
 }
 
 func (s *server) fail(id string, code int, message string, data *ErrorData) {
@@ -161,7 +161,9 @@ func (s *server) result(id string, v any) {
 		s.fail(id, codeAdapter, "the result cannot be encoded", nil)
 		return
 	}
-	s.send(Message{ID: &id, Result: b})
+	if errors.Is(s.send(Message{ID: &id, Result: b}), errFrame) {
+		s.fail(id, codeAdapter, "the result is too large for a message", &ErrorData{Code: spec.CodeLimitExceeded})
+	}
 }
 
 func message(err error) string {
@@ -207,7 +209,16 @@ func (s *server) method(name string) func(context.Context, Params) (any, error) 
 			return res, s.Preflight(ctx, p)
 		}
 	case MethodDiscover:
-		return typed(s.Discover)
+		if s.Discover == nil {
+			return nil
+		}
+		return func(ctx context.Context, p Params) (any, error) {
+			pt, err := s.Discover(ctx, p)
+			if s.version == ProtocolVersion1 {
+				pt.Parts = nil
+			}
+			return pt, err
+		}
 	case MethodFetch:
 		return plain(s.Fetch)
 	case MethodPrepare:

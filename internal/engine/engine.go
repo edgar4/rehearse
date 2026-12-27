@@ -51,6 +51,7 @@ type run struct {
 	plan     *planner.Plan
 	host     Host
 	lock     *journal.Lock
+	start    time.Time // of the lock, with the monotonic clock
 	journal  *journal.Run
 	user     context.Context // cancelled only by the user
 	evidence report.Evidence
@@ -58,9 +59,13 @@ type run struct {
 	resource *journal.Resource
 	space    sdk.Workspace
 	points   map[string]sdk.Point
+	parts    int
 	stopped  string // why the remaining tasks are not run
 	lost     bool
 }
+
+// maxParts keeps journals and reports far below the size that can be read again.
+const maxParts = 32768
 
 // Run executes the plan. An error means that no report exists: either the
 // plan was refused before the run began, or the evidence could not be stored.
@@ -92,7 +97,8 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 	if err := host.Admit(p.Images, p.DedicatedHost, p.Recovery.Spec.Policies.MaxBytes); err != nil {
 		return nil, err
 	}
-	lock, err := e.newLock(p, host)
+	start := e.Now()
+	lock, err := e.newLock(p, host, start.UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +114,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 		accepted(lock.RunID)
 	}
 	r := &run{
-		Engine: e, plan: p, host: host, lock: lock, journal: j, user: ctx, points: map[string]sdk.Point{},
+		Engine: e, plan: p, host: host, start: start, lock: lock, journal: j, user: ctx, points: map[string]sdk.Point{},
 		evidence: report.Evidence{Lock: lock, Results: map[string]spec.TaskResult{}},
 		env:      p.Adapter(p.Recovery.Spec.Environment.Adapter).(sdk.Environment),
 	}
@@ -120,7 +126,7 @@ func (e *Engine) Run(ctx context.Context, p *planner.Plan, host Host, accepted f
 	return r.finish()
 }
 
-func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
+func (e *Engine) newLock(p *planner.Plan, host Host, start time.Time) (*journal.Lock, error) {
 	policy, err := host.Digest()
 	if err != nil {
 		return nil, spec.NewError(spec.CodeJournalError, "the local policy cannot be recorded")
@@ -146,7 +152,7 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 	for _, c := range p.Recovery.Spec.Checks {
 		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
 	}
-	l.AcceptedAt = e.Now().UTC()
+	l.AcceptedAt = start
 	if l.Target = p.Target; l.Target == nil {
 		l.Target, err = p.Recovery.Spec.RecoveryPoint.At(l.AcceptedAt)
 	}
@@ -245,7 +251,7 @@ func (r *run) work(ctx context.Context) {
 		task planner.Task
 		res  spec.TaskResult
 	}
-	done := make(chan finished)
+	done := make(chan finished, r.plan.Parallel)
 	pending, running, passed := slices.Clone(r.plan.Tasks), 0, map[string]bool{}
 	left := 0 // tasks that the result needs
 	for _, t := range pending {
@@ -254,7 +260,8 @@ func (r *run) work(ctx context.Context) {
 		}
 	}
 	for {
-		for running < r.plan.Parallel && r.stopped == "" && ctx.Err() == nil {
+		// A result that is waiting could be a reason to start nothing more.
+		for running < r.plan.Parallel && len(done) == 0 && r.stopped == "" && ctx.Err() == nil {
 			i := slices.IndexFunc(pending, func(t planner.Task) bool {
 				return !slices.ContainsFunc(t.DependsOn, func(dep string) bool { return !passed[dep] })
 			})
@@ -282,7 +289,8 @@ func (r *run) work(ctx context.Context) {
 		passed[f.task.ID] = true
 		if f.task.Required {
 			if left--; left == 0 {
-				r.evidence.VerifiedAt = r.Now()
+				// Measured so that a changed clock has no effect.
+				r.evidence.VerifiedAt = r.lock.AcceptedAt.Add(r.Now().Sub(r.start))
 			}
 		}
 	}
@@ -315,6 +323,9 @@ func (r *run) discover(ctx context.Context, src spec.Source) bool {
 			if p.RecoveredAt.After(*r.lock.Target) {
 				return spec.NewError(spec.CodeSourceUnavailable, "the backup is newer than the recovery point of the plan")
 			}
+		}
+		if r.parts += len(p.Parts); err == nil && r.parts > maxParts {
+			return spec.NewError(spec.CodeLimitExceeded, "the sources have more than 32768 backups and logs together")
 		}
 		return err
 	})
@@ -449,7 +460,10 @@ func (r *run) skipRest() {
 func (r *run) cleanup() {
 	r.evidence.Cleanup = spec.CleanupResult{Status: spec.CleanupNotNeeded}
 	if r.space != nil {
-		r.space.Close()
+		// It can report a violation that no step or check has noticed.
+		if err := r.space.Close(); spec.CodeOf(err) != "" {
+			r.fail(context.WithoutCancel(r.user), err, "run", "")
+		}
 	}
 	if r.resource == nil {
 		return

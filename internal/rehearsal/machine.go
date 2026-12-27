@@ -24,6 +24,9 @@ type Machine struct {
 	SSH      []string
 	Program  string
 	StateDir string
+	// Address tells whether two names mean the same machine; it is empty for
+	// this one.
+	Address string
 }
 
 var (
@@ -37,8 +40,9 @@ var (
 
 // sshOptions never ask a question, never accept an unknown machine, and give
 // the other machine no way back.
-var sshOptions = []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
-	"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no"}
+var sshOptions = []string{"-T", "-x", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
+	"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no",
+	"-o", "ControlMaster=no", "-o", "ControlPath=none"}
 
 func invalid(format string, args ...any) error {
 	return spec.NewError(spec.CodeConfigInvalid, fmt.Sprintf(format, args...))
@@ -61,7 +65,7 @@ func ParseMachine(s, self, stateDir, program string) (string, Machine, error) {
 	if err != nil || u.Scheme != "ssh" || !host.MatchString(u.Hostname()) || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", Machine{}, invalid("the address of the machine %s must look like ssh://user@host:port/state-folder", id)
 	}
-	m := Machine{SSH: append([]string{}, sshOptions...), Program: program}
+	m := Machine{SSH: append([]string{}, sshOptions...), Program: program, Address: strings.ToLower(u.Hostname())}
 	if u.User != nil {
 		if _, set := u.User.Password(); set || !user.MatchString(u.User.Username()) {
 			return "", Machine{}, invalid("the address of the machine %s has a password or an unusual user name; ssh finds keys by itself", id)
@@ -220,14 +224,16 @@ func (m Machine) result(x spec.Member, target *time.Time, out answer, exit int, 
 	switch {
 	case out.tooLarge:
 		return failed(spec.CodeLimitExceeded, "the answer of the machine is too large")
+	case (exit == 255 || exit < 0) && diag.runID == "" && diag.refused == "":
+		return failed(spec.CodeMachineUnavailable, "the machine cannot be reached; the reason is in the log")
+	case exit == 255 || exit < 0:
+		return failed(spec.CodeMachineUnavailable, "the connection ended before the report arrived; look at the run on the machine")
 	case len(bytes.TrimSpace(out.b)) > 0:
 		return evaluate(x, target, out.b, exit, diag.runID)
 	case diag.refused != "" && diag.refused != spec.CodeOK:
 		return failed(diag.refused, "the machine refused the run; the reason is in the log")
 	case diag.runID != "":
 		return failed(spec.CodeMachineUnavailable, "the connection ended before the report arrived; look at the run on the machine")
-	case exit == 255 || exit < 0:
-		return failed(spec.CodeMachineUnavailable, "the machine cannot be reached; the reason is in the log")
 	}
 	return failed(spec.CodeMachineUnavailable, "Thawtest did not start on the machine, or is too old there; the reason is in the log")
 }

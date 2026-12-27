@@ -56,7 +56,7 @@ Sources are discovered and copied one after the other, before the first step. In
 | `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
 | `maxDuration` | deadline for the whole run, at most 24h |
 | `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
-| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and database storage on disk together, enforced on every write. The operator can refuse larger values with `--max-bytes`. |
+| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and the space reserved for database storage on disk together. It is enforced on every write; what a database really uses is measured every second, and the run fails if that is more than its `storageBytes`. The operator can refuse larger values with `--max-bytes`. |
 | `maxParallel` | how many steps and checks may run at the same time; default 1, at most 16 |
 | `maxFiles` | quota for files and directories, at most 1,000,000 |
 
@@ -84,7 +84,7 @@ Sources are discovered and copied one after the other, before the first step. In
 | | `file.sha256` | digest of a file. With `recordActual: true`, a mismatch puts the actual digest into the report. Leave it off for sensitive files with few possible contents, because those can be guessed from a digest. |
 | | `http.status` | status code of a GET; redirects are not followed |
 | | `http.json` | value at a JSON Pointer (RFC 6901), compared in canonical form |
-| | `sql.query` | single result of a read-only query in PostgreSQL, compared as text |
+| | `sql.query` | result of a read-only query in PostgreSQL, compared as text |
 | | `mysql.query` | the same for MySQL and MariaDB |
 | | `container.check` | output of a program in a service, compared as text |
 
@@ -138,7 +138,7 @@ The plan is untrusted input to the host policy. What it needs outside its own wo
 |---|---|
 | `--allow-source-root DIR` | reading sources below this directory |
 | `--allow-endpoint URL` | connecting to this S3 endpoint |
-| `--credential NAME=FILE` | passing this secret to source adapters |
+| `--credential NAME=FILE` | passing this secret to sources, and to steps of plugins that ask for it in the plan |
 | `--dedicated-host` | starting containers; asserts that the host is set aside for recovery tests |
 | `--max-bytes` | not an approval but a limit: a plan with a larger `maxBytes` is refused |
 | `--trust-image IMAGE` | starting this image, by the exact digest in the plan |

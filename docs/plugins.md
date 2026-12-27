@@ -39,7 +39,7 @@ The manifest is a JSON file next to the program. The [schema](https://github.com
 
 - `name` should start with a prefix of your own, as in `example.text-contains`. Names of built-in adapters are refused.
 - `executable` is one file in the same folder. After every build, `thawtest plugin seal manifest.json` writes its digest into `executableSha256`.
-- `protocolVersions` lists what the program speaks. Thawtest uses the newest version that both know.
+- `protocolVersions` lists what the program speaks. Thawtest and the plugin must use the newest version that both know.
 - `idempotent` is recorded and has no effect: Thawtest never repeats an operation by itself.
 - `configSchema` describes the settings in a plan. Mark settings that name something with `x-thawtest-role`:
 
@@ -84,7 +84,7 @@ A process serves one operation and then ends:
 
 | Kind | Methods | Result |
 |---|---|---|
-| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator`, `consistencyGroup` and `parts`. With `target`, choose the newest one that is not after this time. |
+| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator`, `consistencyGroup` and, with protocol 2, `parts`. With `target`, choose the newest one that is not after this time. |
 | | `source.fetch` | the file `destination` |
 | environment | `environment.prepare` | `path` of a new, empty folder |
 | | `environment.inspect` | `ownership`: `absent`, `proven` or `unproven` |
@@ -113,7 +113,7 @@ With protocol 2 and the permission `executionScoped`, a step or check can send r
 
 `stdin` of `runtime.exec` names one thing, which Thawtest passes on, so a dump of any size works: `artifact` (a source in the settings), `file` (in the workspace), `output` (below the output folder) or `text`. `gzip` decompresses it. `stdout`, `request` and `response` are Base64. An answer has at most 512 KiB.
 
-Services have the isolation, limits and cleanup of the [environment](applications.md). Requests may overlap; each needs its own `id`.
+Services have the isolation, limits and cleanup of the [environment](applications.md). Requests may overlap, up to 64 at the same time; each needs its own `id`.
 
 ### Protocol 1
 
@@ -132,7 +132,7 @@ thawtest plugin install manifest.json --approve
 thawtest plugin remove example.text-contains
 ```
 
-`plugin test` starts the program and tries correct and wrong messages in every protocol version that it lists, and with a sample config the operation itself. `--backup` supplies a backup for a step, and `--credential NAME=FILE` a secret. For a plugin with `executionScoped` the containers are simulated: every program succeeds and prints nothing. Test the rest with a real plan.
+`plugin test` starts the program and tries correct and wrong messages, and with a sample config the operation itself, in every protocol version that it lists. `--backup` supplies a backup for a step, and `--credential NAME=FILE` a secret. For a plugin with `executionScoped` the containers are simulated: every program succeeds and prints nothing. Test the rest with a real plan.
 
 To update an installed plugin, remove it first. Plans that are registered for schedules have to be registered again.
 

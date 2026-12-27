@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"syscall"
 
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
@@ -36,10 +37,10 @@ func (s *trialSpace) Open(path string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	return root.Open(path)
+	return regular(root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0))
 }
 
-func (s *trialSpace) OpenArtifact(string) (*os.File, error)         { return os.Open(s.trial.Artifact) }
+func (s *trialSpace) OpenArtifact(string) (*os.File, error)         { return openHost(s.trial.Artifact) }
 func (s *trialSpace) Stat(string) (fs.FileInfo, error)              { return nil, fs.ErrNotExist }
 func (s *trialSpace) Create(string) (io.WriteCloser, error)         { return nil, fs.ErrPermission }
 func (s *trialSpace) Mkdir(string) error                            { return fs.ErrPermission }

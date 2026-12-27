@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/edgar4/thawtest/internal/planner"
 	"github.com/edgar4/thawtest/internal/rooted"
@@ -28,6 +29,7 @@ type host struct {
 	images    []string
 	sources   []string
 	output    string
+	denied    atomic.Pointer[spec.Error]
 }
 
 func (p *installed) host(w sdk.Workspace, cfg json.RawMessage, output string) (*host, error) {
@@ -38,7 +40,7 @@ func (p *installed) host(w sdk.Workspace, cfg json.RawMessage, output string) (*
 	if !ok {
 		return nil, spec.NewError(spec.CodeCapabilityUnavailable, "this environment cannot run programs")
 	}
-	return &host{p, rt, w, planner.Properties(cfg, p.desc.ImageRefs), planner.Properties(cfg, p.desc.SourceRefs), output}, nil
+	return &host{p: p, runtime: rt, workspace: w, images: planner.Properties(cfg, p.desc.ImageRefs), sources: planner.Properties(cfg, p.desc.SourceRefs), output: output}, nil
 }
 
 const (
@@ -59,6 +61,9 @@ func (h *host) answer(ctx context.Context, m *plugin.Message) plugin.Message {
 	e := &plugin.Error{Code: codeHost, Message: "the operation failed", Data: &plugin.ErrorData{Code: spec.CodeAdapterError}}
 	if s, ok := errors.AsType[*spec.Error](err); ok {
 		e.Message, e.Data.Code = s.Message, s.Code
+		if s.Code == spec.CodePolicyDenied {
+			h.denied.Store(s)
+		}
 	} else if errors.Is(err, context.DeadlineExceeded) {
 		e.Data.Code = spec.CodeTimeout
 	} else if ctx.Err() != nil {
@@ -121,6 +126,12 @@ func (h *host) do(ctx context.Context, m *plugin.Message) (any, error) {
 			req.Stdin = in
 		}
 		r, err := h.runtime.Exec(ctx, req)
+		if err == nil && req.Stdin != nil {
+			// The end of a compressed input proves that it is intact.
+			if _, err := io.Copy(io.Discard, req.Stdin); err != nil {
+				return nil, spec.NewError(spec.CodeIntegrityMismatch, "the input cannot be read completely")
+			}
+		}
 		return plugin.ExecResult{ExitCode: r.ExitCode, Stdout: append([]byte{}, r.Stdout...)}, err
 	case plugin.MethodExchange:
 		var p plugin.ExchangeParams

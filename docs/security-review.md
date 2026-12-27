@@ -23,7 +23,7 @@ An internal review of the whole code against the [threat model](https://github.c
 | Egress from an application | internal network, proven from inside before the workload starts | `TestUnprovenIsolationStartsNothing`, `TestApplicationCannotReachAnythingOutside` |
 | Unapproved images or hosts | digests, `--trust-image`, `--dedicated-host`, local engine only | `TestApplicationRefusals`, `TestEnginesOnOtherMachinesAreRefused` |
 | Writes through a SQL check | one query inside `COPY (…)`, read-only role and transaction | `TestSQLCannotLeaveItsReadOnlyQuery`, `TestSQLQuery` |
-| Command injection or a false result in a rehearsal | names and paths of a fixed set of characters, no shell on this side, strict host keys; reports are checked against the request | `TestAddressesOfMachines`, `TestRehearsalNeverPassesWithoutProof`, `TestRehearsalOverSSH` |
+| Command injection or a false result in a rehearsal | names and paths of a fixed set of characters, no shell on this side, strict host keys; reports are checked against the request; a forced command for the SSH key | `TestAddressesOfMachines`, `TestForcedCommandForRehearsals`, `TestRehearsalNeverPassesWithoutProof`, `TestRehearsalOverSSH` |
 | Changed or misbehaving plugins | pinned digests, strict framing, process groups or job objects | `TestInstalledPluginsMustStayUnchanged`, `TestMisbehavior`, `TestNoProcessSurvives` |
 | A plugin that asks for more than the plan approves | requests are checked against the manifest, the approved images and the settings; no Docker access is handed over | `TestRuntimeOfAPlugin` |
 | Secrets in logs and reports | fixed messages | `TestNothingSensitiveIsRecorded`, `TestAdapterCrashAndRawErrorsStayInside` |

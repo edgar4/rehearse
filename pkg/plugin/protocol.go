@@ -216,6 +216,7 @@ type Point struct {
 	Locator          string     `json:"locator,omitempty"`
 	ConsistencyGroup string     `json:"consistencyGroup,omitempty"`
 	// Parts are the backups and logs that lead to this point, oldest first.
+	// Only protocol 2 has them; Serve leaves them out for an older one.
 	Parts []Part `json:"parts,omitempty"`
 }
 

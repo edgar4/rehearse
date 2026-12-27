@@ -17,6 +17,7 @@ import (
 	"github.com/edgar4/thawtest/internal/registry"
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var (
@@ -37,7 +38,8 @@ type Plan struct {
 	Warnings     []string
 	Images       []string // container images that must be trusted
 	// Target replaces the recovery point that the plan states.
-	Target *time.Time
+	Target  *time.Time
+	undated error // why no recovery point is possible
 	// DedicatedHost tells whether the operator must set this machine aside.
 	DedicatedHost bool
 
@@ -57,6 +59,15 @@ type Task struct {
 
 // Adapter returns a resolved adapter by name.
 func (p *Plan) Adapter(name string) sdk.Adapter { return p.resolved[name] }
+
+// Aim replaces the recovery point of the plan, unless target is nil.
+func (p *Plan) Aim(target *time.Time) error {
+	if target != nil && p.undated != nil {
+		return p.undated
+	}
+	p.Target = target
+	return nil
+}
 
 func fail(code spec.Code, task, format string, args ...any) error {
 	return &spec.Error{Code: code, Message: fmt.Sprintf(format, args...), Stage: "validate", TaskID: task}
@@ -86,8 +97,9 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 			return nil, err
 		}
 		if d.PointTimeKey != "" && property(src.Config, d.PointTimeKey) == "" {
+			p.undated = fail(spec.CodeConfigInvalid, src.ID, "source %q needs %s, because a recovery point was requested", src.ID, d.PointTimeKey)
 			if s.RecoveryPoint != nil {
-				return nil, fail(spec.CodeConfigInvalid, src.ID, "source %q needs %s, because the plan has a recoveryPoint", src.ID, d.PointTimeKey)
+				return nil, p.undated
 			}
 			if s.Objectives != nil && s.Objectives.RPO > 0 {
 				p.warn("source %q has no %s, so the age of the backup is unknown and the rpo objective cannot pass", src.ID, d.PointTimeKey)
@@ -224,11 +236,22 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 		return sdk.Descriptor{}, located(err)
 	}
 	d := a.Describe()
+	if p.Recovery.APIVersion == spec.APIVersionV1Alpha1 {
+		if err := schemas.ValidateReleasedConfig(name, *cfg); err != nil {
+			return d, fail(spec.CodeConfigInvalid, id, "%s: config: %s; settings that are newer than %s need %s", id, err, spec.APIVersionV1Alpha1, spec.APIVersion)
+		}
+	}
 	normalized, err := config.NormalizeConfig(d.ConfigSchema, *cfg)
 	if err != nil {
 		return d, located(err)
 	}
 	*cfg = normalized
+	// Nothing could be approved or checked in a list or an object.
+	for _, key := range slices.Concat(d.HostPaths, d.SourceRefs, d.WorkspacePaths, d.EndpointKeys, d.CredentialKeys, d.ImageRefs) {
+		if !textOrAbsent(normalized, key) {
+			return d, fail(spec.CodeConfigInvalid, id, "%s: config %s must be text", id, key)
+		}
+	}
 	for _, key := range d.SourceRefs {
 		if ref := property(normalized, key); ref != "" && !sources[ref] {
 			return d, fail(spec.CodeReferenceInvalid, id, "%s: config %s names the unknown source %q", id, key, ref)
@@ -243,6 +266,9 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 	}
 	for _, key := range d.ImageRefs {
 		image := property(normalized, key)
+		if image == "" && absent(normalized, key) {
+			continue
+		}
 		if !pinnedImage.MatchString(image) {
 			return d, fail(spec.CodeConfigInvalid, id, "config %s must name an image by digest, as name@sha256:...", key)
 		}
@@ -268,6 +294,17 @@ func property(cfg json.RawMessage, key string) string {
 		return ""
 	}
 	return s
+}
+
+func absent(cfg json.RawMessage, key string) bool {
+	var m map[string]any
+	return json.Unmarshal(cfg, &m) == nil && m[key] == nil
+}
+
+func textOrAbsent(cfg json.RawMessage, key string) bool {
+	var m map[string]json.RawMessage
+	var s *string
+	return json.Unmarshal(cfg, &m) == nil && (m[key] == nil || json.Unmarshal(m[key], &s) == nil)
 }
 
 // Properties returns the text values of these config properties.

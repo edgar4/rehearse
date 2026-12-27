@@ -13,6 +13,7 @@ import (
 
 	"github.com/edgar4/thawtest/internal/journal"
 	"github.com/edgar4/thawtest/pkg/spec"
+	"github.com/edgar4/thawtest/schemas"
 )
 
 var rehearsalID = regexp.MustCompile(`^rehearsal-[a-z2-7]{26}$`)
@@ -32,13 +33,38 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 		return nil, nil, spec.NewError(spec.CodeReferenceInvalid, "there is no rehearsal with this ID")
 	}
 	var r spec.RehearsalReport
-	if err != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id {
+	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b, &r) {
 		return nil, nil, spec.NewError(spec.CodeJournalError, "the report of the rehearsal is damaged")
 	}
 	return b, &r, nil
 }
 
-// List returns all readable reports, the newest first.
+// validMembers checks the reports inside of a report, and that they belong
+// there.
+func validMembers(b []byte, r *spec.RehearsalReport) bool {
+	var raw struct {
+		Members []struct{ Report json.RawMessage }
+	}
+	if json.Unmarshal(b, &raw) != nil {
+		return false
+	}
+	for i, m := range r.Members {
+		if m.Report == nil {
+			if m.Status == spec.StatusPassed {
+				return false
+			}
+			continue
+		}
+		if schemas.Validate(schemas.Report, raw.Members[i].Report) != nil || m.Report.RunID != m.RunID || m.Report.PlanName != m.Plan || statuses[m.Report.Outcome] != m.Status ||
+			r.RecoveryTarget != nil && (m.Report.RecoveryTarget == nil || !m.Report.RecoveryTarget.Equal(*r.RecoveryTarget)) {
+			return false
+		}
+	}
+	return true
+}
+
+// List returns all readable reports without those of their members, the newest
+// first.
 func List(s *journal.Store) ([]*spec.RehearsalReport, error) {
 	names, err := s.FileNames("rehearsals")
 	if err != nil {
@@ -47,6 +73,9 @@ func List(s *journal.Store) ([]*spec.RehearsalReport, error) {
 	out := []*spec.RehearsalReport{}
 	for _, name := range names {
 		if _, r, err := Read(s, strings.TrimSuffix(name, ".json")); err == nil {
+			for i := range r.Members {
+				r.Members[i].Report = nil
+			}
 			out = append(out, r)
 		}
 	}

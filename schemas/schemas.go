@@ -57,6 +57,31 @@ func Validate(name string, document []byte) error {
 	return ValidateWith(raw, document)
 }
 
+var releasedConfigs = sync.OnceValues(func() (out map[string]struct{ ConfigSchema json.RawMessage }, err error) {
+	b, err := Bytes("v1alpha1/builtin-configs.json")
+	if err != nil {
+		return nil, err
+	}
+	return out, json.Unmarshal(b, &out)
+})
+
+// ValidateReleasedConfig checks the config of an adapter in a v1alpha1 plan. An
+// adapter that came later, or from a plugin, has no fixed schema.
+func ValidateReleasedConfig(adapter string, config []byte) error {
+	released, err := releasedConfigs()
+	if err != nil {
+		return err
+	}
+	a, ok := released[adapter]
+	if !ok {
+		return nil
+	}
+	if len(config) == 0 {
+		config = []byte("{}")
+	}
+	return ValidateWith(a.ConfigSchema, config)
+}
+
 // ValidateWith checks a JSON document against the given schema.
 func ValidateWith(schema, document []byte) error {
 	s, err := compile(schema)
@@ -174,4 +199,16 @@ func jsonText(v any) string {
 func CheckSchema(schema []byte) error {
 	_, err := compile(schema)
 	return err
+}
+
+// ValidateReport checks the report of a run against the version that it names.
+func ValidateReport(document []byte) error {
+	var r struct{ SchemaVersion string }
+	if err := json.Unmarshal(document, &r); err != nil {
+		return err
+	}
+	if r.SchemaVersion == "1alpha1" {
+		return Validate(ReportV1Alpha1, document)
+	}
+	return Validate(Report, document)
 }

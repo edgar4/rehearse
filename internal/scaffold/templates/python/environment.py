@@ -11,11 +11,17 @@ def prepare(params):
     """Creates a new, empty and private folder. The mark with the token comes
     first and goes last, so that an interrupted run can always be recognized."""
     folder, mark = places(params)
+    if os.path.lexists(folder):
+        raise Failure("UNSAFE_PATH", "the folder already exists")
     with open(os.open(mark, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
         f.write(params["token"])
         f.flush()
         os.fsync(f.fileno())
-    os.mkdir(folder, 0o700)
+    try:
+        os.mkdir(folder, 0o700)
+    except OSError:
+        os.remove(mark)  # Whatever is there is not ours.
+        raise
     return {"path": folder}
 
 

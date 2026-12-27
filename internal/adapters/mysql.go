@@ -13,8 +13,9 @@ import (
 )
 
 // mysqlClient runs the client of MySQL or of MariaDB, which have different
-// names, with the arguments that follow.
-var mysqlClient = []string{"sh", "-c", `c=$(command -v mariadb || command -v mysql) && exec "$c" "$@"`, "sh", "--no-defaults", "--protocol=socket"}
+// names, with the arguments that follow. In binary mode, it does not take a
+// part of a dump for a command to itself, such as \q.
+var mysqlClient = []string{"sh", "-c", `c=$(command -v mariadb || command -v mysql) && exec "$c" "$@"`, "sh", "--no-defaults", "--protocol=socket", "--binary-mode"}
 
 // MySQLRestore starts an empty MySQL or MariaDB server and loads a dump.
 type MySQLRestore struct{}
@@ -110,8 +111,8 @@ func (MySQLQuery) Verify(ctx context.Context, req sdk.CheckRequest) error {
 		return err
 	}
 	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, MaxOutput: maxSQLResult,
-		Command: append(mysqlClient, "--user="+reader, "--database="+cfg.Database, "--batch", "--raw", "--skip-column-names", "--execute="+cfg.Query)})
-	return compare(res, err, cfg.Expected, "the query failed")
+		Command: append(mysqlClient, "--user="+reader, "--database="+cfg.Database, "--batch", "--skip-column-names", "--execute="+cfg.Query)})
+	return compareRows(res, err, cfg.Expected)
 }
 
 // compare expects success and exactly this output, apart from a final newline.

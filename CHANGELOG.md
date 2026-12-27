@@ -2,7 +2,7 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.3 (2026-12-27)
 
 ### Added
 
@@ -30,9 +30,21 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 
 - Reports have the version `1alpha2`.
 
+### Deprecated
+
+- Plans with `thawtest/v1alpha1`, plugin protocol 1 and manifests with version 1. They keep working until at least 0.3.0; see the [deprecation policy](docs/compatibility.md#deprecation).
+
 ### Fixed
 
 - `serve` creates the access token file before it prints its location.
+- A plan with `sql.query` and an empty `expected` no longer passes if the query finds no row.
+- A dump is read to its end, so damage after the part that a program uses is noticed.
+- Settings of plugins with a special role must be text. A list of endpoints was not checked against the approved ones.
+- `plugin seal` refuses links and replaces the manifest as a whole.
+- Reports in the state folder are checked completely when they are read, so a damaged one never counts as passed.
+- A plan with very many failed optional checks gets its report.
+- A clock that is changed during a run no longer changes the recovery time.
+- `plugin test` ends if a plugin does not answer or does not stop.
 - A run also cleans up if nobody reads its output any more, for example after `thawtest run | head`.
 
 ## 0.1.0-alpha.2 (2026-12-27)

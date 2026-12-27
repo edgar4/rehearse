@@ -67,6 +67,9 @@ func (c *cli) rehearse(args []string) error {
 		if err != nil {
 			return err
 		}
+		if _, err := rehearsal.Target(def, target, time.Now()); err != nil {
+			return err
+		}
 		for _, m := range order {
 			after := ""
 			if len(m.DependsOn) > 0 {

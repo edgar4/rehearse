@@ -5,6 +5,7 @@ package adapters
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,8 +68,8 @@ func TestChoiceOfAChain(t *testing.T) {
 		"exactly a backup":     {at(10), "f1 w1", 10, true},
 		"between two logs":     {at(13), "f1 w1 w2", 13, true},
 		"exactly a log":        {at(15), "f1 w1 w2", 15, true},
-		"backup without a log": {at(35), "f1 i1", 20, false},
-		"after the last log":   {at(50), "f1 i1 i2 w4", 45, false},
+		"backup without a log": {at(35), "f1 i1", 20, true},
+		"after the last log":   {at(50), "f1 i1 i2 w4", 45, true},
 		"in the last log":      {at(44), "f1 i1 i2 w4", 44, true},
 	} {
 		c, _, err := choose(&spec.BackupCatalog{Backups: entries}, tt.target)
@@ -121,12 +124,18 @@ func TestCatalogsAreChecked(t *testing.T) {
 	log := entry("w", "log", "", 1)
 	log.FirstLog = "w"
 	for name, text := range map[string]string{
-		"not JSON": `{`, "duplicate key": `{"version":"1","version":"1","backups":[]}`, "empty": `{"version":"1","backups":[]}`, "other version": strings.Replace(string(encode(t, entry("a", "full", "", 1))), `"1"`, `"2"`, 1),
+		"not JSON": `{`, "duplicate key": `{"version":"1","version":"1","backups":[]}`, "empty": `{"version":"1","backups":[]}`,
 		"full with parent": string(encode(t, full)), "log with a first log": string(encode(t, log)), "incremental without parent": string(encode(t, entry("a", "incremental", "", 1))),
 	} {
 		if _, err := readCatalog(strings.NewReader(text)); spec.CodeOf(err) != spec.CodeAdapterError {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	if _, err := readCatalog(strings.NewReader(`{"version":"2","more":{}}`)); spec.CodeOf(err) != spec.CodeVersionUnsupported {
+		t.Errorf("a newer version: %v", err)
+	}
+	if _, err := readCatalog(strings.NewReader(`{"version":"1","backups":[],"/srv/secret/backup":1}`)); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("the error shows the catalog: %v", err)
 	}
 }
 
@@ -158,7 +167,7 @@ func TestChainSources(t *testing.T) {
 	}
 	put("catalog.json", encode(t, entry("base", "full", "w1", 1), entry("w1", "log", "", 2), entry("w2", "log", "w1", 9)))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/backups/daily/"))))
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/backups/daily//"))))
 		if err != nil {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -172,7 +181,7 @@ func TestChainSources(t *testing.T) {
 		config string
 	}{
 		"filesystem": {FilesystemChain{}, `{"catalog": ` + string(path) + `}`},
-		"s3":         {S3Chain{}, `{"endpoint": "` + srv.URL + `", "region": "us-east-1", "bucket": "backups", "catalog": "daily/catalog.json", "credential": "k"}`},
+		"s3":         {S3Chain{}, `{"endpoint": "` + srv.URL + `", "region": "us-east-1", "bucket": "backups", "catalog": "daily//catalog.json", "credential": "k"}`},
 	} {
 		secret := func(string) ([]byte, error) { return []byte(`{"accessKeyId":"a","secretAccessKey":"b"}`), nil }
 		for _, id := range []string{"base", "w1", "w2"} {
@@ -326,13 +335,33 @@ func dumpdir(name, list string, files ...tar.Header) []byte {
 	return b.Bytes()
 }
 
+// dumpdirs has the list as content, as in the old format of GNU tar.
+func dumpdirs(name, list string) []byte {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	tw.WriteHeader(&tar.Header{Typeflag: 'D', Name: name, Mode: 0o700, Size: int64(len(list)), Format: tar.FormatGNU})
+	io.WriteString(tw, list)
+	tw.Close()
+	return b.Bytes()
+}
+
 func TestIncrementalArchivesAreNotTrusted(t *testing.T) {
+	var twins bytes.Buffer
+	tw := tar.NewWriter(&twins)
+	for name, list := range map[string]string{"./": "Db\x00Dc\x00Ra\x00Tb\x00Ra\x00Tc\x00\x00", "b/": "Nf\x00\x00", "c/": "Nf\x00\x00"} {
+		tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name, Mode: 0o700, PAXRecords: map[string]string{"GNU.dumpdir": list}})
+	}
+	tw.Close()
+	if _, err := restoreLayers(t, dumpdir("./a/", "Yf\x00\x00", tar.Header{Typeflag: tar.TypeReg, Name: "a/f", Mode: 0o600}), twins.Bytes()); err == nil || !strings.Contains(err.Error(), "same origin") {
+		t.Errorf("two files with one origin: %v", err)
+	}
 	file := tar.Header{Typeflag: tar.TypeReg, Name: "a", Mode: 0o600}
 	link := tar.Header{Typeflag: tar.TypeSymlink, Name: "a", Linkname: "/etc"}
 	for name, tt := range map[string]struct {
 		b    []byte
 		want spec.Code
 	}{
+		"absolute folder":     {dumpdir("/x/", "\x00"), spec.CodeUnsafePath},
 		"folder outside":      {dumpdir("../x/", "\x00"), spec.CodeUnsafePath},
 		"name with a slash":   {dumpdir("./", "Y../a\x00\x00"), spec.CodeUnsafePath},
 		"parent as a name":    {dumpdir("./", "Y..\x00\x00", tar.Header{Typeflag: tar.TypeReg, Name: "..", Mode: 0o600}), spec.CodeUnsafePath},
@@ -355,6 +384,8 @@ type scripted struct {
 	fakeRuntime
 	exits  []int
 	output string
+	// timeline is the one that the server followed.
+	timeline string
 }
 
 func (s *scripted) Exec(ctx context.Context, r sdk.ExecRequest) (sdk.ExecResult, error) {
@@ -364,6 +395,9 @@ func (s *scripted) Exec(ctx context.Context, r sdk.ExecRequest) (sdk.ExecResult,
 	}
 	if r.Command[0] == "psql" {
 		res.Stdout = []byte(s.output)
+		if strings.Contains(r.Command[len(r.Command)-1], ".history") {
+			res.Stdout = []byte(cmp.Or(s.timeline, "00000001"))
+		}
 	}
 	return res, err
 }
@@ -376,8 +410,9 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		{ID: "f", Type: "full", FirstLog: "1", Path: "f"}, {ID: "i", Type: "incremental", Parent: "f", FirstLog: "1", Path: "i"},
 		{ID: "1", Type: "log", Path: log + "1"}, {ID: "2", Type: "log", Parent: "1", Path: log + "2"},
 	} {
-		e.RecoveredAt, e.SHA256, e.SizeBytes = *at(i + 1), sum([]byte(e.Path)), int64(len(e.Path))
-		if err := os.WriteFile(filepath.Join(dir, e.Path), []byte(e.Path), 0o600); err != nil {
+		content := files(tar.Header{Typeflag: tar.TypeReg, Name: "PG_VERSION"})
+		e.RecoveredAt, e.SHA256, e.SizeBytes = *at(i + 1), sum(content), int64(len(content))
+		if err := os.WriteFile(filepath.Join(dir, e.Path), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		entries = append(entries, e)
@@ -387,7 +422,8 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 	}
 	path, _ := json.Marshal(filepath.Join(dir, "catalog.json"))
 	stopped := at(4).Add(-time.Second)
-	// The commands: unpack twice, examine, combine, examine, logs, configure, start.
+	// The commands: unpack twice, examine, verify twice, combine, examine, logs,
+	// configure, start.
 	for name, tt := range map[string]struct {
 		target   *time.Time
 		exits    []int
@@ -395,19 +431,22 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		want     spec.Code
 		commands int
 	}{
-		"complete":                  {nil, nil, "00000000000000A2", "", 10},
-		"stopped at the target":     {&stopped, nil, "", "", 9},
-		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 12},
-		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 11},
-		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 9},
+		"complete":                  {nil, nil, "00000000000000A2", "", 13},
+		"stopped at the target":     {&stopped, nil, "", "", 12},
+		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 15},
+		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 14},
+		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 12},
+		"backup is not complete":    {nil, []int{0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 5},
+		"last segment is damaged":   {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A2", spec.CodeIntegrityMismatch, 12},
+		"ends in the backup itself": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A3", "", 13},
 		"broken archive":            {nil, []int{0, 2}, "", spec.CodeIntegrityMismatch, 2},
 		"other version":             {nil, []int{0, 0, 12}, "", spec.CodeConfigInvalid, 3},
 		"tablespaces":               {nil, []int{0, 0, 13}, "", spec.CodeCapabilityUnavailable, 3},
-		"no pg_combinebackup":       {nil, []int{0, 0, 0, 14}, "", spec.CodeCapabilityUnavailable, 4},
-		"broken log":                {nil, []int{0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 6},
-		"log does not go far":       {nil, []int{0, 0, 0, 0, 0, 0, 0, 16}, "", spec.CodeIntegrityMismatch, 8},
-		"server does not start":     {nil, []int{0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 8},
-		"user is no superuser here": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 2}, "", spec.CodeAdapterError, 9},
+		"no pg_combinebackup":       {nil, []int{0, 0, 0, 0, 0, 14}, "", spec.CodeCapabilityUnavailable, 6},
+		"broken log":                {nil, []int{0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 8},
+		"log does not go far":       {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 16}, "", spec.CodeIntegrityMismatch, 10},
+		"server does not start":     {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 10},
+		"user is no superuser here": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}, "", spec.CodeAdapterError, 11},
 	} {
 		w, _, err := fetched(t, FilesystemChain{}, `{"catalog": `+string(path)+`}`, tt.target, nil)
 		if err != nil {
@@ -417,6 +456,139 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		err = PostgresRecover{}.Run(context.Background(), sdk.StepRequest{Workspace: rt, Config: json.RawMessage(`{"image": "x", "service": "db", "source": "backup", "user": "postgres", "storageBytes": 1, "storage": "disk"}`)})
 		if spec.CodeOf(err) != tt.want || len(rt.commands) != tt.commands {
 			t.Errorf("%s: %v after %d commands", name, err, len(rt.commands))
+		}
+		if tt.want == "" {
+			rt := &scripted{fakeRuntime: fakeRuntime{Workspace: w}, exits: tt.exits, output: tt.reached, timeline: "00000002"}
+			if err := (PostgresRecover{}).Run(context.Background(), sdk.StepRequest{Workspace: rt, Config: json.RawMessage(`{"image": "x", "service": "db", "source": "backup", "user": "postgres", "storageBytes": 1, "storage": "disk"}`)}); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+				t.Errorf("%s, on another timeline: %v", name, err)
+			}
+		}
+	}
+}
+
+func TestAbandonedTimeline(t *testing.T) {
+	part := func(name string, minute int) chainPart {
+		return chainPart{File: "0001/" + name, PointPart: spec.PointPart{RecoveredAt: *at(minute)}}
+	}
+	logs := []chainPart{part("0000000100000000000000A2", 5), part("00000002.history", 5), part("0000000200000000000000A2", 4)}
+	if _, _, err := lastSegment(logs); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+		t.Errorf("the old timeline has newer changes: %v", err)
+	}
+	logs[2].RecoveredAt = *at(6)
+	if _, _, err := lastSegment(logs); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestNamesOfLogs(t *testing.T) {
+	const a, b = "0000000100000000000000A1", "0000000200000000000000A2"
+	for names, want := range map[string]string{
+		// The old primary went on after the failover.
+		a + " " + a[:22] + "A9 00000002.history " + b:                                                "error",
+		a + " " + a[:22] + "A9 00000002.history " + b + " 00000003.history 0000000300000000000000B0": "error",
+		// Both have the segment in which the primary changed.
+		a + " " + a[:23] + "2 00000002.history " + b: "00000000000000A2", a + " 00000002.history": "00000000000000A1",
+		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",
+		"": "", a + " 00000002.history " + b: "00000000000000A2", b: "00000000000000A2",
+		a + " " + b: "error", a + ".partial": "error", "log-" + a: "error", a + ".zst": "error",
+		a + " " + a + ".gz": "error", "00000002.history": "error", a + ".00000028.backup": "error",
+	} {
+		var logs []chainPart
+		for _, name := range strings.Fields(names) {
+			logs = append(logs, chainPart{File: "0001/" + name})
+		}
+		timeline, got, err := lastSegment(logs)
+		if err != nil {
+			got = "error"
+		} else if newest := strings.Contains(names, "00000002"); newest != (timeline == "00000002") {
+			t.Errorf("%q: timeline %q", names, timeline)
+		}
+		if got != want {
+			t.Errorf("%q: %q, %v", names, got, err)
+		}
+	}
+}
+
+func TestStepsCannotShareADestination(t *testing.T) {
+	_, w := space(t, 1<<20, 1000)
+	for i := range 50 {
+		var made atomic.Int32
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if newFolder(w, fmt.Sprintf("out/%d", i)) == nil {
+					made.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if made.Load() != 1 {
+			t.Fatalf("%d steps have the same destination", made.Load())
+		}
+	}
+}
+
+func TestListsOfNamesAreLimited(t *testing.T) {
+	_, w := space(t, 1<<20, 10)
+	if _, err := extractLayer(bytes.NewReader(dumpdirs("./", strings.Repeat("Na\x00", 1000))), w, "out", map[string]string{}); err != nil {
+		t.Errorf("a list: %v", err)
+	}
+	if _, err := extractLayer(bytes.NewReader(dumpdirs("./", strings.Repeat("Na\x00", maxListed+1))), w, "out", map[string]string{}); spec.CodeOf(err) != spec.CodeLimitExceeded {
+		t.Errorf("an endless list: %v", err)
+	}
+}
+
+func TestFormerNamesOfFoldersAreLimited(t *testing.T) {
+	long := strings.Repeat("n/", 1000)
+	var l layer
+	for range 100 {
+		l.renamed = append(l.renamed, [2]string{"a/" + long + "x", "a"})
+	}
+	if name, err := l.before("a/"); err == nil {
+		t.Errorf("a name of %d bytes", len(name))
+	}
+	l.renamed = [][2]string{{"a", "b"}, {"b/c", "d"}}
+	for folder, want := range map[string]string{"": "", "d/e/": "a/c/e/", "bb/": "bb/", "b/": "a/"} {
+		if got, err := l.before(folder); got != want || err != nil {
+			t.Errorf("%q was %q, %v", folder, got, err)
+		}
+	}
+}
+
+func files(all ...tar.Header) []byte {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	for _, h := range all {
+		h.Mode = 0o600
+		tw.WriteHeader(&h)
+	}
+	tw.Close()
+	return b.Bytes()
+}
+
+func TestPhysicalBackupsAreNotTrusted(t *testing.T) {
+	file := tar.Header{Typeflag: tar.TypeReg, Name: "./base/1"}
+	var out bytes.Buffer
+	if err := copyBackup(&out, bytes.NewReader(files(tar.Header{Typeflag: tar.TypeDir, Name: "./"}, tar.Header{Typeflag: tar.TypeDir, Name: "./base/"}, file))); err != nil {
+		t.Error(err)
+	}
+	if h, err := tar.NewReader(&out).Next(); err != nil || h.Name != "base" && h.Name != "base/" || h.Typeflag != tar.TypeDir {
+		t.Errorf("%+v, %v", h, err)
+	}
+	for name, tt := range map[string]struct {
+		archive []byte
+		want    spec.Code
+	}{
+		"link":       {files(tar.Header{Typeflag: tar.TypeSymlink, Name: "base", Linkname: "/etc"}), spec.CodeUnsafePath},
+		"hard link":  {files(file, tar.Header{Typeflag: tar.TypeLink, Name: "x", Linkname: "base/1"}), spec.CodeUnsafePath},
+		"tablespace": {files(tar.Header{Typeflag: tar.TypeSymlink, Name: "./pg_tblspc/1", Linkname: "/data"}), spec.CodeCapabilityUnavailable},
+		"outside":    {files(tar.Header{Typeflag: tar.TypeReg, Name: "../x"}), spec.CodeUnsafePath},
+		"absolute":   {files(tar.Header{Typeflag: tar.TypeReg, Name: "/x"}), spec.CodeUnsafePath},
+		"twice":      {files(file, tar.Header{Typeflag: tar.TypeReg, Name: "base/1"}), spec.CodeUnsafePath},
+		"cut off":    {files(file, file)[:700], spec.CodeIntegrityMismatch},
+	} {
+		if err := copyBackup(io.Discard, bytes.NewReader(tt.archive)); spec.CodeOf(err) != tt.want {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

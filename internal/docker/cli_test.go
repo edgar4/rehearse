@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
 )
 
@@ -80,6 +81,69 @@ func TestEnginesOnOtherMachinesAreRefused(t *testing.T) {
 		fake(t, `case "$1" in context) echo '`+host+`' ;; *) echo 'id|29.0.0|linux' ;; esac`)
 		if _, _, err := Probe(context.Background()); spec.CodeOf(err) != want {
 			t.Errorf("%q: %v", host, err)
+		}
+	}
+}
+
+func TestARefusedServiceChangesNothing(t *testing.T) {
+	s := &space{services: map[string]bool{"db": true}}
+	for _, svc := range []sdk.Service{{Name: "app", Aliases: []string{"db"}}, {Name: "db"}, {Name: "app", Aliases: []string{"app"}}} {
+		if err := s.StartService(context.Background(), svc); spec.CodeOf(err) != spec.CodeConfigInvalid || len(s.services) != 1 || !s.services["db"] {
+			t.Errorf("%+v: %v, %v", svc, err, s.services)
+		}
+	}
+}
+
+func TestDiskOfAServiceIsMeasured(t *testing.T) {
+	svc := sdk.Service{Name: "db", Disk: []sdk.Scratch{{Target: "/data", Bytes: 10 << 10}}}
+	for script, want := range map[string]error{
+		`printf '10\t/data\n'`: nil,
+		`printf '11\t/data\n'`: errDiskFull,
+		`printf '4\t/data\n'; echo "du: /data/x: No such file or directory" >&2; exit 1`:                 nil,
+		`printf '4\t/data\n'; echo "du: cannot read directory '/data/y': Permission denied" >&2; exit 1`: spec.NewError(spec.CodeCapabilityUnavailable, ""),
+		`printf '4\t/data\n'; exit 1`: spec.NewError(spec.CodeCapabilityUnavailable, ""),
+		`exit 127`:                    spec.NewError(spec.CodeCapabilityUnavailable, ""),
+	} {
+		fake(t, script)
+		if err := (&space{}).measure(context.Background(), svc); spec.CodeOf(err) != spec.CodeOf(want) {
+			t.Errorf("%s: %v", script, err)
+		}
+	}
+}
+
+func TestLargeRequest(t *testing.T) {
+	fake(t, "sleep 0.1; head -c 300000 | wc -c")
+	s := &space{services: map[string]bool{"db": true}}
+	if out, err := s.Exchange(context.Background(), "db", 80, make([]byte, 300_000), 100); err != nil || strings.TrimSpace(string(out)) != "300000" {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+func TestIncompleteRequest(t *testing.T) {
+	s := &space{services: map[string]bool{"db": true}}
+	fake(t, "printf hello; sleep 0.2; wc -c")
+	if out, err := s.Exchange(context.Background(), "db", 80, make([]byte, 300_000), 100); err != nil || !strings.HasSuffix(string(out), "300000\n") {
+		t.Errorf("a service that speaks first: %q, %v", out, err)
+	}
+	fake(t, "head -c 10 > /dev/null; printf no")
+	if out, err := s.Exchange(context.Background(), "db", 80, make([]byte, 300_000), 100); err == nil {
+		t.Errorf("a part of the request was enough: %q", out)
+	}
+}
+
+type unlimited struct{ localWorkspace }
+
+func (unlimited) Reserve(int64) error { return nil }
+
+func TestServiceWithoutWatcherIsKilled(t *testing.T) {
+	for _, failing := range []string{"start -db", "exec*"} {
+		log := filepath.Join(t.TempDir(), "log")
+		fake(t, `echo "$*" >> `+log+`; case "$*" in image*) echo null ;; `+strings.Replace(failing, " ", "\\ ", 1)+`) exit 1 ;; esac`)
+		s := &space{services: map[string]bool{}, stopped: map[string]error{}, watched: context.Background(), localWorkspace: unlimited{}}
+		err := s.StartService(context.Background(), sdk.Service{Name: "db", Image: "x", Disk: []sdk.Scratch{{Target: "/data", Bytes: 1}}})
+		b, _ := os.ReadFile(log)
+		if err == nil || !strings.Contains(string(b), "start -db\n") || !strings.Contains(string(b), "kill -db\n") {
+			t.Errorf("%s: %v\n%s", failing, err, b)
 		}
 	}
 }

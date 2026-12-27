@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/edgar4/thawtest/pkg/sdk"
@@ -36,8 +37,8 @@ const (
 type chain struct {
 	Version     string    `json:"version"`
 	RecoveredAt time.Time `json:"recoveredAt"`
-	// Target is set if the last log goes on after this moment, so that the
-	// replay has to stop there.
+	// Target is where the replay of the logs has to stop. They can go on after
+	// it even if the catalog, which may be cautious, says otherwise.
 	Target *time.Time  `json:"target,omitempty"`
 	Parts  []chainPart `json:"parts"`
 }
@@ -64,8 +65,13 @@ func readCatalog(r io.Reader) (*spec.BackupCatalog, error) {
 	if !jsontext.Value(b).IsValid() {
 		return nil, badCatalog("it is not a JSON document")
 	}
-	if err := schemas.Validate(schemas.BackupCatalog, b); err != nil {
-		return nil, badCatalog("%s", err)
+	var made struct{ Version string }
+	if json.Unmarshal(b, &made) == nil && made.Version != "" && made.Version != "1" {
+		return nil, spec.NewError(spec.CodeVersionUnsupported, "the backup catalog has a version that this program does not know")
+	}
+	// The error of the schema can quote the catalog.
+	if schemas.Validate(schemas.BackupCatalog, b) != nil {
+		return nil, badCatalog("it does not match the schema of a catalog")
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, badCatalog("a time cannot be read")
@@ -112,7 +118,7 @@ func choose(c *spec.BackupCatalog, target *time.Time) (*chain, string, error) {
 		e = parent
 	}
 	slices.Reverse(entries)
-	out, group := &chain{Version: "1", RecoveredAt: last.RecoveredAt.UTC()}, last.ConsistencyGroup
+	out, group := &chain{Version: "1", RecoveredAt: last.RecoveredAt.UTC(), Target: target}, last.ConsistencyGroup
 	if last.FirstLog != "" {
 		log, ok := byID[last.FirstLog]
 		if !ok || log.Type != spec.BackupLog {
@@ -126,7 +132,7 @@ func choose(c *spec.BackupCatalog, target *time.Time) (*chain, string, error) {
 				out.RecoveredAt = log.RecoveredAt.UTC()
 			}
 			if target != nil && !log.RecoveredAt.Before(*target) {
-				out.RecoveredAt, out.Target = *target, target
+				out.RecoveredAt = *target
 				break
 			}
 		}
@@ -299,7 +305,7 @@ func (S3Chain) Fetch(ctx context.Context, req sdk.FetchRequest) error {
 		return err
 	}
 	return fetchChain(ctx, req, func(p string) (io.ReadCloser, error) {
-		c.Key = path.Join(path.Dir(c.Catalog), p)
+		c.Key = c.Catalog[:strings.LastIndex(c.Catalog, "/")+1] + p
 		res, err := c.request(ctx, http.MethodGet, req.Credential, s3Version{})
 		if err != nil {
 			return nil, err

@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -47,7 +50,12 @@ func main() {
 	in.Buffer(nil, 1<<21)
 	for in.Scan() {
 		var r message
-		json.Unmarshal(in.Bytes(), &r)
+		if json.Unmarshal(in.Bytes(), &r) != nil {
+			if m.Name == "bad.deaf" {
+				continue
+			}
+			return
+		}
 		p := r.Params
 		switch r.Method {
 		case "initialize":
@@ -60,6 +68,9 @@ func main() {
 				ok(r.ID, fmt.Sprintf(`{"protocolVersion":"1","name":%q,"kind":%q,"version":%q,"capabilities":["execution.scoped"],"idempotent":true}`, m.Name, m.Kind, m.Version))
 				continue
 			}
+			if m.Name == "bad.oldest" {
+				slices.Reverse(p.ProtocolVersions)
+			}
 			ok(r.ID, fmt.Sprintf(`{"protocolVersion":%q,"name":%q,"kind":%q,"version":%q,"capabilities":[],"idempotent":true}`, p.ProtocolVersions[0], m.Name, m.Kind, m.Version))
 		case "validate":
 			ok(r.ID, `{}`)
@@ -67,7 +78,15 @@ func main() {
 			ok(r.ID, `{"capabilities":[]}`)
 		case "source.discover":
 			if p.Config.Mode == "parts" {
-				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":5}]}`, p.Target, p.Config.Note))
+				size := 5
+				if p.Config.Note == "large" {
+					p.Config.Note, size = "log", 1<<53
+				}
+				made := "2026-01-01T00:00:00Z"
+				if p.Config.Note == "undated" {
+					p.Config.Note, made = "log", "0001-01-01T00:00:00Z"
+				}
+				ok(r.ID, fmt.Sprintf(`{"id":"target:%s","sizeBytes":5,"parts":[{"recoveredAt":%q,"id":"a","type":%q,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","sizeBytes":%d}]}`, p.Target, made, p.Config.Note, size))
 				continue
 			}
 			ok(r.ID, `{"id":"p1","sizeBytes":5,"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}`)
@@ -75,9 +94,19 @@ func main() {
 			ok(r.ID, `{}`)
 			return
 		case "cancel":
+		case "unknown.method":
+			say(`{"jsonrpc":"2.0","id":%q,"error":{"code":-32601,"message":"unknown"}}`, r.ID)
 		default:
 			misbehave(r)
 		}
+	}
+	if m.Name == "bad.lingering" {
+		os.Stdout.Close()
+		time.Sleep(5 * time.Minute)
+	}
+	if m.Name == "bad.stubborn" {
+		signal.Ignore(syscall.SIGTERM)
+		time.Sleep(5 * time.Minute)
 	}
 }
 
