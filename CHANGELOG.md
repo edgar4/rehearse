@@ -2,6 +2,12 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
+## Unreleased
+
+### Fixed
+
+- `serve` creates the access token file before it prints its location.
+
 ## 0.1.0-alpha.2 (2026-12-27)
 
 ### Changed

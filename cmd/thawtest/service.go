@@ -209,6 +209,9 @@ func (c *cli) service(name, listen string, args []string) error {
 	done := make(chan error, 2)
 	running := 0
 	if listen != "" {
+		if _, err := service.Token(e.Store); err != nil {
+			return err
+		}
 		l, err := service.Listen(listen)
 		if err != nil {
 			return err
