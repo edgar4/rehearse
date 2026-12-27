@@ -5,7 +5,7 @@ description: Schema, adapters, policies, objectives and approvals of a Thawtest 
 
 # Plan reference
 
-A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml).
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml), [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) and [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml), which has several data stores.
 
 `thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest and the execution order. Neither opens a source.
 
@@ -24,15 +24,26 @@ A plan is a declarative YAML or JSON document that is validated against a [JSON 
 | `scope` | `data` or `application`. An application plan needs at least one required check in the category `application`, such as `http.json`. |
 | `sources[]` | `id`, `adapter`, `config`. Resolved to immutable recovery points before anything is restored. |
 | `environment` | `data.local` (private directory) or `docker.isolated` (containers on an internal bridge network) |
-| `steps[]` | restore tasks; `dependsOn` forms a DAG that is executed in topological order; `timeout` defaults to 10m |
-| `checks[]` | assertions, run after all steps; `required: false` makes a check informational |
-| `objectives.rto` | upper bound for the time from acceptance of the run to the last required check |
+| `steps[]` | restore tasks; `dependsOn` names steps, or [checks as gates](#order-and-parallelism); `timeout` defaults to 10m |
+| `checks[]` | assertions, run after all steps unless `dependsOn` says otherwise; `required: false` makes a check informational |
+| `externalDependencies[]` | systems that the application needs and that the plan does not restore: `name`, and `step` if that step starts a stand-in. The report names them as limitations. |
+| `objectives.rto` | upper bound for the time from acceptance of the run until all steps and required checks have passed |
 | `objectives.rpo` | upper bound for the age of the oldest recovery point at acceptance |
 | `policies` | see below |
 | `cleanup.strategy` | always `always` |
 | `outputs` | `json` (default), `junit`. The JSON report is always written; `junit` adds a [JUnit file](results.md#reports). |
 
-Steps and checks run one at a time. `maxParallel` is accepted as an upper limit, but has no effect yet.
+### Order and parallelism
+
+Steps and checks form one directed acyclic graph.
+
+- A check without `dependsOn` runs after all steps.
+- A check with `dependsOn` can run earlier and be a **gate**: steps that depend on it start only if it passes. For example, do not start the application before a query has found the restored orders. If a gate fails, everything that depends on it is skipped, and the rest goes on.
+- Only required checks can be gates.
+- If a step fails, no further task starts. Tasks that are already running finish.
+- Up to `policies.maxParallel` tasks run at the same time (default 1, at most 16). They share the limits of this machine, so an RTO that was measured with another value is not comparable.
+
+Sources are discovered and copied one after the other, before the first step. In plans with `thawtest/v1alpha1`, checks cannot be gates and tasks run one at a time.
 
 ### Policies
 
@@ -43,7 +54,8 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 | `requiredCapabilities` | capabilities that the environment must provide; otherwise the plan is rejected |
 | `maxDuration` | deadline for the whole run, at most 24h |
 | `cleanupTimeout` | separate deadline for teardown; default 2m, at most 1h |
-| `maxBytes` | quota for fetched artifacts, restored files and their copies for containers together, enforced on every write. The operator can refuse larger values with `--max-bytes`. |
+| `maxBytes` | quota for fetched artifacts, restored files, their copies for containers, and database storage on disk together, enforced on every write. The operator can refuse larger values with `--max-bytes`. |
+| `maxParallel` | how many steps and checks may run at the same time; default 1, at most 16 |
 | `maxFiles` | quota for files and directories, at most 1,000,000 |
 
 | Environment | Capabilities |
@@ -61,12 +73,16 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 | | `s3` | one object, by key and optional `versionId` |
 | step | `archive.extract` | unpacks a `tar.gz` into `destination`, which must not exist |
 | | `postgres.restore` | restores a `custom`, `sql` or `sql.gz` dump in a single transaction |
-| | `container.start` | starts an image and waits until `port` accepts connections |
+| | `mysql.restore` | restores a `sql` or `sql.gz` dump into MySQL or MariaDB |
+| | `container.start` | starts an image and waits until `port` accepts connections, and `readyPath` answers |
+| | `container.exec` | runs a program in a service, with a backup or a file as its input |
 | check | `file.exists` | path exists with the type `regular` or `directory` |
 | | `file.sha256` | digest of a file. With `recordActual: true`, a mismatch puts the actual digest into the report. Leave it off for sensitive files with few possible contents, because those can be guessed from a digest. |
 | | `http.status` | status code of a GET; redirects are not followed |
 | | `http.json` | value at a JSON Pointer (RFC 6901), compared in canonical form |
-| | `sql.query` | single result of a read-only query, compared as text |
+| | `sql.query` | single result of a read-only query in PostgreSQL, compared as text |
+| | `mysql.query` | the same for MySQL and MariaDB |
+| | `container.check` | output of a program in a service, compared as text |
 
 `archive.extract` accepts regular files and directories only. Symlinks, hard links, devices, sparse files, absolute paths, `..` segments, duplicate names, names that collide on a case-insensitive file system, and names that are not portable to Windows end the run with `UNSAFE_PATH`. Ownership and permission bits are not restored.
 
@@ -81,7 +97,7 @@ The RPO needs the time of the data. Thawtest does not derive it from file timest
 - `recoveredAt` (RFC 3339) is the snapshot time, not the upload time.
 - `sha256` is optional. A mismatch is `INTEGRITY_MISMATCH`.
 - Without `recoveredAt`, a plan with an `rpo` ends as `inconclusive`.
-- With several sources, the RPO is only evaluated if their adapters report the same consistency group. The built-in sources do not report one.
+- `consistencyGroup` is an optional name that all backups of one coordinated snapshot share. With several sources, the RPO is only evaluated if all of them state the same one.
 
 A source that changes between discovery and fetch ends the run with `SOURCE_CHANGED`.
 
@@ -106,7 +122,7 @@ thawtest run --allow-endpoint https://s3.eu-central-1.amazonaws.com --credential
 - Requests are path-style and signed with AWS Signature Version 4. HTTPS is required except on loopback. Redirects are not followed and proxy variables are ignored.
 - `reader.json` contains `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. It must be readable only by you: mode 0600, or an equivalent DACL on Windows. Use a principal that has only `s3:GetObject` on this object, and `s3:GetObjectVersion` with `versionId`.
 - `HEAD` pins the ETag and version ID; the `GET` sends them as `If-Match` and `versionId`.
-- The recovery time comes from the user metadata `recovered-at` (RFC 3339). The checksum comes from `config.sha256`, the user metadata `sha256` or a full-object SHA-256 checksum. Contradicting values are an error.
+- The recovery time comes from the user metadata `recovered-at` (RFC 3339), and the consistency group from `consistency-group`. The checksum comes from `config.sha256`, the user metadata `sha256` or a full-object SHA-256 checksum. Contradicting values are an error.
 - Every approved credential can be used with every approved endpoint. Approve only the ones that this plan needs.
 - There is no listing and no selection of the newest object.
 

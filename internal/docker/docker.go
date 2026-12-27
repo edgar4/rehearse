@@ -88,8 +88,13 @@ type space struct {
 	cfg settings
 
 	mu       sync.Mutex
-	services map[string]bool
+	services map[string]bool // also holds aliases
+	exceeded map[string]bool
 	volumes  int
+
+	watching sync.WaitGroup
+	unwatch  context.CancelFunc
+	watched  context.Context
 }
 
 // localWorkspace is what data.local creates.
@@ -143,7 +148,8 @@ func (e Environment) Prepare(ctx context.Context, req sdk.PrepareRequest) (sdk.W
 	if err != nil {
 		return nil, err
 	}
-	s := &space{localWorkspace: w.(localWorkspace), id: req.Identity, cfg: cfg, services: map[string]bool{}}
+	s := &space{localWorkspace: w.(localWorkspace), id: req.Identity, cfg: cfg, services: map[string]bool{}, exceeded: map[string]bool{}}
+	s.watched, s.unwatch = context.WithCancel(context.WithoutCancel(ctx))
 	// Remember the engine before creating anything on it: cleanup must not
 	// mistake another engine, which has no such containers, for a clean one.
 	if err := writeSynced(e.engineFile(req.RunID), engine); err != nil {
@@ -243,15 +249,22 @@ func hostAddresses() ([]string, error) {
 	return out, nil
 }
 
-var serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+var (
+	serviceName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	hostName    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+)
 
 func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
-	if !serviceName.MatchString(svc.Name) {
+	if !serviceName.MatchString(svc.Name) || slices.ContainsFunc(svc.Aliases, func(a string) bool { return !hostName.MatchString(a) }) {
 		return spec.NewError(spec.CodeConfigInvalid, "a service name is not valid")
 	}
 	s.mu.Lock()
-	taken := s.services[svc.Name]
-	s.services[svc.Name] = true
+	taken := false
+	for _, name := range append([]string{svc.Name}, svc.Aliases...) {
+		_, used := s.services[name]
+		taken = taken || used
+		s.services[name] = name == svc.Name
+	}
 	s.mu.Unlock()
 	if taken {
 		return spec.NewError(spec.CodeConfigInvalid, "two services have the same name")
@@ -270,7 +283,21 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 	for _, k := range slices.Sorted(maps.Keys(svc.Env)) {
 		args = append(args, "--env", k+"="+svc.Env[k])
 	}
+	for _, a := range svc.Aliases {
+		args = append(args, "--network-alias", a)
+	}
 	covered := map[string]bool{}
+	for _, t := range svc.Disk {
+		if err := s.Reserve(t.Bytes); err != nil {
+			return err
+		}
+		volume, err := s.volume(ctx, nil, "chmod", "1777", "/in")
+		if err != nil {
+			return err
+		}
+		args = append(args, "--mount", "type=volume,volume-nocopy,src="+volume+",dst="+t.Target)
+		covered[t.Target] = true
+	}
 	for _, t := range svc.Scratch {
 		args = append(args, "--tmpfs", scratch(t.Target, t.Bytes))
 		covered[t.Target] = true
@@ -293,8 +320,79 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 	if _, err := create(ctx, append(args, svc.Command...)...); err != nil {
 		return err
 	}
-	_, err = create(ctx, "start", s.name(svc.Name))
-	return err
+	if _, err = create(ctx, "start", s.name(svc.Name)); err != nil || len(svc.Disk) == 0 {
+		return err
+	}
+	if _, err := s.usage(ctx, svc); err != nil {
+		return err
+	}
+	s.watching.Go(func() { s.watch(svc) })
+	return nil
+}
+
+// usage measures the disk folders of a service from the inside, because only
+// its own user can read them.
+func (s *space) usage(ctx context.Context, svc sdk.Service) (map[string]int64, error) {
+	args := []string{"exec", s.name(svc.Name), "du", "-sk"}
+	for _, d := range svc.Disk {
+		args = append(args, d.Target)
+	}
+	// Files can vanish while they are counted, which du reports as a failure.
+	out, _, err := docker(ctx, nil, controlOutput, args...)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]int64{}
+	for line := range strings.Lines(string(out)) {
+		size, target, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		n, err := strconv.ParseInt(size, 10, 64)
+		if err == nil {
+			used[target] = n << 10
+		}
+	}
+	if len(used) != len(svc.Disk) {
+		return nil, spec.NewError(spec.CodeCapabilityUnavailable, "the size of a folder on disk cannot be measured; the image needs the program du")
+	}
+	return used, nil
+}
+
+// watch stops a service that fills more disk than it may.
+func (s *space) watch(svc sdk.Service) {
+	for {
+		select {
+		case <-s.watched.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		used, err := s.usage(s.watched, svc)
+		if err != nil {
+			continue
+		}
+		for _, d := range svc.Disk {
+			if used[d.Target] > d.Bytes {
+				s.mu.Lock()
+				s.exceeded[svc.Name] = true
+				s.mu.Unlock()
+				create(s.watched, "kill", s.name(svc.Name))
+				return
+			}
+		}
+	}
+}
+
+func (s *space) overLimit(service string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exceeded[service] {
+		return spec.NewError(spec.CodeLimitExceeded, "a service filled more disk than its storageBytes allows and was stopped")
+	}
+	return nil
+}
+
+func (s *space) Close() error {
+	s.unwatch()
+	s.watching.Wait()
+	return s.localWorkspace.Close()
 }
 
 // noProxy clears the proxy settings, possibly with credentials, that the docker
@@ -332,6 +430,15 @@ func declaredVolumes(ctx context.Context, image string) ([]string, error) {
 // fill copies a workspace path into a new volume. Containers never see a
 // folder of this machine.
 func (s *space) fill(ctx context.Context, from string) (string, error) {
+	r, w := io.Pipe()
+	go func() { w.CloseWithError(s.pack(ctx, w, from)) }()
+	defer r.Close()
+	return s.volume(ctx, r, "tar", "-x", "-o", "-C", "/in", "-f", "-")
+}
+
+// volume creates a volume and runs one program of the probe image that sees it
+// as /in.
+func (s *space) volume(ctx context.Context, stdin io.Reader, program string, args ...string) (string, error) {
 	s.mu.Lock()
 	s.volumes++
 	volume := s.name(fmt.Sprintf("files-%d", s.volumes))
@@ -339,19 +446,14 @@ func (s *space) fill(ctx context.Context, from string) (string, error) {
 	if _, err := create(ctx, slices.Concat([]string{"volume", "create"}, s.labels(), []string{volume})...); err != nil {
 		return "", err
 	}
-	args := slices.Concat([]string{"create", "--interactive", "--pull", "never", "--name", volume, "--network", "none"}, s.labels(), s.limits(), noProxy,
-		[]string{"--log-driver", "none", "--mount", "type=volume,src=" + volume + ",dst=/in", "--entrypoint", "tar", s.cfg.ProbeImage, "-x", "-o", "-C", "/in", "-f", "-"})
-	if _, err := create(ctx, args...); err != nil {
+	if _, err := create(ctx, slices.Concat([]string{"create", "--interactive", "--pull", "never", "--name", volume, "--network", "none"}, s.labels(), s.limits(), noProxy,
+		[]string{"--log-driver", "none", "--mount", "type=volume,src=" + volume + ",dst=/in", "--entrypoint", program, s.cfg.ProbeImage}, args)...); err != nil {
 		return "", err
 	}
-	r, w := io.Pipe()
-	go func() { w.CloseWithError(s.pack(ctx, w, from)) }()
-	_, _, err := docker(ctx, r, controlOutput, "start", "--attach", "--interactive", volume)
-	r.Close()
-	if err != nil {
+	if _, _, err := docker(ctx, stdin, controlOutput, "start", "--attach", "--interactive", volume); err != nil {
 		return "", err
 	}
-	_, err = create(ctx, "rm", "--force", volume)
+	_, err := create(ctx, "rm", "--force", volume)
 	return volume, err
 }
 
@@ -407,6 +509,9 @@ func (s *space) Exec(ctx context.Context, req sdk.ExecRequest) (sdk.ExecResult, 
 		args = append(args, "--env", k+"="+req.Env[k])
 	}
 	out, exit, err := docker(ctx, req.Stdin, req.MaxOutput, slices.Concat(args, []string{container}, req.Command)...)
+	if over := s.overLimit(req.Service); over != nil {
+		return sdk.ExecResult{}, over
+	}
 	if err == nil && exit >= 125 && exit <= 127 {
 		err = spec.NewError(spec.CodeAdapterError, "a program in the recovery environment could not be started, or its service has stopped")
 	}
@@ -431,6 +536,9 @@ func (s *space) WaitPort(ctx context.Context, service string, port int) error {
 			return err
 		}
 		if strings.TrimSpace(string(out)) != "true" {
+			if err := s.overLimit(service); err != nil {
+				return err
+			}
 			return spec.NewError(spec.CodeAdapterError, "the service stopped before it was ready")
 		}
 		select {

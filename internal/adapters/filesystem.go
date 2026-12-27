@@ -39,6 +39,7 @@ func (Filesystem) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Po
 			return p, err
 		}
 		p.Provenance = "metadata file supplied by the operator"
+		p.ConsistencyGroup = meta.ConsistencyGroup
 		if meta.RecoveredAt != "" {
 			at, err := time.Parse(time.RFC3339, meta.RecoveredAt)
 			if err != nil {

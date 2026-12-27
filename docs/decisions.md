@@ -13,7 +13,7 @@ These are non-negotiable. A change that breaks one is not accepted, and no decis
 |---|---|---|
 | Portability | No mandatory cloud provider, database or container runtime. | ADR 005, 006, 009, 016 |
 | Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007, 020 |
-| Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 010, 019 |
+| Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 019, 021 |
 | Safety | Recovery environments are isolated from production. | ADR 005, 006, 015 |
 | Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017 |
 | Transparency | Every recovery stage produces measurable evidence. | ADR 008, 011, 014 |
@@ -35,7 +35,7 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 007 | Plugins are separate programs that speak JSON-RPC 2.0, one message per line | any language and platform; no Go `plugin` package | strict framing, pinned digests and supervised processes |
 | 008 | Write-ahead journal; an interrupted run is never resumed | a repeated restore step can have unknown effects | every effect is synced first; recovery only reports and cleans up |
 | 009 | Files hold all state. See ADR 018 for the index | no database to install; evidence stays readable | locks are per run; the index can be rebuilt at any time |
-| 010 | Tasks run one at a time in the topological order of the DAG | deterministic results | `maxParallel` is accepted as an upper limit and has no effect |
+| 010 | Replaced by ADR 021. Tasks run one at a time in the topological order of the DAG | deterministic results | `maxParallel` is accepted as an upper limit and has no effect |
 | 011 | Fixed exit code precedence, and an explicit unknown state | CI can rely on the result | missing evidence is never reported as success |
 | 012 | The dashboard is optional and embedded in the binary | no separate frontend to build or host | server-rendered HTML; same rules as the API |
 | 013 | No network access and no telemetry by default | backups are sensitive | endpoints, credentials and webhooks need explicit approval |
@@ -46,6 +46,8 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 018 | The history index is a JSON file, not SQLite. Replaces the index part of the proposed ADR 009 | a list of runs needs no queries, and SQLite would be the largest dependency | reconsider if listing becomes slow with thousands of runs |
 | 019 | Released formats are frozen. Older plans run unchanged under their own schema, and `migrate` edits the file instead of converting in memory. Accepted on 2026-12-27 | a digest identifies what was approved, and must not depend on the version of the program | the model has to be able to express every readable version |
 | 020 | Plugins start containers only by asking the engine, over the same pipe (protocol 2). Extends ADR 004 and 007. Accepted on 2026-12-27 | an adapter for a database is of little use if it cannot start one, and a plugin with its own Docker access would bypass isolation, limits and cleanup | requests go both ways during an operation; only approved images from the plan can be started |
+| 021 | Up to `maxParallel` tasks run at the same time, and required checks can be dependencies of steps. Replaces ADR 010. Accepted on 2026-12-27 | applications with several data stores take too long one after the other, and must not start on incomplete data | one goroutine schedules and alone writes the journal; the default stays 1, and `thawtest/v1alpha1` plans keep their old behaviour |
+| 022 | Database storage on disk is measured, not enforced by a quota. Accepted on 2026-12-27 | Docker has no portable size limit for volumes, and a tmpfs does not hold real databases | a service can exceed its limit for about a second before it is stopped |
 
 ## Name, licence and scope
 

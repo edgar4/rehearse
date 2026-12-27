@@ -217,9 +217,20 @@ func limitations(l *journal.Lock) []string {
 		out = append(out, "The application ran without any outside connection, so services that it needs elsewhere were not tested.",
 			"Containers share the kernel of this machine; they are no protection against hostile images.")
 	}
+	for _, x := range l.Plan.Spec.ExternalDependencies {
+		if x.Step == "" {
+			out = append(out, "The external system "+x.Name+" was not available, so nothing that needs it was tested.")
+		} else {
+			out = append(out, "The external system "+x.Name+" was replaced by a stand-in (step "+x.Step+"), so the real one was not tested.")
+		}
+	}
+	parallel := "Steps and checks ran one at a time."
+	if n := l.Plan.Spec.Policies.MaxParallel; n > 1 && l.Plan.APIVersion != spec.APIVersionV1Alpha1 {
+		parallel = fmt.Sprintf("Up to %d steps and checks could run at the same time.", n)
+	}
 	return append(out,
 		"Backup times are taken from the backup source and were not verified independently.",
-		"Steps and checks run one at a time, whatever maxParallel allows.",
+		parallel,
 		"The recovery time was measured on this machine and does not predict a real recovery.")
 }
 

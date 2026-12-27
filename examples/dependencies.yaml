@@ -1,0 +1,114 @@
+# Restores a synthetic shop that needs more than one system: a MySQL-compatible
+# database and a Redis cache from two backups of the same night, and a payment
+# service that is not ours and gets a stand-in.
+# This needs a Docker engine on a machine that is set aside for such tests.
+apiVersion: thawtest/v1alpha2
+kind: RecoveryPlan
+metadata:
+  name: dependencies-demo
+spec:
+  scope: application
+  sources:
+    - id: files
+      adapter: filesystem
+      config:
+        path: fixtures/shop.tar.gz
+        metadata: fixtures/shop.metadata.json
+    - id: catalog
+      adapter: filesystem
+      config:
+        path: fixtures/catalog.sql.gz
+        metadata: fixtures/catalog.metadata.json
+  environment:
+    adapter: docker.isolated
+    config:
+      probeImage: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028 # 1.37
+  steps:
+    - id: extract
+      adapter: archive.extract
+      config:
+        source: files
+        destination: restored
+        format: tar.gz
+    - id: database
+      adapter: mysql.restore
+      config:
+        image: mariadb@sha256:03a03a6817bb9eaa21e5aed1b734d432ec3f80021f5a2de1795475f158217545
+        service: db
+        database: catalog
+        source: catalog
+        format: sql.gz
+        storage: disk
+    - id: cache
+      adapter: container.start
+      config:
+        image: redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf # 7-alpine
+        service: cache
+        user: redis
+        port: 6379
+        command: [redis-server, --save, "", --protected-mode, "no"]
+    - id: fill-cache
+      adapter: container.exec
+      dependsOn: [extract, cache]
+      config:
+        service: cache
+        command: [redis-cli, -e]
+        file: restored/cache.redis
+    - id: payments
+      adapter: container.start
+      dependsOn: [extract]
+      config:
+        image: python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e # 3.13-alpine
+        service: payments
+        aliases: [payments.example.com]
+        port: 8080
+        command: [python3, /restored/shop.py, payments]
+        files: restored
+        filesTarget: /restored
+    - id: shop
+      adapter: container.start
+      dependsOn: [catalog-complete, fill-cache, payments]
+      config:
+        image: python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e # 3.13-alpine
+        service: shop
+        port: 8080
+        readyPath: /ready
+        command: [python3, /restored/shop.py]
+        files: restored
+        filesTarget: /restored
+  checks:
+    # The shop is only started if this passes.
+    - id: catalog-complete
+      adapter: mysql.query
+      dependsOn: [database]
+      config:
+        service: db
+        database: catalog
+        query: SELECT count(*) FROM products
+        expected: "2"
+    - id: order
+      adapter: http.json
+      config:
+        service: shop
+        port: 8080
+        path: /orders/1
+        pointer: /order
+        expected: synthetic-order
+  externalDependencies:
+    - name: payments.example.com
+      step: payments
+    - name: Mail server
+  objectives:
+    rto: 5m
+    rpo: 24h
+  policies:
+    workload: trusted-workload
+    productionAccess: deny
+    requiredCapabilities: [execution.scoped, network.egress-deny]
+    maxDuration: 10m
+    cleanupTimeout: 2m
+    maxBytes: 1073741824
+    maxFiles: 1000
+    maxParallel: 3
+  cleanup:
+    strategy: always

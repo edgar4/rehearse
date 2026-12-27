@@ -135,8 +135,10 @@ func (e *Engine) newLock(p *planner.Plan, host Host) (*journal.Lock, error) {
 		}
 		return sdk.CategoryData
 	}
-	for _, s := range p.Steps {
-		l.Steps = append(l.Steps, journal.Task{ID: s.ID, Adapter: s.Adapter, Category: category(s.Adapter), Required: true})
+	for _, t := range p.Tasks {
+		if !t.Check {
+			l.Steps = append(l.Steps, journal.Task{ID: t.ID, Adapter: t.Adapter, Category: category(t.Adapter), Required: true})
+		}
 	}
 	for _, c := range p.Recovery.Spec.Checks {
 		l.Checks = append(l.Checks, journal.Task{ID: c.ID, Adapter: c.Adapter, Category: category(c.Adapter), Required: c.IsRequired()})
@@ -227,32 +229,70 @@ func (r *run) execute(ctx context.Context) {
 			return
 		}
 	}
-	for _, st := range r.plan.Steps {
-		if !r.task(ctx, st.ID, st.Adapter, st.Timeout, func(ctx context.Context) error {
-			return r.plan.Adapter(st.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{RunID: r.lock.RunID, Config: st.Config, Workspace: r.space, Credential: r.host.Credential})
-		}) {
-			r.stop("step " + st.ID + " did not pass")
-			return
+	r.work(ctx)
+}
+
+// work runs the tasks as their dependencies and the limit allow. Only this
+// goroutine touches the journal and the evidence.
+func (r *run) work(ctx context.Context) {
+	type finished struct {
+		task planner.Task
+		res  spec.TaskResult
+	}
+	done := make(chan finished)
+	pending, running, passed := slices.Clone(r.plan.Tasks), 0, map[string]bool{}
+	left := 0 // tasks that the result needs
+	for _, t := range pending {
+		if t.Required {
+			left++
 		}
 	}
-	required := 0
-	for _, c := range s.Checks {
-		if c.IsRequired() {
-			required++
+	for {
+		for running < r.plan.Parallel && r.stopped == "" && ctx.Err() == nil {
+			i := slices.IndexFunc(pending, func(t planner.Task) bool {
+				return !slices.ContainsFunc(t.DependsOn, func(dep string) bool { return !passed[dep] })
+			})
+			if i < 0 || !r.record(journal.Event{Type: journal.EventStarted, TaskID: pending[i].ID}) {
+				break
+			}
+			t := pending[i]
+			pending = slices.Delete(pending, i, i+1)
+			running++
+			go func() { done <- finished{t, r.task(ctx, t)} }()
 		}
-	}
-	for _, c := range s.Checks {
-		if r.stopped != "" || ctx.Err() != nil {
-			return
+		if running == 0 {
+			break
 		}
-		passed := r.task(ctx, c.ID, c.Adapter, c.Timeout, func(ctx context.Context) error {
-			return r.plan.Adapter(c.Adapter).(sdk.Check).Verify(ctx, sdk.CheckRequest{RunID: r.lock.RunID, Config: c.Config, Workspace: r.space})
-		})
-		if passed && c.IsRequired() {
-			if required--; required == 0 {
+		f := <-done
+		running--
+		r.evidence.Results[f.task.ID] = f.res
+		r.record(journal.Event{Type: journal.EventFinished, TaskID: f.task.ID, Result: &f.res})
+		if f.res.Status != spec.StatusPassed {
+			if !f.task.Check {
+				r.stop("step " + f.task.ID + " did not pass")
+			}
+			continue
+		}
+		passed[f.task.ID] = true
+		if f.task.Required {
+			if left--; left == 0 {
 				r.evidence.VerifiedAt = r.Now()
 			}
 		}
+	}
+	if r.stopped != "" || ctx.Err() != nil {
+		return
+	}
+	// What is left waits for a check that did not pass.
+	cause := map[string]string{}
+	for _, t := range pending {
+		for _, dep := range t.DependsOn {
+			if !passed[dep] {
+				cause[t.ID] = cmp.Or(cause[dep], dep)
+				break
+			}
+		}
+		r.evidence.Results[t.ID] = spec.TaskResult{Status: spec.StatusSkipped, Code: spec.CodeEvidenceUnknown, Message: "not run because check " + cause[t.ID] + " did not pass"}
 	}
 }
 
@@ -350,24 +390,25 @@ func statusOf(code spec.Code) spec.Status {
 }
 
 // task runs one step or check. Success after the deadline does not count.
-func (r *run) task(ctx context.Context, id, adapter string, timeout spec.Duration, f func(context.Context) error) bool {
-	if !r.record(journal.Event{Type: journal.EventStarted, TaskID: id}) {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout.Std())
+func (r *run) task(ctx context.Context, t planner.Task) spec.TaskResult {
+	ctx, cancel := context.WithTimeout(ctx, t.Timeout.Std())
 	defer cancel()
 	start := r.Now()
-	err := errors.Join(call(func() error { return f(ctx) }), ctx.Err())
-	res := spec.TaskResult{ID: id, Adapter: adapter, Status: spec.StatusPassed, Code: spec.CodeOK, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
+	err := errors.Join(call(func() error {
+		if t.Check {
+			return r.plan.Adapter(t.Adapter).(sdk.Check).Verify(ctx, sdk.CheckRequest{RunID: r.lock.RunID, Config: t.Config, Workspace: r.space})
+		}
+		return r.plan.Adapter(t.Adapter).(sdk.Step).Run(ctx, sdk.StepRequest{RunID: r.lock.RunID, Config: t.Config, Workspace: r.space, Credential: r.host.Credential})
+	}), ctx.Err())
+	res := spec.TaskResult{ID: t.ID, Adapter: t.Adapter, Status: spec.StatusPassed, Code: spec.CodeOK, DurationMs: max(0, r.Now().Sub(start).Milliseconds())}
 	if err != nil {
-		c := r.failure(ctx, err, "", id)
+		c := r.failure(ctx, err, "", t.ID)
 		res.Status, res.Code, res.Message = statusOf(c.Code), c.Code, c.Message
-		r.Log.Error("did not pass", "id", id, "code", c.Code, "reason", c.Message)
+		r.Log.Error("did not pass", "id", t.ID, "code", c.Code, "reason", c.Message)
 	} else {
-		r.Log.Info("passed", "id", id)
+		r.Log.Info("passed", "id", t.ID)
 	}
-	r.evidence.Results[id] = res
-	return r.record(journal.Event{Type: journal.EventFinished, TaskID: id, Result: &res}) && err == nil
+	return res
 }
 
 func (r *run) skipRest() {

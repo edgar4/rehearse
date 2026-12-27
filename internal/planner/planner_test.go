@@ -40,6 +40,8 @@ func build(t *testing.T, edits ...string) (*Plan, error) {
 
 const step = "    - id: extract\n      adapter: archive.extract\n"
 
+const present = "    - id: file-present\n      adapter: file.exists\n"
+
 func extraStep(id, deps string) string {
 	return "    - id: " + id + "\n      adapter: archive.extract\n      dependsOn: [" + deps + "]\n      config: {source: files, destination: " + id + ", format: tar.gz}\n"
 }
@@ -50,10 +52,10 @@ func TestStepOrderIsStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, s := range p.Steps {
+	for _, s := range p.Tasks {
 		got = append(got, s.ID)
 	}
-	if want := []string{"extract", "zed", "alpha", "beta"}; !slices.Equal(got, want) {
+	if want := []string{"extract", "zed", "alpha", "beta", "file-present", "file-integrity", "nested-present"}; !slices.Equal(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
 }
@@ -68,6 +70,10 @@ func TestBuildRejects(t *testing.T) {
 		{"self", spec.CodeReferenceInvalid, []string{step, step + "      dependsOn: [extract]\n"}},
 		{"circle", spec.CodeReferenceInvalid, []string{step, extraStep("a", "extract") + step + "      dependsOn: [a]\n"}},
 		{"depends on check", spec.CodeReferenceInvalid, []string{step, step + "      dependsOn: [file-present]\n"}},
+		{"depends on an optional check", spec.CodeReferenceInvalid, []string{present + "      required: true\n", present + "      required: false\n      dependsOn: [extract]\n", step, extraStep("late", "file-present") + step}},
+		{"circle through a check", spec.CodeReferenceInvalid, []string{present, present + "      dependsOn: [late]\n", step, extraStep("late", "file-present") + step}},
+		{"check of an unknown step", spec.CodeReferenceInvalid, []string{present, present + "      dependsOn: [nope]\n"}},
+		{"stand-in of an unknown step", spec.CodeReferenceInvalid, []string{"  objectives:\n", "  externalDependencies: [{name: mail, step: nope}]\n  objectives:\n"}},
 		{"unknown source", spec.CodeReferenceInvalid, []string{"source: files", "source: other"}},
 		{"unknown adapter", spec.CodeReferenceInvalid, []string{"adapter: data.local", "adapter: docker.privileged"}},
 		{"wrong kind", spec.CodeReferenceInvalid, []string{"adapter: data.local", "adapter: filesystem"}},
@@ -107,8 +113,29 @@ func TestWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Warnings) != 4 {
-		t.Errorf("warnings = %q", p.Warnings)
+	if len(p.Warnings) != 3 || p.Parallel != 4 {
+		t.Errorf("parallel = %d, warnings = %q", p.Parallel, p.Warnings)
+	}
+	p, err = build(t, spec.APIVersion, spec.APIVersionV1Alpha1, "maxParallel: 1", "maxParallel: 4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Warnings) != 2 || p.Parallel != 1 {
+		t.Errorf("older version: parallel = %d, warnings = %q", p.Parallel, p.Warnings)
+	}
+}
+
+func TestStepsCanWaitForAGate(t *testing.T) {
+	p, err := build(t, present, present+"      dependsOn: [extract]\n", step, extraStep("late", "file-present")+step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range p.Tasks {
+		got = append(got, x.ID)
+	}
+	if want := []string{"extract", "file-present", "late", "file-integrity", "nested-present"}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 

@@ -135,3 +135,97 @@ func TestPostgresRestore(t *testing.T) {
 		t.Errorf("inert environment: %v", err)
 	}
 }
+
+func TestMySQLRestoreAndQuery(t *testing.T) {
+	_, w := space(t, 1<<20, 10)
+	out, err := w.CreateArtifact("backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Write([]byte("SELECT 1;"))
+	out.Close()
+	run := func(f *fakeRuntime, extra string) error {
+		f.Workspace = w
+		return MySQLRestore{}.Run(context.Background(), sdk.StepRequest{Workspace: f,
+			Config: json.RawMessage(`{"image": "i", "service": "db", "database": "app", "source": "backup", "format": "sql", "storageBytes": 7` + extra + `}`)})
+	}
+	f := &fakeRuntime{}
+	if err := run(f, ""); err != nil || string(f.input) != "SELECT 1;" || len(f.commands) != 2 || f.services[0].User != "mysql" || len(f.services[0].Scratch) != 3 || f.services[0].Disk != nil {
+		t.Errorf("%v, input %q, commands %q, service %+v", err, f.input, f.commands, f.services)
+	}
+	f = &fakeRuntime{}
+	if err := run(f, `, "storage": "disk"`); err != nil || len(f.services[0].Scratch) != 2 || !slices.Equal(f.services[0].Disk, []sdk.Scratch{{Target: "/var/lib/mysql", Bytes: 7}}) {
+		t.Errorf("%v, service %+v", err, f.services)
+	}
+	if err := run(&fakeRuntime{result: sdk.ExecResult{ExitCode: 1}}, ""); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+		t.Errorf("rejected: %v", err)
+	}
+	const query = `{"service": "db", "database": "app", "query": "SELECT 1", "expected": "1"}`
+	f = &fakeRuntime{result: sdk.ExecResult{Stdout: []byte("1\n")}}
+	if err := verify(MySQLQuery{}, f, query); err != nil || !slices.Contains(f.commands[0], "--user="+reader) {
+		t.Errorf("%v, command %q", err, f.commands)
+	}
+	if err := verify(MySQLQuery{}, &fakeRuntime{result: sdk.ExecResult{Stdout: []byte("2\n")}}, query); spec.CodeOf(err) != spec.CodeAssertionFailed {
+		t.Error(err)
+	}
+}
+
+func TestContainerExec(t *testing.T) {
+	_, w := space(t, 1<<20, 10)
+	out, err := w.Create("in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Write([]byte("data"))
+	out.Close()
+	run := func(f *fakeRuntime, config string) error {
+		f.Workspace = w
+		return ContainerExec{}.Run(context.Background(), sdk.StepRequest{Workspace: f, Config: json.RawMessage(`{"service": "x", "command": ["load"]` + config + `}`)})
+	}
+	f := &fakeRuntime{result: sdk.ExecResult{Stdout: []byte("done")}}
+	if err := run(f, `, "file": "in", "output": "out/x"`); err != nil || string(f.input) != "data" {
+		t.Errorf("%v, input %q", err, f.input)
+	}
+	got, err := w.Open("out/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Close()
+	if b, _ := io.ReadAll(got); string(b) != "done" {
+		t.Errorf("output %q", b)
+	}
+	for name, tt := range map[string]struct {
+		exit   int
+		config string
+		want   spec.Code
+	}{
+		"exit code":     {2, ``, spec.CodeAdapterError},
+		"missing input": {0, `, "file": "none"`, spec.CodeAssertionFailed},
+		"not gzip":      {0, `, "file": "in", "gzip": true`, spec.CodeIntegrityMismatch},
+		"twice":         {0, `, "output": "in"`, spec.CodeUnsafePath},
+	} {
+		if err := run(&fakeRuntime{result: sdk.ExecResult{ExitCode: tt.exit}}, tt.config); spec.CodeOf(err) != tt.want {
+			t.Errorf("%s: %v, want %s", name, err, tt.want)
+		}
+	}
+}
+
+type slowStart struct {
+	fakeRuntime
+	tries int
+}
+
+func (s *slowStart) Exchange(ctx context.Context, service string, port int, request []byte, limit int64) ([]byte, error) {
+	if s.tries++; s.tries < 3 {
+		return []byte("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"), nil
+	}
+	return s.fakeRuntime.Exchange(ctx, service, port, request, limit)
+}
+
+func TestContainerStartWaitsForItsReadyPath(t *testing.T) {
+	f := &slowStart{fakeRuntime: fakeRuntime{answer: "HTTP/1.1 204 No Content\r\n\r\n"}}
+	err := ContainerStart{}.Run(context.Background(), sdk.StepRequest{Workspace: f, Config: json.RawMessage(`{"image": "i", "service": "web", "port": 80, "readyPath": "/up", "user": "app", "aliases": ["a.example.com"], "scratchBytes": 1}`)})
+	if err != nil || f.tries != 3 || f.services[0].User != "app" || !slices.Equal(f.services[0].Aliases, []string{"a.example.com"}) || !strings.HasPrefix(f.request, "GET /up ") {
+		t.Errorf("%v after %d tries, %+v", err, f.tries, f.services)
+	}
+}

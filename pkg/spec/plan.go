@@ -34,10 +34,13 @@ type PlanSpec struct {
 	Environment Environment `json:"environment"`
 	Steps       []Step      `json:"steps"`
 	Checks      []Check     `json:"checks"`
-	Objectives  *Objectives `json:"objectives,omitempty"`
-	Policies    Policies    `json:"policies"`
-	Cleanup     Cleanup     `json:"cleanup"`
-	Outputs     []string    `json:"outputs,omitempty"`
+	// ExternalDependencies are systems that the application needs and that this
+	// plan does not restore. The report names them.
+	ExternalDependencies []ExternalDependency `json:"externalDependencies,omitempty"`
+	Objectives           *Objectives          `json:"objectives,omitempty"`
+	Policies             Policies             `json:"policies"`
+	Cleanup              Cleanup              `json:"cleanup"`
+	Outputs              []string             `json:"outputs,omitempty"`
 }
 
 type Source struct {
@@ -63,17 +66,24 @@ type Step struct {
 }
 
 type Check struct {
-	ID       string          `json:"id"`
-	Adapter  string          `json:"adapter"`
-	Version  string          `json:"version,omitempty"`
-	Config   json.RawMessage `json:"config"`
-	Required *bool           `json:"required,omitempty"`
-	Timeout  Duration        `json:"timeout,omitempty"`
+	ID      string          `json:"id"`
+	Adapter string          `json:"adapter"`
+	Version string          `json:"version,omitempty"`
+	Config  json.RawMessage `json:"config"`
+	// DependsOn is empty for a check that runs after all steps.
+	DependsOn []string `json:"dependsOn,omitempty"`
+	Required  *bool    `json:"required,omitempty"`
+	Timeout   Duration `json:"timeout,omitempty"`
 }
 
 // IsRequired reports whether the check must pass; checks are required unless
 // the plan says otherwise.
 func (c Check) IsRequired() bool { return c.Required == nil || *c.Required }
+
+type ExternalDependency struct {
+	Name string `json:"name"`
+	Step string `json:"step,omitempty"` // starts a stand-in
+}
 
 type Objectives struct {
 	RTO Duration `json:"rto,omitempty"`
@@ -100,4 +110,6 @@ type SourceMetadata struct {
 	PointID     string `json:"pointId"`
 	RecoveredAt string `json:"recoveredAt,omitempty"`
 	SHA256      string `json:"sha256,omitempty"`
+	// ConsistencyGroup is the same for all backups of one coordinated snapshot.
+	ConsistencyGroup string `json:"consistencyGroup,omitempty"`
 }

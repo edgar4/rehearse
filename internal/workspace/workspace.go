@@ -36,6 +36,8 @@ type Workspace struct {
 	maxBytes                  int64
 	maxFiles                  int64
 
+	folders sync.Mutex // held between claiming a folder and creating it
+
 	mu    sync.Mutex
 	next  int
 	bytes int64
@@ -182,6 +184,8 @@ func (w *Workspace) claim(path string, dir bool) (bool, error) {
 
 // folder creates the given folders one below the other and opens the last.
 func (w *Workspace) folder(segments []string) (*os.Root, error) {
+	w.folders.Lock()
+	defer w.folders.Unlock()
 	for i := range segments {
 		isNew, err := w.claim(strings.Join(segments[:i+1], "/"), true)
 		if err != nil {

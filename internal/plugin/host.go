@@ -81,7 +81,7 @@ func (h *host) do(ctx context.Context, m *plugin.Message) (any, error) {
 		if !slices.Contains(h.images, p.Image) {
 			return nil, spec.NewError(spec.CodePolicyDenied, "the plugin may only start an image that its config names")
 		}
-		s := sdk.Service{Name: p.Name, Image: p.Image, Command: p.Command, Env: p.Env, User: p.User}
+		s := sdk.Service{Name: p.Name, Image: p.Image, Command: p.Command, Env: p.Env, User: p.User, Aliases: p.Aliases}
 		for _, f := range p.Files {
 			if !h.p.manifest.Permissions.ReadWorkspace {
 				return nil, spec.NewError(spec.CodePolicyDenied, "the plugin has no permission to read restored files")
@@ -91,11 +91,13 @@ func (h *host) do(ctx context.Context, m *plugin.Message) (any, error) {
 			}
 			s.Files = append(s.Files, sdk.ServiceFiles{Path: f.Path, Target: f.Target})
 		}
-		for _, x := range p.Scratch {
-			if !absolute(x.Target) || x.Bytes < 1 {
-				return nil, wrong
+		for list, dst := range map[*[]plugin.Scratch]*[]sdk.Scratch{&p.Scratch: &s.Scratch, &p.Disk: &s.Disk} {
+			for _, x := range *list {
+				if !absolute(x.Target) || x.Bytes < 1 {
+					return nil, wrong
+				}
+				*dst = append(*dst, sdk.Scratch{Target: x.Target, Bytes: x.Bytes})
 			}
-			s.Scratch = append(s.Scratch, sdk.Scratch{Target: x.Target, Bytes: x.Bytes})
 		}
 		return struct{}{}, h.runtime.StartService(ctx, s)
 	case plugin.MethodWaitPort:

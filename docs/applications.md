@@ -5,7 +5,7 @@ description: Restore PostgreSQL and files into isolated Docker containers and ve
 
 # Application recovery
 
-With `docker.isolated`, Thawtest restores a PostgreSQL dump, starts the application next to it, and verifies it over HTTP and SQL, on a network without egress.
+With `docker.isolated`, Thawtest restores databases and files, starts the application next to them, and verifies it over HTTP and SQL, on a network without egress.
 
 ## Requirements
 
@@ -31,20 +31,50 @@ thawtest run -f examples/application.yaml \
 
 ## Steps
 
-[application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) is a complete plan to start from.
+[application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml) is a complete plan to start from. [dependencies.yaml](https://github.com/edgar4/thawtest/blob/main/examples/dependencies.yaml) has [several systems](#several-systems).
 
 | Step | Details |
 |---|---|
 | `archive.extract` | unpacks the archive into the workspace |
 | `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. `custom` dumps are restored without owners and privileges. |
+| `mysql.restore` | Starts an empty MySQL or MariaDB server and loads the dump of one database with the client in the image, which stops at the first error. MySQL cannot do this in one transaction. |
+| `container.exec` | Runs `command` in a running service, without a shell. `source` or `file` is its standard input, and `output` a new file in the workspace for what it prints. Every other exit code than 0 is an error. |
 | `container.start` | Starts the application. `files` is copied into a volume that is mounted read-only at `filesTarget`. `/tmp` is writable, with the size `scratchBytes`. |
 
-Services reach each other by their `service` name. PostgreSQL uses `trust` authentication, because only containers of this run can connect. Its data directory is a tmpfs of `storageBytes` (default 256 MiB), which also counts against the memory limit of the container.
+Services reach each other by their `service` name. PostgreSQL uses `trust` authentication, and MySQL has the user `root` without a password, because only containers of this run can connect.
+
+A dump that was cut off between two statements can load without an error. State its `sha256` in the [metadata](plans.md#recovery-point-metadata), and check what was restored.
+
+### Database storage
+
+`storageBytes` limits the data directory (default 256 MiB, MySQL 512 MiB).
+
+| `storage` | Behaviour |
+|---|---|
+| `memory` (default) | A tmpfs. It also counts against `memoryBytes` of the environment. |
+| `disk` | A labelled volume of the Docker engine, for databases that do not fit into memory. `storageBytes` counts against `maxBytes` of the plan. The size is measured every second; a service that exceeds it is stopped, and the run ends with `LIMIT_EXCEEDED`. It can write more until then. |
 
 ## Checks
 
 - `http.status` and `http.json` send the request from the probe container, inside the network. No port is published on the host.
+- `container.check` compares what a program in a service prints. Use it for systems without an adapter of their own, for example `redis-cli get key`. It can do anything that the container allows, so choose a command that only reads.
+- `mysql.query` accepts one query and runs it as a user that has only `SELECT` and `SHOW VIEW`.
 - `sql.query` accepts one query, with a semicolon only at its end; write `chr(59)` for one inside a string. It wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data`, in a read-only transaction with a statement timeout.
+
+## Several systems
+
+An application often needs more than its database. For each system, decide how the plan treats it:
+
+| System | In the plan |
+|---|---|
+| has its own backup | one source, and a step that restores it: `postgres.restore`, `mysql.restore`, `container.exec` for anything else, or a [plugin](plugins.md) |
+| can start empty, such as a cache or a queue | `container.start` |
+| belongs to somebody else, such as a payment service | a stand-in: `container.start` with `aliases`, so that the application finds it under the usual host name. The stand-in has to speak HTTPS itself if the application insists on it. |
+| is not needed for the checks | leave it out |
+
+Name the last two under `externalDependencies`. They are then listed as limitations in every report, so nobody mistakes the result for a test of the real system.
+
+Use a [gate](plans.md#order-and-parallelism) to start the application only when its data is complete, and `consistencyGroup` in the [metadata](plans.md#recovery-point-metadata) to show that the backups belong to one moment.
 
 ## Isolation
 

@@ -29,7 +29,8 @@ var pinnedImage = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,254}@sha256:[a-f0
 type Plan struct {
 	Recovery     *spec.RecoveryPlan
 	Digest       string
-	Steps        []spec.Step // in execution order
+	Tasks        []Task // dependencies come first
+	Parallel     int    // how many tasks may run at the same time
 	Adapters     []sdk.Descriptor
 	Capabilities []string
 	Warnings     []string
@@ -38,6 +39,17 @@ type Plan struct {
 	DedicatedHost bool
 
 	resolved map[string]sdk.Adapter
+}
+
+// Task is a step or a check.
+type Task struct {
+	ID        string
+	Adapter   string
+	Config    json.RawMessage
+	Timeout   spec.Duration
+	DependsOn []string
+	Check     bool
+	Required  bool // steps always are
 }
 
 // Adapter returns a resolved adapter by name.
@@ -83,7 +95,8 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		return nil, err
 	}
 
-	tasks := map[string]sdk.Kind{}
+	p.Tasks = make([]Task, 0, len(s.Steps)+len(s.Checks))
+	tasks := map[string]bool{}
 	requires := slices.Concat(baseline, s.Policies.RequiredCapabilities)
 	if s.Scope == spec.ScopeApplication {
 		requires = append(requires, workloadBaseline...)
@@ -94,7 +107,7 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		if _, dup := tasks[st.ID]; dup {
 			return nil, fail(spec.CodeConfigInvalid, st.ID, "step or check %q is defined twice", st.ID)
 		}
-		tasks[st.ID] = sdk.KindStep
+		tasks[st.ID] = true
 		d, err := p.use(reg, sdk.KindStep, st.ID, st.Adapter, st.Version, &st.Config, sources)
 		if err != nil {
 			return nil, err
@@ -103,6 +116,12 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		for _, key := range d.SourceRefs {
 			used[property(st.Config, key)] = true
 		}
+		p.Tasks = append(p.Tasks, Task{ID: st.ID, Adapter: st.Adapter, Config: st.Config, Timeout: st.Timeout, DependsOn: st.DependsOn, Required: true})
+	}
+	slices.SortFunc(p.Tasks, func(a, b Task) int { return cmp.Compare(a.ID, b.ID) })
+	steps := make([]string, len(p.Tasks))
+	for i, t := range p.Tasks {
+		steps[i] = t.ID
 	}
 	applicationCheck := false
 	for i := range s.Checks {
@@ -110,13 +129,18 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		if _, dup := tasks[c.ID]; dup {
 			return nil, fail(spec.CodeConfigInvalid, c.ID, "step or check %q is defined twice", c.ID)
 		}
-		tasks[c.ID] = sdk.KindCheck
+		tasks[c.ID] = true
 		d, err := p.use(reg, sdk.KindCheck, c.ID, c.Adapter, c.Version, &c.Config, sources)
 		if err != nil {
 			return nil, err
 		}
 		requires = append(requires, d.Requires...)
 		applicationCheck = applicationCheck || c.IsRequired() && d.Category == sdk.CategoryApplication
+		after := c.DependsOn
+		if len(after) == 0 {
+			after = steps
+		}
+		p.Tasks = append(p.Tasks, Task{ID: c.ID, Adapter: c.Adapter, Config: c.Config, Timeout: c.Timeout, DependsOn: after, Check: true, Required: c.IsRequired()})
 	}
 	for _, src := range s.Sources {
 		if !used[src.ID] {
@@ -124,8 +148,24 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		}
 	}
 
-	if p.Steps, err = order(s.Steps, tasks); err != nil {
+	for _, x := range s.ExternalDependencies {
+		if x.Step != "" && !slices.Contains(steps, x.Step) {
+			return nil, fail(spec.CodeReferenceInvalid, "", "the external dependency %q names the unknown step %q", x.Name, x.Step)
+		}
+	}
+	for _, c := range s.Checks {
+		if len(c.DependsOn) == 0 {
+			if at := slices.IndexFunc(s.Steps, func(st spec.Step) bool { return slices.Contains(st.DependsOn, c.ID) }); at >= 0 {
+				return nil, fail(spec.CodeReferenceInvalid, s.Steps[at].ID, "step %q cannot depend on check %q, which runs after all steps; give the check its own dependsOn", s.Steps[at].ID, c.ID)
+			}
+		}
+	}
+	if p.Tasks, err = order(p.Tasks); err != nil {
 		return nil, err
+	}
+	p.Parallel = 1
+	if r.APIVersion != spec.APIVersionV1Alpha1 {
+		p.Parallel = s.Policies.MaxParallel
 	}
 
 	slices.Sort(requires)
@@ -141,8 +181,8 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 	if s.Scope == spec.ScopeApplication && !applicationCheck {
 		return nil, fail(spec.CodeConfigInvalid, "", "an application plan needs at least one required check of the application itself")
 	}
-	if s.Policies.MaxParallel > 1 {
-		p.warn("maxParallel is an upper limit; this version runs one task at a time")
+	if s.Policies.MaxParallel > p.Parallel {
+		p.warn("maxParallel has no effect in %s; tasks run one at a time", r.APIVersion)
 	}
 
 	slices.SortFunc(p.Adapters, func(a, b sdk.Descriptor) int { return cmp.Compare(a.Name, b.Name) })
@@ -227,47 +267,52 @@ func Properties(cfg json.RawMessage, keys []string) []string {
 	return out
 }
 
-// order sorts steps so that dependencies come first; steps that could run at
-// the same time are ordered by ID.
-func order(steps []spec.Step, tasks map[string]sdk.Kind) ([]spec.Step, error) {
-	byID := map[string]spec.Step{}
-	waiting := map[string]int{}
-	dependents := map[string][]string{}
-	for _, s := range steps {
-		byID[s.ID] = s
-		waiting[s.ID] = len(s.DependsOn)
-		for _, dep := range s.DependsOn {
-			switch tasks[dep] {
-			case sdk.KindStep:
-				dependents[dep] = append(dependents[dep], s.ID)
-			case sdk.KindCheck:
-				return nil, fail(spec.CodeReferenceInvalid, s.ID, "step %q cannot depend on check %q", s.ID, dep)
-			default:
-				return nil, fail(spec.CodeReferenceInvalid, s.ID, "step %q depends on the unknown step %q", s.ID, dep)
+// order puts dependencies first. Tasks that could run at the same time keep
+// their order.
+func order(tasks []Task) ([]Task, error) {
+	at := map[string]int{}
+	for i, t := range tasks {
+		at[t.ID] = i
+	}
+	waiting := make([]int, len(tasks))
+	dependents := make([][]int, len(tasks))
+	for i, t := range tasks {
+		kind := "step"
+		if t.Check {
+			kind = "check"
+		}
+		waiting[i] = len(t.DependsOn)
+		for _, dep := range t.DependsOn {
+			j, ok := at[dep]
+			if !ok {
+				return nil, fail(spec.CodeReferenceInvalid, t.ID, "%s %q depends on the unknown step or check %q", kind, t.ID, dep)
 			}
+			if !tasks[j].Required {
+				return nil, fail(spec.CodeReferenceInvalid, t.ID, "%s %q cannot depend on check %q, because it is not required", kind, t.ID, dep)
+			}
+			dependents[j] = append(dependents[j], i)
 		}
 	}
-	var ready []string
-	for id, n := range waiting {
+	var ready []int
+	for i, n := range waiting {
 		if n == 0 {
-			ready = append(ready, id)
+			ready = append(ready, i)
 		}
 	}
-	slices.Sort(ready)
-	out := make([]spec.Step, 0, len(steps))
+	out := make([]Task, 0, len(tasks))
 	for len(ready) > 0 {
-		id := ready[0]
+		i := ready[0]
 		ready = ready[1:]
-		out = append(out, byID[id])
-		for _, next := range dependents[id] {
+		out = append(out, tasks[i])
+		for _, next := range dependents[i] {
 			if waiting[next]--; waiting[next] == 0 {
-				at, _ := slices.BinarySearch(ready, next)
-				ready = slices.Insert(ready, at, next)
+				k, _ := slices.BinarySearch(ready, next)
+				ready = slices.Insert(ready, k, next)
 			}
 		}
 	}
-	if len(out) != len(steps) {
-		return nil, fail(spec.CodeReferenceInvalid, "", "the steps depend on each other in a circle")
+	if len(out) != len(tasks) {
+		return nil, fail(spec.CodeReferenceInvalid, "", "the steps and checks depend on each other in a circle")
 	}
 	return out, nil
 }
