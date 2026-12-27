@@ -2,7 +2,7 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.3 (2026-12-27)
 
 ### Added
 
@@ -29,6 +29,10 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 ### Changed
 
 - Reports have the version `1alpha2`.
+
+### Deprecated
+
+- Plans with `thawtest/v1alpha1`, plugin protocol 1 and manifests with version 1. They keep working until at least 0.3.0; see the [deprecation policy](docs/compatibility.md#deprecation).
 
 ### Fixed
 
