@@ -7,4 +7,10 @@ plugins: [jekyll-relative-links]
 defaults:
   - scope: {path: ""}
     values: {layout: default}
-pages_in_order: [start, plans, applications, point-in-time, machines, results, schedules, plugins, design, decisions, security-review, performance, compatibility]
+groups:
+  - title: Use it
+    pages: [start, plans, applications, point-in-time, machines, results, schedules]
+  - title: Extend it
+    pages: [plugins]
+  - title: Look inside
+    pages: [design, decisions, security-review, performance, compatibility]
