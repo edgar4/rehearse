@@ -31,4 +31,4 @@ Only the newest version gets fixes while the project is in early development.
 
 The state folder can contain restored data during a run, and always contains plans and reports. It must be readable only by you. Plans are stored as they are, so do not put secrets into them, for example into `env`.
 
-The [security review](https://edgar4.github.io/thawtest/security-review.html) lists the tests behind each protection, the findings and what is not covered.
+The [security review](https://thawtest.edgar.co.ke/security-review.html) lists the tests behind each protection, the findings and what is not covered.
