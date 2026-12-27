@@ -1,0 +1,44 @@
+good:
+  state: passed
+  why: The database loads, every check passes, and the whole restore took seven seconds.
+  time: 7.2 s
+  age: 5 h 24 min
+  exit: 0
+  tasks: &all
+    - {name: unpack, about: the archive is complete, state: passed}
+    - {name: database, about: the dump loads into PostgreSQL, state: passed}
+    - {name: orders, about: "more than 48,000 rows", state: passed}
+    - {name: customers, about: "more than 9,000 rows", state: passed}
+    - {name: invoices, about: the newest PDF is there, state: passed}
+table:
+  state: failed
+  why: It loads without an error, but the customers table never made it into the file.
+  time: unknown
+  age: 5 h 24 min
+  exit: 1
+  tasks:
+    - {name: unpack, about: the archive is complete, state: passed}
+    - {name: database, about: the dump loads into PostgreSQL, state: passed}
+    - {name: orders, about: "more than 48,000 rows", state: passed}
+    - {name: customers, about: the query failed, state: failed}
+    - {name: invoices, about: the newest PDF is there, state: passed}
+cut:
+  state: failed
+  why: The archive ends in the middle, so nothing in it can be trusted.
+  time: unknown
+  age: 5 h 24 min
+  exit: 1
+  tasks:
+    - {name: unpack, about: the archive is damaged, state: failed}
+    - {name: database, about: the dump loads into PostgreSQL, state: skipped}
+    - {name: orders, about: "more than 48,000 rows", state: skipped}
+    - {name: customers, about: "more than 9,000 rows", state: skipped}
+    - {name: invoices, about: the newest PDF is there, state: skipped}
+old:
+  state: failed
+  why: "Everything restores, but the job kept copying an old file: the data is nine days old."
+  time: 7.0 s
+  age: 9 days 2 h
+  late: true
+  exit: 4
+  tasks: *all

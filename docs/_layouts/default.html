@@ -14,21 +14,24 @@
   <meta property="og:image" content="{{ '/assets/share.png' | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="{% if page.home %}#bfe0ee{% else %}#ffffff{% endif %}" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="{% if page.home %}#123c50{% else %}#081722{% endif %}" media="(prefers-color-scheme: dark)">
-  <link rel="preload" href="{{ '/assets/fonts/rubik-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+  <meta name="theme-color" content="{% if page.home %}#070d13{% else %}#ffffff{% endif %}" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="{% if page.home %}#070d13{% else %}#0a1118{% endif %}" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="{{ '/assets/fonts/hanken-grotesk-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="{{ '/assets/logo.svg' | relative_url }}" type="image/svg+xml">
   {% if page.home %}<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Thawtest","description":{{ site.description | jsonify }},"url":{{ '/' | absolute_url | jsonify }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>{% endif %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
 </head>
 <body class="{% if page.home %}home{% else %}docs{% endif %}">
   <a class="skip" href="#content">Skip to the content</a>
-  <header>
+  <header{% if page.home %} class="deep"{% endif %}>
     <div class="wrap">
-      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/logo.svg' | relative_url }}" alt="" width="32" height="32"> <span translate="no">Thawtest</span></a>
+      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/' | relative_url }}{% if page.home %}logo-light{% else %}logo{% endif %}.svg" alt="" width="26" height="26"> <span translate="no">Thawtest</span></a>
       <nav aria-label="Main">
+        {% if page.home %}<a class="extra" href="#how">How it works</a>
+        <a class="extra" href="#restores">What it restores</a>{% endif %}
         <a href="{{ '/start.html' | relative_url }}"{% unless page.home %} aria-current="true"{% endunless %}>Docs</a>
         <a href="{{ site.repository_url }}">GitHub</a>
+        {% if page.home %}<a class="button" href="{{ '/start.html' | relative_url }}">Get started</a>{% endif %}
       </nav>
     </div>
   </header>
@@ -59,16 +62,36 @@
     <main id="content">
 {{ content }}
       {% if found %}<nav class="steps" aria-label="Next pages">
-        {% if previous %}<a href="{{ previous.url | relative_url }}">Previous: {{ previous.title }}</a>{% endif %}
-        {% if next %}<a class="next" href="{{ next.url | relative_url }}">Next: {{ next.title }}</a>{% endif %}
+        {% if previous %}<a href="{{ previous.url | relative_url }}"><span>Previous</span> {{ previous.title }}</a>{% endif %}
+        {% if next %}<a class="next" href="{{ next.url | relative_url }}"><span>Next</span> {{ next.title }}</a>{% endif %}
       </nav>{% endif %}
     </main>
   </div>
   {% endif %}
-  <footer>
+  <footer{% if page.home %} class="deep"{% endif %}>
     <div class="wrap">
-      <p>Thawtest is open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>.</p>
-      <p><a href="{{ site.repository_url }}/blob/main/SECURITY.md">Security</a> <a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a> <a href="{{ site.repository_url }}/releases">Releases</a> <a href="{{ site.repository_url }}/issues">Report a problem</a></p>
+      <div class="about">
+        <div class="brand"><img src="{{ '/assets/' | relative_url }}{% if page.home %}logo-light{% else %}logo{% endif %}.svg" alt="" width="24" height="24"> <span translate="no">Thawtest</span></div>
+        <p>Open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. Every feature is free.</p>
+      </div>
+      <nav aria-labelledby="f1"><h2 id="f1">Use it</h2><ul>
+        <li><a href="{{ '/start.html' | relative_url }}">Get started</a></li>
+        <li><a href="{{ '/applications.html' | relative_url }}">Application recovery</a></li>
+        <li><a href="{{ '/schedules.html' | relative_url }}">Schedules and API</a></li>
+        <li><a href="{{ '/plans.html' | relative_url }}">Plan reference</a></li>
+      </ul></nav>
+      <nav aria-labelledby="f2"><h2 id="f2">Look inside</h2><ul>
+        <li><a href="{{ '/design.html' | relative_url }}">How it works</a></li>
+        <li><a href="{{ '/security-review.html' | relative_url }}">Security review</a></li>
+        <li><a href="{{ '/plugins.html' | relative_url }}">Plugins</a></li>
+        <li><a href="{{ '/compatibility.html' | relative_url }}">Compatibility</a></li>
+      </ul></nav>
+      <nav aria-labelledby="f3"><h2 id="f3">Project</h2><ul>
+        <li><a href="{{ site.repository_url }}">GitHub</a></li>
+        <li><a href="{{ site.repository_url }}/releases">Releases</a></li>
+        <li><a href="{{ site.repository_url }}/blob/main/CHANGELOG.md">Changes</a></li>
+        <li><a href="{{ site.repository_url }}/blob/main/SECURITY.md">Report a security problem</a></li>
+      </ul></nav>
     </div>
   </footer>
   <script src="{{ '/assets/site.js' | relative_url }}"></script>

@@ -32,7 +32,7 @@ for (const pre of document.querySelectorAll("pre")) {
   if (pre.scrollWidth > pre.clientWidth) pre.tabIndex = 0;
 }
 
-for (const table of document.querySelectorAll(".docs table, .kinds")) {
+for (const table of document.querySelectorAll(".docs table")) {
   const names = [...table.querySelectorAll("thead th")].map((th) => th.textContent);
   for (const row of table.querySelectorAll("tbody tr")) {
     [...row.cells].forEach((cell, i) => i && cell.textContent && (cell.dataset.name = names[i]));
