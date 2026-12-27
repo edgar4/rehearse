@@ -94,7 +94,12 @@ func (c *cli) loader(e *engine.Engine, dir string) func(file string) (*planner.P
 		if err != nil {
 			return nil, err
 		}
-		p, err := planner.Build(r, e.Registry)
+		// A plugin may have been installed again since the service started.
+		reg, err := c.registry(dir, e.Store.WorkspaceDir())
+		if err != nil {
+			return nil, err
+		}
+		p, err := planner.Build(r, reg)
 		if err != nil {
 			return nil, err
 		}

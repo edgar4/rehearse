@@ -429,9 +429,14 @@ func TestSamplesConform(t *testing.T) {
 			t.Errorf("%s: %+v", name, cases)
 		}
 	}
-	both["name"] = "bad.strict"
-	if cases := conform(both, `{"mode":"good"}`); !slices.Contains(cases, Outcome{Case: "protocol 2: ends or complains after a malformed line", Passed: true}) {
+	malformed := func(cases []Outcome) bool {
+		return slices.ContainsFunc(cases, func(o Outcome) bool { return strings.HasSuffix(o.Case, "after a malformed line") && o.Passed })
+	}
+	if !malformed(cases) {
 		t.Errorf("a plugin that ends at once: %+v", cases)
+	}
+	if cases := conform(bad("verify", func(m manifest) { m["name"] = "bad.deaf" }), `{"mode":"good"}`); malformed(cases) {
+		t.Errorf("a plugin that ignores the line: %+v", cases)
 	}
 	both["name"] = "bad.oldest"
 	if cases := conform(both, `{"mode":"good"}`); !slices.ContainsFunc(cases, func(o Outcome) bool {
@@ -519,5 +524,36 @@ func TestPluginThatDoesNotEndIsKilled(t *testing.T) {
 		if runtime.GOOS != "windows" && alive(pid) {
 			t.Errorf("%s still runs", name)
 		}
+	}
+}
+
+func TestReinstalledPluginIsNotTheApprovedOne(t *testing.T) {
+	t.Parallel()
+	m := bad("verify", nil)
+	s, a, _ := install(t, m)
+	before := a.Describe()
+	if err := s.Remove(before.Name); err != nil {
+		t.Fatal(err)
+	}
+	m["configSchema"] = map[string]any{"type": "object", "description": "other permissions"}
+	if _, err := s.Install(write(t, m, badProgram), func(string) bool { return false }, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Verify([]sdk.Descriptor{before}); spec.CodeOf(err) != spec.CodePolicyDenied {
+		t.Errorf("a program that knows the old manifest: %v", err)
+	}
+}
+
+func TestSamplesAreRegularFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := exec.Command("mkfifo", filepath.Join(dir, "pipe")).Run(); err != nil {
+		t.Skip("no named pipes here")
+	}
+	s := &trialSpace{trial: Trial{Workspace: dir, Artifact: filepath.Join(dir, "pipe")}}
+	if _, err := s.Open("pipe"); spec.CodeOf(err) != spec.CodeUnsafePath {
+		t.Errorf("workspace: %v", err)
+	}
+	if _, err := s.OpenArtifact("x"); spec.CodeOf(err) != spec.CodeUnsafePath {
+		t.Errorf("artifact: %v", err)
 	}
 }

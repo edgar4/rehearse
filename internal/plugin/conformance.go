@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/edgar4/thawtest/pkg/plugin"
@@ -135,7 +136,6 @@ func (p *installed) conform(ctx context.Context, t Trial, tmp string, diagnostic
 				return err
 			}
 			io.WriteString(x.in, bad[1]+"\n")
-			x.in.Close()
 			select {
 			case f := <-x.frames:
 				x.over = f.err != nil
@@ -143,7 +143,7 @@ func (p *installed) conform(ctx context.Context, t Trial, tmp string, diagnostic
 					return errors.New("it answered as if the message were valid")
 				}
 				return nil
-			case <-time.After(startTimeout):
+			case <-time.After(startTimeout / 2):
 				return errors.New("it did nothing")
 			}
 		})
@@ -265,7 +265,12 @@ func conformEnvironment(ctx context.Context, e location, config json.RawMessage,
 	params, err := e.params(other)
 	if err == nil {
 		params.MaxBytes, params.MaxFiles = 1<<20, 100
-		if err = refused(e.operation(ctx, plugin.MethodPrepare, params, &plugin.PrepareResult{})); err == nil {
+		var x *session
+		if x, params, err = e.begin(ctx, plugin.MethodPrepare, params); err == nil {
+			err = refused(x.request(ctx, plugin.MethodPrepare, plugin.MethodPrepare, params, &plugin.PrepareResult{}))
+			x.close()
+		}
+		if err == nil {
 			err = expect(id, sdk.OwnershipProven)
 		}
 	}
@@ -290,7 +295,19 @@ func openHost(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(abs)
+	return regular(os.OpenFile(abs, os.O_RDONLY|syscall.O_NONBLOCK, 0))
+}
+
+// regular refuses anything whose reading could wait forever.
+func regular(f *os.File, err error) (*os.File, error) {
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, spec.NewError(spec.CodeUnsafePath, "only regular files can be read")
+	}
+	return f, nil
 }
 
 func conformSource(ctx context.Context, s source, t Trial, tmp string, record func(string, error) bool) {

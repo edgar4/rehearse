@@ -466,11 +466,26 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 	}
 }
 
+func TestAbandonedTimeline(t *testing.T) {
+	part := func(name string, minute int) chainPart {
+		return chainPart{File: "0001/" + name, PointPart: spec.PointPart{RecoveredAt: *at(minute)}}
+	}
+	logs := []chainPart{part("0000000100000000000000A2", 5), part("00000002.history", 5), part("0000000200000000000000A2", 4)}
+	if _, _, err := lastSegment(logs); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+		t.Errorf("the old timeline has newer changes: %v", err)
+	}
+	logs[2].RecoveredAt = *at(6)
+	if _, _, err := lastSegment(logs); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestNamesOfLogs(t *testing.T) {
 	const a, b = "0000000100000000000000A1", "0000000200000000000000A2"
 	for names, want := range map[string]string{
 		// The old primary went on after the failover.
-		a + " " + a[:22] + "A9 00000002.history " + b: "error",
+		a + " " + a[:22] + "A9 00000002.history " + b:                                                "error",
+		a + " " + a[:22] + "A9 00000002.history " + b + " 00000003.history 0000000300000000000000B0": "error",
 		// Both have the segment in which the primary changed.
 		a + " " + a[:23] + "2 00000002.history " + b: "00000000000000A2", a + " 00000002.history": "00000000000000A1",
 		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",

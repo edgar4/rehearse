@@ -403,6 +403,9 @@ func (s *Store) Verify(adapters []sdk.Descriptor) error {
 		if err != nil {
 			return err
 		}
+		if p.desc.ManifestSHA256 != d.ManifestSHA256 {
+			return refuse("a plugin was installed again after this program read its permissions")
+		}
 		if err := p.check(); err != nil {
 			return err
 		}

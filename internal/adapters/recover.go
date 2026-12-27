@@ -14,6 +14,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/edgar4/thawtest/pkg/sdk"
 	"github.com/edgar4/thawtest/pkg/spec"
@@ -108,7 +109,7 @@ var walFile = regexp.MustCompile(`^([0-9A-F]{8})(?:([0-9A-F]{16})|[0-9A-F]{16}\.
 // replay has to reach.
 func lastSegment(logs []chainPart) (newest, last string, err error) {
 	first, on := "", ""
-	begins, ends := map[string]string{}, map[string]string{}
+	begins, ends, latest := map[string]string{}, map[string]string{}, map[string]time.Time{}
 	known, used, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, x := range logs {
 		name := path.Base(x.File)
@@ -130,6 +131,9 @@ func lastSegment(logs []chainPart) (newest, last string, err error) {
 			used[m[1]], newest, on = true, max(newest, m[1]), max(on, m[1])
 			begins[m[1]] = min(cmp.Or(begins[m[1]], m[2]), m[2])
 			ends[m[1]] = max(ends[m[1]], m[2])
+			if x.RecoveredAt.After(latest[m[1]]) {
+				latest[m[1]] = x.RecoveredAt
+			}
 		}
 	}
 	if on == "" && len(logs) > 0 {
@@ -140,8 +144,12 @@ func lastSegment(logs []chainPart) (newest, last string, err error) {
 		if timeline != first && !known[timeline] {
 			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "the .history file of a timeline is missing in the logs")
 		}
-		// Both can have the segment in which the timeline changed.
-		if ends[timeline] > begins[on] && timeline != on {
+		// Two timelines can both have the segment in which they part.
+		abandoned := latest[timeline].After(latest[on])
+		for newer, begin := range begins {
+			abandoned = abandoned || newer > timeline && ends[timeline] > begin
+		}
+		if abandoned {
 			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "an old primary went on after a failover; the catalog must not list logs that the newer timeline does not contain")
 		}
 	}

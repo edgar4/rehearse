@@ -75,7 +75,7 @@ The newest full or incremental backup that is not after the recovery point is se
 - Connections need no password, as with `postgres.restore`. `user` names a superuser in the backup if it is not `postgres`.
 - PostgreSQL treats a missing segment or a damaged record as the end of the log. The step therefore compares the end of the replay with the last segment and looks for damaged records. It fails with `INTEGRITY_MISMATCH` if there is one, if a log has an unknown name or appears twice, or if the `.history` file of a newer timeline is missing.
 - After a failover, stop the archiving of the old primary. Logs that it wrote after the newer timeline began are refused, because they are not replayed.
-- An archive with links, duplicate names or more than a million entries is refused.
+- A backup with links, duplicate names or more than a million entries is refused.
 - `pg_verifybackup` compares every backup with its `backup_manifest` first. A backup without this file is refused.
 - The replay always stops at the recovery point, even if the times in the catalog are too early.
 

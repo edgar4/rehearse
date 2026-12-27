@@ -22,7 +22,7 @@ else
 fi
 if [ -n "$listed" ]; then
   sync "$dir/$2.gz"
-  publish
+  (flock 9; publish) 9> "$dir/.lock"
   exit 0
 fi
 
