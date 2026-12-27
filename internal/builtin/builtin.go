@@ -15,7 +15,7 @@ func All(workspaceDir string) []sdk.Adapter {
 	local := adapters.DataLocal{Dir: workspaceDir}
 	return []sdk.Adapter{
 		adapters.Filesystem{}, adapters.S3{}, local, docker.Environment{DataLocal: local},
-		adapters.ArchiveExtract{}, adapters.PostgresRestore{}, adapters.ContainerStart{},
-		adapters.FileExists{}, adapters.FileSHA256{}, adapters.HTTPStatus{}, adapters.HTTPJSON{}, adapters.SQLQuery{},
+		adapters.ArchiveExtract{}, adapters.PostgresRestore{}, adapters.MySQLRestore{}, adapters.ContainerExec{}, adapters.ContainerStart{},
+		adapters.FileExists{}, adapters.FileSHA256{}, adapters.HTTPStatus{}, adapters.HTTPJSON{}, adapters.SQLQuery{}, adapters.MySQLQuery{}, adapters.ContainerCheck{},
 	}
 }

@@ -173,6 +173,17 @@
               "config": {
                 "type": "object"
               },
+              "dependsOn": {
+                "description": "steps and required checks; without it, the check runs after all steps",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                },
+                "minItems": 1,
+                "maxItems": 1024,
+                "uniqueItems": true
+              },
               "required": {
                 "type": "boolean",
                 "default": true
@@ -191,6 +202,30 @@
           },
           "minItems": 1,
           "maxItems": 1024
+        },
+        "externalDependencies": {
+          "description": "systems that the restored application needs but this plan does not restore",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,127}$"
+              },
+              "step": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "description": "the step that starts a stand-in; without it, the system is not available"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 64
         },
         "objectives": {
           "type": "object",

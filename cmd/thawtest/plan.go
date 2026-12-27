@@ -109,6 +109,7 @@ type preview struct {
 	Environment  string           `json:"environment"`
 	Steps        []previewTask    `json:"steps"`
 	Checks       []previewTask    `json:"checks"`
+	Order        []string         `json:"order"`
 	Capabilities []string         `json:"requiredCapabilities"`
 	Limits       spec.Policies    `json:"policies"`
 	Objectives   *spec.Objectives `json:"objectives,omitempty"`
@@ -150,11 +151,14 @@ func (c *cli) plan(args []string) error {
 	for _, x := range s.Sources {
 		v.Sources = append(v.Sources, previewTask{ID: x.ID, Adapter: x.Adapter})
 	}
-	for _, x := range p.Steps {
-		v.Steps = append(v.Steps, previewTask{ID: x.ID, Adapter: x.Adapter, DependsOn: x.DependsOn})
+	for _, x := range p.Tasks {
+		v.Order = append(v.Order, x.ID)
+		if !x.Check {
+			v.Steps = append(v.Steps, previewTask{ID: x.ID, Adapter: x.Adapter, DependsOn: x.DependsOn})
+		}
 	}
 	for _, x := range s.Checks {
-		v.Checks = append(v.Checks, previewTask{ID: x.ID, Adapter: x.Adapter, Required: x.Required})
+		v.Checks = append(v.Checks, previewTask{ID: x.ID, Adapter: x.Adapter, DependsOn: x.DependsOn, Required: x.Required})
 	}
 	if format == "json" {
 		return writeJSON(c.stdout, v)
@@ -165,15 +169,15 @@ func (c *cli) plan(args []string) error {
 		fmt.Fprintf(c.stdout, "fetch    %s (%s)\n", x.ID, x.Adapter)
 	}
 	fmt.Fprintf(c.stdout, "prepare  %s\n", v.Environment)
-	for _, x := range v.Steps {
-		fmt.Fprintf(c.stdout, "restore  %s (%s)\n", x.ID, x.Adapter)
-	}
-	for _, x := range v.Checks {
-		optional := ""
-		if !*x.Required {
+	for _, x := range p.Tasks {
+		what, optional := "restore", ""
+		if x.Check {
+			what = "check  "
+		}
+		if !x.Required {
 			optional = ", optional"
 		}
-		fmt.Fprintf(c.stdout, "check    %s (%s%s)\n", x.ID, x.Adapter, optional)
+		fmt.Fprintf(c.stdout, "%s  %s (%s%s)\n", what, x.ID, x.Adapter, optional)
 	}
 	for _, image := range v.Images {
 		fmt.Fprintf(c.stdout, "needs    --trust-image %s\n", image)

@@ -15,6 +15,7 @@ These have their own version:
 | Reports | `1alpha2` | `1alpha1` | `schemaVersion` |
 | Plugin manifests | `2` | `1` | `manifestVersion` |
 | Plugin protocol | `2` | `1` | agreed at the start of every operation |
+| Source metadata | no version | | new optional fields can be added |
 | State folder | `1` | | the file `format` |
 | Local API | `v1alpha1` | | the path |
 
@@ -42,7 +43,7 @@ Only the necessary characters change; comments and formatting stay. The result i
 
 | From | To `thawtest/v1alpha2` |
 |---|---|
-| `thawtest/v1alpha1` | `apiVersion` changes. Fields that are new in v1alpha2 are optional. |
+| `thawtest/v1alpha1` | `apiVersion` changes. Fields that are new in v1alpha2 are optional. `maxParallel` had no effect before and now has one; `migrate` tells you if it is greater than 1. |
 | `rehearse/v1alpha1` | The same. This version, from before the project was renamed, can only be migrated, not run. |
 
 ## Deprecation

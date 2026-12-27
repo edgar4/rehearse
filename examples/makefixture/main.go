@@ -24,5 +24,9 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	if err := fixture.WriteShop(dir, time.Now()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	fmt.Println("Created synthetic backups in", dir)
 }

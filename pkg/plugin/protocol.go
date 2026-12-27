@@ -147,6 +147,11 @@ type StartServiceParams struct {
 	Files []ServiceFiles `json:"files,omitempty"`
 	// Scratch are writable in-memory folders; everything else is read-only.
 	Scratch []Scratch `json:"scratch,omitempty"`
+	// Disk are writable folders on disk. Their size counts against maxBytes of
+	// the plan, and a service that exceeds it is stopped.
+	Disk []Scratch `json:"disk,omitempty"`
+	// Aliases are further names under which other services reach this one.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type ServiceFiles struct {

@@ -41,7 +41,8 @@ func run(ctx context.Context, p plugin.Params) error {
 			return err
 		}
 		err := errors.Join(rt.StartService(ctx, plugin.StartServiceParams{Name: "db", Image: cfg.Image, Command: []string{"serve"}, Env: map[string]string{"A": "b"},
-			Files: []plugin.ServiceFiles{{Path: "existing", Target: "/in"}}, Scratch: []plugin.Scratch{{Target: "/data", Bytes: 1 << 20}}}),
+			Files: []plugin.ServiceFiles{{Path: "existing", Target: "/in"}}, Scratch: []plugin.Scratch{{Target: "/data", Bytes: 1 << 20}},
+			Disk: []plugin.Scratch{{Target: "/big", Bytes: 2 << 20}}, Aliases: []string{"db.example.com"}}),
 			rt.WaitPort(ctx, "db", 5432),
 			exec(&plugin.Input{Artifact: cfg.Source}), exec(&plugin.Input{File: "existing"}), exec(&plugin.Input{Output: "made"}), exec(&plugin.Input{Text: "typed"}))
 		answer, xerr := rt.Exchange(ctx, plugin.ExchangeParams{Service: "db", Port: 5432, Request: []byte("ping")})

@@ -26,6 +26,120 @@
       ]
     }
   },
+  "container.check": {
+    "kind": "verify",
+    "category": "application",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "description": "program and arguments; no shell is involved"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "default": {}
+        },
+        "expected": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "what the program must print, without the last newline"
+        }
+      },
+      "required": [
+        "service",
+        "command",
+        "expected"
+      ]
+    }
+  },
+  "container.exec": {
+    "kind": "step",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "description": "program and arguments; no shell is involved"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "default": {}
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "this backup is the standard input"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "this file in the workspace is the standard input"
+        },
+        "gzip": {
+          "type": "boolean",
+          "default": false,
+          "description": "decompress the standard input first"
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "new file in the workspace for what the program prints, at most 1 MiB"
+        }
+      },
+      "required": [
+        "service",
+        "command"
+      ],
+      "not": {
+        "required": [
+          "source",
+          "file"
+        ]
+      }
+    }
+  },
   "container.start": {
     "kind": "step",
     "category": "infrastructure",
@@ -85,6 +199,29 @@
           "maximum": 1099511627776,
           "default": 67108864,
           "description": "in-memory space for /tmp"
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_:-]{0,63}$",
+          "description": "user, and optionally group, that runs the program; the default is that of the image"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+            "maxLength": 253
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "description": "further host names of the service, such as that of an external system that it stands in for"
+        },
+        "readyPath": {
+          "type": "string",
+          "pattern": "^/[!-~]*$",
+          "maxLength": 2048,
+          "description": "the step also waits until a GET of this path answers with a status from 200 to 299"
         }
       },
       "required": [
@@ -306,6 +443,114 @@
       ]
     }
   },
+  "mysql.query": {
+    "kind": "verify",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^[^;]+;?\\s*$",
+          "description": "one query; a semicolon may only end it"
+        },
+        "expected": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "the value as text"
+        }
+      },
+      "required": [
+        "service",
+        "database",
+        "query",
+        "expected"
+      ]
+    }
+  },
+  "mysql.restore": {
+    "kind": "step",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "an official MySQL or MariaDB image, or one that behaves like it"
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "the backup is the dump itself"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "the dump is a file in the workspace"
+        },
+        "format": {
+          "enum": [
+            "sql",
+            "sql.gz"
+          ]
+        },
+        "storageBytes": {
+          "type": "integer",
+          "minimum": 268435456,
+          "maximum": 1099511627776,
+          "default": 536870912,
+          "description": "space for the database"
+        },
+        "storage": {
+          "enum": [
+            "memory",
+            "disk"
+          ],
+          "description": "where the data is kept while the plan runs; memory by default. On disk, storageBytes counts against maxBytes."
+        }
+      },
+      "required": [
+        "image",
+        "service",
+        "database",
+        "format"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "file"
+          ]
+        }
+      ]
+    }
+  },
   "postgres.restore": {
     "kind": "step",
     "category": "data",
@@ -348,7 +593,14 @@
           "minimum": 67108864,
           "maximum": 1099511627776,
           "default": 268435456,
-          "description": "in-memory space for the database"
+          "description": "space for the database"
+        },
+        "storage": {
+          "enum": [
+            "memory",
+            "disk"
+          ],
+          "description": "where the data is kept while the plan runs; memory by default. On disk, storageBytes counts against maxBytes."
         }
       },
       "required": [

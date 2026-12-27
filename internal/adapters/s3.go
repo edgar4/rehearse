@@ -169,6 +169,9 @@ func (S3) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Point, err
 		t = t.UTC()
 		p.RecoveredAt = &t
 	}
+	if p.ConsistencyGroup = res.Header.Get("X-Amz-Meta-Consistency-Group"); len(p.ConsistencyGroup) > 256 {
+		return sdk.Point{}, spec.NewError(spec.CodeAdapterError, "the consistency-group metadata of the object is too long")
+	}
 	for _, sum := range []string{c.SHA256, res.Header.Get("X-Amz-Meta-Sha256"), fullChecksum(res.Header.Get("X-Amz-Checksum-Sha256"))} {
 		if sum == "" {
 			continue

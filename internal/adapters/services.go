@@ -37,6 +37,64 @@ const (
 	reader = "thawtest_reader"
 )
 
+const storageSchema = `"enum": ["memory", "disk"], "description": "where the data is kept while the plan runs; memory by default. On disk, storageBytes counts against maxBytes."`
+
+// stored gives a service one writable folder for its data.
+func stored(s sdk.Service, storage string, folder sdk.Scratch) sdk.Service {
+	if storage == "disk" {
+		s.Disk = append(s.Disk, folder)
+	} else {
+		s.Scratch = append(s.Scratch, folder)
+	}
+	return s
+}
+
+// input is a dump that a program in a container reads. Whether this side could
+// read all of it says more than the program's exit code.
+type input struct {
+	io.Reader
+	f        io.Closer
+	raw, out *sourceReader
+}
+
+func (i *input) Close() error { return i.f.Close() }
+
+func (i *input) failure() error {
+	if i.raw.err != nil || i.out.err != nil {
+		return spec.NewError(spec.CodeIntegrityMismatch, "the dump cannot be read completely")
+	}
+	return nil
+}
+
+// openInput opens a fetched backup, or a file in the workspace.
+func openInput(ctx context.Context, w sdk.Workspace, source, file string, compressed bool) (*input, error) {
+	var f io.ReadCloser
+	var err error
+	if file != "" {
+		f, err = w.Open(file)
+	} else {
+		f, err = w.OpenArtifact(source)
+	}
+	if err != nil {
+		if spec.CodeOf(err) != "" {
+			return nil, err
+		}
+		return nil, spec.NewError(spec.CodeAssertionFailed, "the dump does not exist")
+	}
+	in := &input{f: f, raw: &sourceReader{r: sdk.ContextReader(ctx, f)}}
+	in.out = in.raw
+	if compressed {
+		gz, err := gzip.NewReader(in.raw)
+		if err != nil {
+			f.Close()
+			return nil, spec.NewError(spec.CodeIntegrityMismatch, "the dump is not a gzip file")
+		}
+		in.out = &sourceReader{r: gz}
+	}
+	in.Reader = in.out
+	return in, nil
+}
+
 func runtimeOf(w sdk.Workspace) (sdk.Runtime, error) {
 	r, ok := w.(sdk.Runtime)
 	if !ok {
@@ -64,7 +122,8 @@ func (PostgresRestore) Describe() sdk.Descriptor {
 				"source": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "the backup is the dump itself"},
 				"file": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "the dump is a file in the workspace"},
 				"format": {"enum": ["custom", "sql", "sql.gz"]},
-				"storageBytes": {"type": "integer", "minimum": 67108864, "maximum": 1099511627776, "default": 268435456, "description": "in-memory space for the database"}
+				"storageBytes": {"type": "integer", "minimum": 67108864, "maximum": 1099511627776, "default": 268435456, "description": "space for the database"},
+				"storage": {` + storageSchema + `}
 			},
 			"required": ["image", "service", "database", "format"],
 			"oneOf": [{"required": ["source"]}, {"required": ["file"]}]
@@ -74,8 +133,8 @@ func (PostgresRestore) Describe() sdk.Descriptor {
 
 func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 	var cfg struct {
-		Image, Service, Database, Source, File, Format string
-		StorageBytes                                   int64
+		Image, Service, Database, Source, File, Format, Storage string
+		StorageBytes                                            int64
 	}
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return err
@@ -84,18 +143,14 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err != nil {
 		return err
 	}
-	open := func() (io.ReadCloser, error) { return req.Workspace.OpenArtifact(cfg.Source) }
-	if cfg.File != "" {
-		open = func() (io.ReadCloser, error) { return req.Workspace.Open(cfg.File) }
-	}
-	dump, err := open()
+	dump, err := openInput(ctx, req.Workspace, cfg.Source, cfg.File, cfg.Format == "sql.gz")
 	if err != nil {
-		return spec.NewError(spec.CodeAssertionFailed, "the dump does not exist")
+		return err
 	}
 	defer dump.Close()
 
 	const socket = "/var/run/postgresql"
-	if err := rt.StartService(ctx, sdk.Service{
+	if err := rt.StartService(ctx, stored(sdk.Service{
 		Name: cfg.Service, Image: cfg.Image, User: "postgres",
 		Env: map[string]string{
 			"POSTGRES_DB": cfg.Database, "PGDATA": "/var/lib/postgresql/thawtest",
@@ -103,32 +158,22 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 			// is worth a password that would have to be stored in the plan.
 			"POSTGRES_HOST_AUTH_METHOD": "trust",
 		},
-		Scratch: []sdk.Scratch{{Target: "/var/lib/postgresql", Bytes: cfg.StorageBytes}, {Target: socket, Bytes: 1 << 20}, {Target: "/tmp", Bytes: 16 << 20}},
-	}); err != nil {
+		Scratch: []sdk.Scratch{{Target: socket, Bytes: 1 << 20}, {Target: "/tmp", Bytes: 16 << 20}},
+	}, cfg.Storage, sdk.Scratch{Target: "/var/lib/postgresql", Bytes: cfg.StorageBytes})); err != nil {
 		return err
 	}
 	if err := rt.WaitPort(ctx, cfg.Service, 5432); err != nil {
 		return err
 	}
 
-	var input io.Reader = sdk.ContextReader(ctx, dump)
-	if cfg.Format == "sql.gz" {
-		if input, err = gzip.NewReader(input); err != nil {
-			return spec.NewError(spec.CodeIntegrityMismatch, "the dump is not a gzip file")
-		}
-	}
-	source := &sourceReader{r: input}
 	psql := []string{"psql", "--username", "postgres", "--dbname", cfg.Database, "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1"}
 	load := append(psql, "--single-transaction", "--output", "/dev/null")
 	if cfg.Format == "custom" {
 		load = []string{"pg_restore", "--username", "postgres", "--dbname", cfg.Database, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges"}
 	}
-	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, Command: load, Stdin: source, MaxOutput: maxSQLResult})
-	if err != nil {
+	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, Command: load, Stdin: dump, MaxOutput: maxSQLResult})
+	if err = errors.Join(err, dump.failure()); err != nil {
 		return err
-	}
-	if source.err != nil {
-		return spec.NewError(spec.CodeIntegrityMismatch, "the dump cannot be read completely")
 	}
 	if res.ExitCode != 0 {
 		return spec.NewError(spec.CodeIntegrityMismatch, "PostgreSQL could not restore the dump")
@@ -161,7 +206,10 @@ func (ContainerStart) Describe() sdk.Descriptor {
 				"env": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 4096}, "maxProperties": 64, "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}, "default": {}},
 				"files": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "restored files that the application may read"},
 				"filesTarget": {"type": "string", "pattern": "^(/[A-Za-z0-9._-]+)+$", "maxLength": 256},
-				"scratchBytes": {"type": "integer", "minimum": 1048576, "maximum": 1099511627776, "default": 67108864, "description": "in-memory space for /tmp"}
+				"scratchBytes": {"type": "integer", "minimum": 1048576, "maximum": 1099511627776, "default": 67108864, "description": "in-memory space for /tmp"},
+				"user": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_:-]{0,63}$", "description": "user, and optionally group, that runs the program; the default is that of the image"},
+				"aliases": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$", "maxLength": 253}, "minItems": 1, "maxItems": 16, "uniqueItems": true, "description": "further host names of the service, such as that of an external system that it stands in for"},
+				"readyPath": {` + pathPattern + `, "description": "the step also waits until a GET of this path answers with a status from 200 to 299"}
 			},
 			"required": ["image", "service", "port"],
 			"dependentRequired": {"files": ["filesTarget"], "filesTarget": ["files"]}
@@ -171,11 +219,11 @@ func (ContainerStart) Describe() sdk.Descriptor {
 
 func (ContainerStart) Run(ctx context.Context, req sdk.StepRequest) error {
 	var cfg struct {
-		Image, Service, Files, FilesTarget string
-		Port                               int
-		Command                            []string
-		Env                                map[string]string
-		ScratchBytes                       int64
+		Image, Service, User, Files, FilesTarget, ReadyPath string
+		Port                                                int
+		Command, Aliases                                    []string
+		Env                                                 map[string]string
+		ScratchBytes                                        int64
 	}
 	if err := json.Unmarshal(req.Config, &cfg); err != nil {
 		return err
@@ -184,7 +232,7 @@ func (ContainerStart) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err != nil {
 		return err
 	}
-	s := sdk.Service{Name: cfg.Service, Image: cfg.Image, Command: cfg.Command, Env: cfg.Env,
+	s := sdk.Service{Name: cfg.Service, Image: cfg.Image, User: cfg.User, Command: cfg.Command, Env: cfg.Env, Aliases: cfg.Aliases,
 		Scratch: []sdk.Scratch{{Target: "/tmp", Bytes: cfg.ScratchBytes}}}
 	if cfg.Files != "" {
 		if path.Clean(cfg.FilesTarget) != cfg.FilesTarget {
@@ -201,7 +249,40 @@ func (ContainerStart) Run(ctx context.Context, req sdk.StepRequest) error {
 	if err := rt.StartService(ctx, s); err != nil {
 		return err
 	}
-	return rt.WaitPort(ctx, cfg.Service, cfg.Port)
+	for {
+		// This also notices that the service has stopped.
+		if err := rt.WaitPort(ctx, cfg.Service, cfg.Port); err != nil || cfg.ReadyPath == "" {
+			return err
+		}
+		status, _, err := request(ctx, rt, cfg.Service, cfg.Port, cfg.ReadyPath)
+		if err == nil && status/100 == 2 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// request sends one GET inside the recovery network. Redirects are not
+// followed: a redirect is just another status.
+func request(ctx context.Context, rt sdk.Runtime, service string, port int, path string) (status int, body []byte, err error) {
+	answer, err := rt.Exchange(ctx, service, port, []byte("GET "+path+" HTTP/1.1\r\nHost: "+service+":"+strconv.Itoa(port)+
+		"\r\nUser-Agent: thawtest\r\nAccept: */*\r\nConnection: close\r\n\r\n"), maxHTTPResponse)
+	if err != nil {
+		return 0, nil, err
+	}
+	res, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(answer)), nil)
+	if err == nil {
+		defer res.Body.Close()
+		body, err = io.ReadAll(io.LimitReader(res.Body, maxHTTPResponse))
+	}
+	if err != nil {
+		return 0, nil, spec.NewError(spec.CodeAssertionFailed, "the service did not answer with valid HTTP")
+	}
+	return res.StatusCode, body, nil
 }
 
 type httpConfig struct {
@@ -210,8 +291,6 @@ type httpConfig struct {
 	Expected               json.RawMessage
 }
 
-// get sends one request inside the recovery network. Redirects are not
-// followed: a redirect is just another status.
 func get(ctx context.Context, w sdk.Workspace, raw json.RawMessage) (cfg httpConfig, body []byte, err error) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return cfg, nil, err
@@ -220,22 +299,12 @@ func get(ctx context.Context, w sdk.Workspace, raw json.RawMessage) (cfg httpCon
 	if err != nil {
 		return cfg, nil, err
 	}
-	request := "GET " + cfg.Path + " HTTP/1.1\r\nHost: " + cfg.Service + ":" + strconv.Itoa(cfg.Port) +
-		"\r\nUser-Agent: thawtest\r\nAccept: */*\r\nConnection: close\r\n\r\n"
-	answer, err := rt.Exchange(ctx, cfg.Service, cfg.Port, []byte(request), maxHTTPResponse)
+	status, body, err := request(ctx, rt, cfg.Service, cfg.Port, cfg.Path)
 	if err != nil {
 		return cfg, nil, err
 	}
-	res, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(answer)), nil)
-	if err == nil {
-		defer res.Body.Close()
-		body, err = io.ReadAll(io.LimitReader(res.Body, maxHTTPResponse))
-	}
-	if err != nil {
-		return cfg, nil, spec.NewError(spec.CodeAssertionFailed, "the service did not answer with valid HTTP")
-	}
-	if res.StatusCode != cfg.ExpectedStatus {
-		return cfg, nil, spec.NewError(spec.CodeAssertionFailed, fmt.Sprintf("the service answered with status %d instead of %d", res.StatusCode, cfg.ExpectedStatus))
+	if status != cfg.ExpectedStatus {
+		return cfg, nil, spec.NewError(spec.CodeAssertionFailed, fmt.Sprintf("the service answered with status %d instead of %d", status, cfg.ExpectedStatus))
 	}
 	return cfg, body, nil
 }
@@ -366,14 +435,5 @@ func (SQLQuery) Verify(ctx context.Context, req sdk.CheckRequest) error {
 			// COPY accepts exactly one query and nothing that changes data. The
 			// config schema refuses a semicolon that could start a second one.
 			"--command", "COPY (" + strings.TrimRight(strings.TrimSpace(cfg.Query), "; \n\t") + "\n) TO STDOUT"}})
-	if err != nil {
-		return err
-	}
-	if res.ExitCode != 0 {
-		return spec.NewError(spec.CodeAssertionFailed, "the query failed")
-	}
-	if strings.TrimSuffix(string(res.Stdout), "\n") != cfg.Expected {
-		return spec.NewError(spec.CodeAssertionFailed, "the result differs from the expected value")
-	}
-	return nil
+	return compare(res, err, cfg.Expected, "the query failed")
 }

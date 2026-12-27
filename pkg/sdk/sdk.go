@@ -190,6 +190,12 @@ type Service struct {
 	Files []ServiceFiles
 	// Scratch are writable in-memory folders; everything else is read-only.
 	Scratch []Scratch
+	// Disk are writable folders on disk. Their size counts against the limits
+	// of the workspace, and a service that exceeds it is stopped.
+	Disk []Scratch
+	// Aliases are further names under which other services reach this one, such
+	// as the host name of an external system that it stands in for.
+	Aliases []string
 }
 
 type ServiceFiles struct {

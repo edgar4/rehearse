@@ -120,7 +120,7 @@ func TestRuntimeOfAPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`start {"Name":"db","Image":"` + image + `","Command":["serve"],"Env":{"A":"b"},"User":"","Files":[{"Path":"existing","Target":"/in"}],"Scratch":[{"Target":"/data","Bytes":1048576}]}`,
+		`start {"Name":"db","Image":"` + image + `","Command":["serve"],"Env":{"A":"b"},"User":"","Files":[{"Path":"existing","Target":"/in"}],"Scratch":[{"Target":"/data","Bytes":1048576}],"Disk":[{"Target":"/big","Bytes":2097152}],"Aliases":["db.example.com"]}`,
 		"wait db", "exec backup", "exec existing", "exec made here", "exec typed", "exchange ping"}
 	if !slices.Equal(f.calls, want) {
 		t.Errorf("calls = %q", f.calls)

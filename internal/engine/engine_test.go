@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -33,6 +34,7 @@ type lab struct {
 	files  []fixture.File
 	at     time.Time
 	edits  []string
+	group  string
 	wrap   func(sdk.Adapter) sdk.Adapter
 	ctx    context.Context
 	now    func() time.Time
@@ -72,6 +74,15 @@ func (l *lab) run() (*spec.Report, error) {
 	}
 	if err := fixture.Write(filepath.Join(l.dir, "fixtures"), "backup", b, l.at); err != nil {
 		l.t.Fatal(err)
+	}
+	if meta := filepath.Join(l.dir, "fixtures", "backup.metadata.json"); l.group != "" {
+		b, err := os.ReadFile(meta)
+		if err == nil {
+			err = os.WriteFile(meta, bytes.Replace(b, []byte("{"), []byte(`{"consistencyGroup": "`+l.group+`",`), 1), 0o644)
+		}
+		if err != nil {
+			l.t.Fatal(err)
+		}
 	}
 	text, err := os.ReadFile("../../examples/filesystem.yaml")
 	if err != nil {

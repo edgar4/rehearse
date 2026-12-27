@@ -33,6 +33,9 @@ func (c *cli) migrate(args []string) error {
 		fmt.Fprintf(c.stdout, "%s already has the newest version, %s.\n", file, spec.APIVersion)
 		return nil
 	}
+	if r, err := config.Decode(file, out); err == nil && r.Spec.Policies.MaxParallel > 1 {
+		fmt.Fprintf(c.stdout, "Note: maxParallel is %d. It had no effect before, but lets tasks run at the same time in the new version.\n", r.Spec.Policies.MaxParallel)
+	}
 	if !write {
 		fmt.Fprintf(c.stdout, "%s would change from %s to %s. Nothing was written; repeat the command with --write.\n", file, from, spec.APIVersion)
 		return nil

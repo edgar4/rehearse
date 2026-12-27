@@ -243,8 +243,10 @@ func (v *planView) describe(p *planner.Plan) {
 	for _, t := range x.Sources {
 		v.Sources = append(v.Sources, taskView{ID: t.ID, Adapter: t.Adapter})
 	}
-	for _, t := range p.Steps {
-		v.Steps = append(v.Steps, taskView{ID: t.ID, Adapter: t.Adapter})
+	for _, t := range p.Tasks {
+		if !t.Check {
+			v.Steps = append(v.Steps, taskView{ID: t.ID, Adapter: t.Adapter})
+		}
 	}
 	for _, t := range x.Checks {
 		v.Checks = append(v.Checks, taskView{ID: t.ID, Adapter: t.Adapter, Optional: !t.IsRequired()})
