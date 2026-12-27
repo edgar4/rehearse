@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/edgar4/thawtest/internal/dump"
 	"github.com/edgar4/thawtest/internal/fixture"
 	"github.com/edgar4/thawtest/pkg/spec"
 	"github.com/edgar4/thawtest/schemas"
@@ -340,6 +342,34 @@ func TestInitForABackup(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.dir, "thawtest.yaml")); err == nil {
 		t.Error("a plan was written for an unusable backup")
+	}
+}
+
+func TestInitForADump(t *testing.T) {
+	s := site{t, t.TempDir()}
+	const postgres = "-- Dumped by pg_dump version %s\n-- Data for Name: orders;\nCOPY public.\"Orders\" (id) FROM stdin;\n1\n"
+	for name, tt := range map[string]struct{ dump, image, query string }{
+		"postgres":   {fmt.Sprintf(postgres, "12.1"), serverImages[dump.PostgreSQL][0].name, `query: "SELECT count(*) > 0 FROM public.\"Orders\""`},
+		"postgres17": {fmt.Sprintf(postgres, "17.6"), serverImages[dump.PostgreSQL][3].name, "expected: \"t\""},
+		"mysql":      {"-- Server version\t8.1.0\nINSERT INTO `orders` VALUES (1);\n", serverImages[dump.MySQL][1].name, "FROM `orders`"},
+		"mariadb":    {"-- Server version\t11.8.3-MariaDB\nINSERT INTO `orders` VALUES (1);\n", serverImages[dump.MariaDB][2].name, "expected: \"1\""},
+	} {
+		s.write(name+".sql", []byte(tt.dump))
+		r := s.exec("init", "--force", "--backup", name+".sql")
+		plan := string(read(t, filepath.Join(s.dir, "thawtest.yaml")))
+		if r.exit != 0 || !strings.Contains(plan, "image: "+tt.image) || !strings.Contains(plan, tt.query) ||
+			!strings.Contains(r.stdout, "docker pull "+tt.image) || !strings.Contains(r.stdout, "--allow-source-root . --dedicated-host --trust-image "+tt.image) {
+			t.Errorf("%s: %+v\n%s", name, r, plan)
+		}
+		if r := s.exec("validate"); r.exit != 0 || r.stderr != "" {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	for name, text := range map[string]string{"newer": fmt.Sprintf(postgres, "99.1"), "without rows": "-- Server version\t8.4.0\n"} {
+		s.write("dump.sql", []byte(text))
+		if r := s.exec("init", "--force", "--backup", "dump.sql"); r.exit != 2 {
+			t.Errorf("%s: %+v", name, r)
+		}
 	}
 }
 

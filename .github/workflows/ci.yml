@@ -79,7 +79,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Fetch the images of the tests by digest
-        run: grep -ohE '[a-z]+@sha256:[0-9a-f]{64}' examples/*.yaml cmd/thawtest/*_test.go | sort -u | xargs -n 1 docker pull --quiet
+        run: grep -ohE '[a-z]+@sha256:[0-9a-f]{64}' examples/*.yaml cmd/thawtest/*.go | sort -u | xargs -n 1 docker pull --quiet
       - run: go test -v -run Application ./cmd/thawtest
         env:
           THAWTEST_TEST_DOCKER: "1"

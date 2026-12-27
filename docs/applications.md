@@ -7,6 +7,8 @@ description: Restore PostgreSQL and files into isolated Docker containers and ve
 
 With `docker.isolated`, Thawtest restores databases and files, starts the application next to them, and verifies it over HTTP and SQL, on a network without egress.
 
+For a database alone, [`thawtest init`](start.md#a-database) writes the plan.
+
 ## Requirements
 
 - Docker Engine 28 or later with Linux containers, on this machine. Engines behind `tcp://` or `ssh://` are refused. `thawtest doctor` reports whether it is usable.
@@ -36,7 +38,7 @@ thawtest run -f examples/application.yaml \
 | Step | Details |
 |---|---|
 | `archive.extract` | unpacks the archive into the workspace |
-| `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. `custom` dumps are restored without owners and privileges. |
+| `postgres.restore` | Starts an empty server and loads the dump with `psql` or `pg_restore` in one transaction that stops at the first error. `custom` dumps are restored without owners and privileges. Roles that the dump names are created first, without the right to log in. |
 | `postgres.recover` | Restores a physical backup to [an exact moment](point-in-time.md#postgresql). |
 | `mysql.restore` | Starts an empty MySQL or MariaDB server and loads the dump of one database with the client in the image, which stops at the first error. MySQL cannot do this in one transaction. |
 | `container.exec` | Runs `command` in a running service, without a shell. `source` or `file` is its standard input, and `output` a new file in the workspace for what it prints. Every other exit code than 0 is an error. |
@@ -60,7 +62,7 @@ A dump that was cut off between two statements can load without an error. State 
 - `http.status` and `http.json` send the request from the probe container, inside the network. No port is published on the host.
 - `container.check` compares what a program in a service prints. Use it for systems without an adapter of their own, for example `redis-cli get key`. It can do anything that the container allows, so choose a command that only reads.
 - `mysql.query` accepts one query and runs it as a user that has only `SELECT` and `SHOW VIEW`. In both kinds of query, a result without a row never passes, and tabs, line breaks and backslashes in a value appear as `\t`, `\n` and `\\`.
-- `sql.query` accepts one query, with a semicolon only at its end; write `chr(59)` for one inside a string. It wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data`, in a read-only transaction with a statement timeout.
+- `sql.query` accepts one query, with a semicolon only at its end; write `chr(59)` for one inside a string. It wraps the query in `COPY (…) TO STDOUT` and runs it as a role that has only `pg_read_all_data` and sees all rows despite row-level security, in a read-only transaction with a statement timeout.
 
 ## Several systems
 

@@ -127,6 +127,16 @@ func TestPostgresRestore(t *testing.T) {
 	if err := run(f, "good.gz", "sql.gz"); err != nil || string(f.input) != "SELECT 1;" || len(f.commands) != 2 || f.services[0].User != "postgres" {
 		t.Errorf("%v, input %q, commands %q", err, f.input, f.commands)
 	}
+	f = &fakeRuntime{}
+	out, err := w.Create("owned")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Write([]byte("ALTER TABLE t OWNER TO shop;\nGRANT SELECT ON t TO \"Read Only\";\n"))
+	out.Close()
+	if err := run(f, "owned", "sql"); err != nil || len(f.commands) != 3 || f.commands[0][len(f.commands[0])-1] != `CREATE ROLE "shop"; CREATE ROLE "Read Only"` {
+		t.Errorf("%v, commands %q", err, f.commands)
+	}
 	for name, tt := range map[string]struct {
 		f            *fakeRuntime
 		file, format string

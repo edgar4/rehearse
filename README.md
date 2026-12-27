@@ -1,6 +1,9 @@
 <h1 align="center">
-  <a href="https://edgar4.github.io/thawtest/">
-    <img src="docs/assets/banner.webp" alt="Thawtest. Prove your backups restore." width="100%">
+  <a href="https://thawtest.edgar.co.ke/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.webp">
+      <img src="docs/assets/banner-light.webp" alt="Thawtest. Prove your backups restore." width="100%">
+    </picture>
   </a>
 </h1>
 
@@ -9,7 +12,7 @@
 [![CI](https://github.com/edgar4/thawtest/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/edgar4/thawtest/actions/workflows/ci.yml?query=branch%3Amain)
 [![License](https://img.shields.io/github/license/edgar4/thawtest)](LICENSE)
 
-[Documentation](https://edgar4.github.io/thawtest/) · [Get started](https://edgar4.github.io/thawtest/start.html) · [Plans](https://edgar4.github.io/thawtest/plans.html) · [Applications](https://edgar4.github.io/thawtest/applications.html) · [Plugins](https://edgar4.github.io/thawtest/plugins.html)
+[Documentation](https://thawtest.edgar.co.ke/) · [Get started](https://thawtest.edgar.co.ke/start.html) · [Plans](https://thawtest.edgar.co.ke/plans.html) · [Applications](https://thawtest.edgar.co.ke/applications.html) · [Plugins](https://thawtest.edgar.co.ke/plugins.html)
 
 </div>
 
@@ -23,7 +26,7 @@ Thawtest makes that test a file and one command, so you can run it every night.
 
 ## Try it
 
-[Download it](https://edgar4.github.io/thawtest/start.html#1-install) for Linux, macOS or Windows, or install it with [Go](https://go.dev/dl/) 1.21 or newer:
+[Download it](https://thawtest.edgar.co.ke/start.html#1-install) for Linux, macOS or Windows, or install it with [Go](https://go.dev/dl/) 1.21 or newer:
 
 ```sh
 go install github.com/edgar4/thawtest/cmd/thawtest@latest
@@ -51,14 +54,16 @@ thawtest init --backup /backups/site.tar.gz
 thawtest run --allow-source-root /backups
 ```
 
-The first command writes a plan, `thawtest.yaml`. Add the files that matter to you, and keep it with your code. [Get started](docs/start.md) shows how.
+The first command writes a plan, `thawtest.yaml`. Add what matters to you, and keep it with your code.
+
+It works the same for a dump of a PostgreSQL, MySQL or MariaDB database. That needs Docker, and `init` tells you which image to fetch first. [Get started](docs/start.md) shows how.
 
 ## What it can test
 
 - **Files** - unpack a tar.gz archive and check what is in it.
-- **Databases** - load a PostgreSQL, MySQL or MariaDB dump and run queries on it, or [go back to an exact moment](https://edgar4.github.io/thawtest/point-in-time.html) with incremental backups and logs.
+- **Databases** - load a PostgreSQL, MySQL or MariaDB dump and run queries on it, or [go back to an exact moment](https://thawtest.edgar.co.ke/point-in-time.html) with incremental backups and logs.
 - **Applications** - start your application with the restored data, in containers without a way out to the network.
-- **Several machines** - run the plans of [several machines](https://edgar4.github.io/thawtest/machines.html) as one test, over SSH.
+- **Several machines** - run the plans of [several machines](https://thawtest.edgar.co.ke/machines.html) as one test, over SSH.
 - **Backup storage** - read from a folder or from S3-compatible storage.
 - **Anything else** - add steps and checks with [plugins](docs/plugins.md) in any language.
 

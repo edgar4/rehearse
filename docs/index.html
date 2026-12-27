@@ -9,10 +9,14 @@ home: true
   <symbol id="arrow" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
 </svg>
 
-<section class="hero deep">
-  <picture class="ice">
+<section class="hero">
+  <picture class="ice on-light">
+    <source media="(max-width: 900px)" srcset="{{ '/assets/ice-light-small.webp' | relative_url }}" width="1000" height="840">
+    <img src="{{ '/assets/ice-light.webp' | relative_url }}" alt="A database frozen inside a block of ice that is starting to melt" width="2200" height="1050" loading="lazy" fetchpriority="high">
+  </picture>
+  <picture class="ice on-dark">
     <source media="(max-width: 900px)" srcset="{{ '/assets/ice-small.webp' | relative_url }}" width="1000" height="840">
-    <img src="{{ '/assets/ice.webp' | relative_url }}" alt="A database frozen inside a block of ice that is starting to melt" width="2200" height="1050" fetchpriority="high">
+    <img src="{{ '/assets/ice.webp' | relative_url }}" alt="A database frozen inside a block of ice that is starting to melt" width="2200" height="1050" loading="lazy" fetchpriority="high">
   </picture>
   <div class="wrap">
     <h1>Prove your backups restore</h1>
@@ -24,7 +28,7 @@ home: true
 
 <section class="lab">
   <div class="wrap">
-    <fieldset class="panel deep">
+    <fieldset class="panel">
       <legend>Four backups of one shop. Every backup job reported success.</legend>
       <div class="files">
         <label><input type="radio" name="backup" value="good"> <b>Monday</b> <span>shop.tar.gz</span></label>
@@ -56,46 +60,26 @@ home: true
   </div>
 </section>
 
-<section id="how">
-  <div class="wrap">
-    <h2>Write down once what a good restore is</h2>
-    <p class="intro">A plan is one file next to your code. It says where the backup is, how to restore it and what has to be true afterwards.</p>
-    <fieldset class="plan">
-      <legend class="hide">Parts of the plan</legend>
-      <div class="parts">
-        <label><input type="radio" name="part" value="copy" checked> <b>Copy</b> <span>Fetch the backup from a folder or S3&#8209;compatible storage and compare its checksum.</span></label>
-        <label><input type="radio" name="part" value="restore"> <b>Restore</b> <span>Unpack files, load the database, start the application. The network has no way out.</span></label>
-        <label><input type="radio" name="part" value="check"> <b>Check</b> <span>Run your own queries, look for files, or ask the application itself.</span></label>
-        <label><input type="radio" name="part" value="measure"> <b>Measure</b> <span>Fail if the recovery takes too long or the backup is too old.</span></label>
-        <label><input type="radio" name="part" value="delete"> <b>Delete</b> <span>Remove everything this run created, also after a failure. The report stays.</span></label>
-      </div>
-      <div class="code">
-        <p>thawtest.yaml</p>
-        <pre tabindex="0"><code><span data-part="copy"><i>sources</i>:
-  - <i>id</i>: nightly
-    <i>adapter</i>: filesystem
-    <i>config</i>:
-      <i>path</i>: backups/shop.tar.gz
-</span><span data-part="restore"><i>steps</i>:
-  - <i>id</i>: unpack
-    <i>adapter</i>: archive.extract
-  - <i>id</i>: database
-    <i>adapter</i>: postgres.restore
-    <i>dependsOn</i>: [unpack]
-</span><span data-part="check"><i>checks</i>:
-  - <i>id</i>: orders
-    <i>adapter</i>: sql.query
-    <i>config</i>:
-      <i>query</i>: SELECT count(*) &gt; 48000 FROM orders
-      <i>expected</i>: "t"
-</span><span data-part="measure"><i>objectives</i>:
-  <i>rto</i>: 15m
-  <i>rpo</i>: 24h
-</span><span data-part="delete"><i>cleanup</i>:
-  <i>strategy</i>: always</span></code></pre>
-        <p class="more">Shortened. <a href="{{ '/plans.html' | relative_url }}">Read the plan reference</a></p>
-      </div>
-    </fieldset>
+<section>
+  <div class="wrap quick">
+    <div>
+      <h2>Two commands, and you know</h2>
+      <p class="intro">Point Thawtest at an archive or a database dump. It writes the plan for you, restores the backup, checks it and cleans up.</p>
+      <p>For a database you need Docker, and fetch its image once.</p>
+      <p><a class="link" href="{{ '/start.html' | relative_url }}">Test your first backup <svg><use href="#arrow"/></svg></a></p>
+    </div>
+    <div>
+{% highlight sh %}
+thawtest init --backup /backups/site.tar.gz
+thawtest run --allow-source-root /backups
+{% endhighlight %}
+      <pre class="output" aria-label="Result, shortened"><code>my-backup: <b>PASSED</b> (exit 0)
+
+step       extract        <b>passed</b>
+check      file-present   <b>passed</b>
+objective  recovery time  <b>passed</b>   33ms
+cleanup                   completed</code></pre>
+    </div>
   </div>
 </section>
 
@@ -107,9 +91,9 @@ home: true
         <h3>Databases</h3>
         <p>Load a PostgreSQL, MySQL or MariaDB dump into a fresh server and run the queries that matter to you.</p>
         <div class="art query">
-          <p><b>orders</b> <code>SELECT count(*) &gt; 48000 FROM orders</code> <svg class="passed"><use href="#ok"/></svg></p>
-          <p><b>customers</b> <code>SELECT count(*) &gt; 9000 FROM customers</code> <svg class="failed"><use href="#no"/></svg></p>
-          <p><b>newest-order</b> <code>SELECT max(id) FROM orders</code> <svg class="passed"><use href="#ok"/></svg></p>
+          <p><b>orders</b> <code class="highlight"><span class="k">SELECT</span> <span class="k">count</span>(*) &gt; <span class="mi">48000</span> <span class="k">FROM</span> orders</code> <svg class="passed"><use href="#ok"/></svg></p>
+          <p><b>customers</b> <code class="highlight"><span class="k">SELECT</span> <span class="k">count</span>(*) &gt; <span class="mi">9000</span> <span class="k">FROM</span> customers</code> <svg class="failed"><use href="#no"/></svg></p>
+          <p><b>newest-order</b> <code class="highlight"><span class="k">SELECT</span> <span class="k">max</span>(id) <span class="k">FROM</span> orders</code> <svg class="passed"><use href="#ok"/></svg></p>
         </div>
       </a>
       <a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">
@@ -128,7 +112,7 @@ home: true
         <div class="art answer">
           <p><b>GET</b> /health <span class="passed">200</span></p>
           <p><b>GET</b> /documents/1 <span class="passed">200</span></p>
-          <pre><code>{ "available": true }</code></pre>
+          <pre class="highlight"><code><span class="p">{</span> <span class="nl">"available"</span><span class="p">:</span> <span class="kc">true</span> <span class="p">}</span></code></pre>
         </div>
       </a>
       <a class="wide" href="{{ '/point-in-time.html' | relative_url }}">
@@ -174,21 +158,33 @@ home: true
   </div>
 </section>
 
-<section class="night deep">
+<section class="soft">
   <div class="wrap">
     <div class="top">
       <h2>Every night, without you</h2>
       <p class="intro">Any scheduler works, because a run that doesn’t pass ends with an exit code other than 0. Or use the built-in schedules, with a dashboard, webhooks and Prometheus metrics on your own machine.</p>
     </div>
     <div class="nightly">
-    <picture>
-      <source media="(max-width: 700px)" srcset="{{ '/assets/dashboard-small.webp' | relative_url }}" width="1300" height="619">
-      <img src="{{ '/assets/dashboard.webp' | relative_url }}" alt="The dashboard with five runs of one plan. Four passed in about seven seconds, one failed." width="2000" height="1240" loading="lazy">
-    </picture>
+  <picture class="on-light">
+    <source media="(max-width: 700px)" srcset="{{ '/assets/dashboard-light-small.webp' | relative_url }}" width="1300" height="619">
+    <img src="{{ '/assets/dashboard-light.webp' | relative_url }}" alt="The dashboard with five runs of one plan. Four passed in about seven seconds, one failed." width="2000" height="1240" loading="lazy">
+  </picture>
+  <picture class="on-dark">
+    <source media="(max-width: 700px)" srcset="{{ '/assets/dashboard-small.webp' | relative_url }}" width="1300" height="619">
+    <img src="{{ '/assets/dashboard.webp' | relative_url }}" alt="The dashboard with five runs of one plan. Four passed in about seven seconds, one failed." width="2000" height="1240" loading="lazy">
+  </picture>
     <div class="ways">
-      <div><h3>With cron</h3><pre class="shell"><code>30 3 * * * thawtest run <span>-f /etc/shop.yaml</span> <span>--allow-source-root /backups</span></code></pre></div>
-      <div><h3>With the built-in schedules</h3><pre class="shell"><code>thawtest plans add <span>--allow-source-root /backups</span> <span>--schedule "30 3 * * *"</span>
-thawtest daemon --listen 127.0.0.1:7331</code></pre></div>
+      <div><h3>With cron</h3>
+{% highlight sh %}
+30 3 * * * thawtest run -f /etc/shop.yaml --allow-source-root /backups
+{% endhighlight %}
+</div>
+      <div><h3>With the built-in schedules</h3>
+{% highlight sh %}
+thawtest plans add --allow-source-root /backups --schedule "30 3 * * *"
+thawtest daemon --listen 127.0.0.1:7331
+{% endhighlight %}
+</div>
       <p><a class="link" href="{{ '/schedules.html' | relative_url }}">Set up a schedule <svg><use href="#arrow"/></svg></a></p>
     </div>
     </div>
@@ -212,15 +208,22 @@ thawtest daemon --listen 127.0.0.1:7331</code></pre></div>
   </div>
 </section>
 
-<section class="end deep">
-  <picture class="ice">
+<section class="end">
+  <picture class="ice on-light">
+    <img src="{{ '/assets/thawed-light.webp' | relative_url }}" alt="The same database, free of the ice, in a pool of water" width="1800" height="820" loading="lazy">
+  </picture>
+  <picture class="ice on-dark">
     <img src="{{ '/assets/thawed.webp' | relative_url }}" alt="The same database, free of the ice, in a pool of water" width="1800" height="820" loading="lazy">
   </picture>
   <div class="wrap">
     <h2>Thaw one tonight</h2>
     <p class="lead">The demo makes a small backup, restores it and shows you the result.</p>
-    <pre class="shell"><code>go install github.com/edgar4/thawtest/cmd/thawtest@latest
-thawtest demo</code></pre>
+    
+{% highlight sh %}
+go install github.com/edgar4/thawtest/cmd/thawtest@latest
+thawtest demo
+{% endhighlight %}
+
     <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a class="button quiet" href="{{ '/start.html' | relative_url }}#1-install">Download without Go</a></p>
   </div>
 </section>

@@ -1,7 +1,6 @@
 title: Thawtest
 description: Thawtest is a free command-line tool that restores your backups in a private place and checks that they work.
-url: https://edgar4.github.io
-baseurl: /thawtest
+url: https://thawtest.edgar.co.ke
 repository_url: https://github.com/edgar4/thawtest
 plugins: [jekyll-relative-links]
 defaults:

@@ -2,7 +2,7 @@
 
 Versions follow the rules in [compatibility](docs/compatibility.md).
 
-## Unreleased
+## 0.1.0-alpha.4 (2026-12-27)
 
 ### Added
 
@@ -10,9 +10,12 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 - Notifications about scheduled runs that were refused, skipped or missed, and about runs without a report. They have the outcome `not-run`.
 - Notifications have an `id`.
 - `plans add --no-schedule` removes a schedule.
+- `init --backup` writes a plan for dumps of PostgreSQL, MySQL and MariaDB. It chooses the image that fits the dump and prints the commands to fetch and run it.
 
 ### Changed
 
+- `postgres.restore` creates the roles that a dump names, without the right to log in. Before, a dump with other owners than `postgres` could not be restored unless it was in the `custom` format.
+- `sql.query` sees all rows of tables with row-level security. Before, it saw none.
 - `plans add` keeps the schedule of a plan that is registered again, and shows when it is next due. Before, it removed the schedule without saying so.
 - `plans add` refuses a plan that needs an approval you did not give. Before, only the run failed.
 - `plans add --timezone` needs `--schedule`.
