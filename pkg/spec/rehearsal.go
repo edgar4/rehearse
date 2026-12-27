@@ -4,7 +4,10 @@ package spec
 
 import "time"
 
-const RehearsalKind = "RecoveryRehearsal"
+const (
+	RehearsalVersion = "thawtest/v1alpha2"
+	RehearsalKind    = "RecoveryRehearsal"
+)
 
 // Rehearsal runs registered plans on several machines as one test.
 type Rehearsal struct {

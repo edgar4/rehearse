@@ -29,7 +29,7 @@ func Migrate(name string, data []byte) (out []byte, from string, err error) {
 	case spec.APIVersion:
 		_, err := Decode(name, data)
 		return data, from, err
-	case spec.APIVersionV1Alpha1, rehearseV1Alpha1:
+	case spec.APIVersionV1Alpha2, spec.APIVersionV1Alpha1, rehearseV1Alpha1:
 	default:
 		return nil, from, unsupported("there is no migration from the apiVersion of this plan")
 	}

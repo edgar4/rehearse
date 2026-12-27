@@ -178,8 +178,21 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 		return err
 	}
 	defer named.Close()
-	if err := createRoles(ctx, rt, psql, cfg.Service, named, cfg.Format == "custom"); err != nil {
+	extensions, err := createRoles(ctx, rt, psql, cfg.Service, named, cfg.Format == "custom")
+	if err != nil {
 		return err
+	}
+	if extensions {
+		// Some images fill the new database with their extensions, which a dump
+		// that brings its own does not expect.
+		res, err := rt.Exec(ctx, sdk.ExecRequest{Service: cfg.Service, MaxOutput: maxSQLResult,
+			Command: []string{"sh", "-c", `dropdb --username postgres "$1" && createdb --username postgres --template template0 "$1"`, "-", cfg.Database}})
+		if err != nil {
+			return err
+		}
+		if res.ExitCode != 0 {
+			return spec.NewError(spec.CodeAdapterError, "PostgreSQL could not create an empty database")
+		}
 	}
 	load := append(psql, "--single-transaction", "--output", "/dev/null")
 	if cfg.Format == "custom" {
@@ -201,27 +214,28 @@ func (PostgresRestore) Run(ctx context.Context, req sdk.StepRequest) error {
 }
 
 // createRoles adds what an empty server lacks: the owners and grantees that the
-// dump names. None of them can log in.
-func createRoles(ctx context.Context, rt sdk.Runtime, psql []string, service string, in io.Reader, custom bool) error {
+// dump names. None of them can log in. It also tells whether the dump creates
+// extensions.
+func createRoles(ctx context.Context, rt sdk.Runtime, psql []string, service string, in io.Reader, custom bool) (extensions bool, err error) {
 	if custom {
 		// Only access policies still name roles. If this fails, so does the restore.
 		res, err := rt.Exec(ctx, sdk.ExecRequest{Service: service, Stdin: in, MaxOutput: maxSchema,
 			Command: []string{"pg_restore", "--schema-only", "--no-owner", "--no-privileges", "--file", "-"}})
 		if err != nil {
-			return err
+			return false, err
 		}
 		in = bytes.NewReader(res.Stdout)
 	}
-	roles := dump.Roles(in)
+	roles, extensions := dump.Expects(in)
 	if err := ctx.Err(); err != nil || len(roles) == 0 {
-		return err
+		return extensions, err
 	}
 	res, err := rt.Exec(ctx, sdk.ExecRequest{Service: service, MaxOutput: maxSQLResult,
 		Command: slices.Concat(psql, []string{"--command", "CREATE ROLE " + strings.Join(roles, "; CREATE ROLE ")})})
 	if err == nil && res.ExitCode != 0 {
 		err = spec.NewError(spec.CodeAdapterError, "the roles that the dump names could not be created")
 	}
-	return err
+	return extensions, err
 }
 
 // ContainerStart starts one application image.

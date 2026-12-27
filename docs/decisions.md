@@ -14,8 +14,8 @@ These are non-negotiable. A change that breaks one is not accepted, and no decis
 | Portability | No mandatory cloud provider, database or container runtime. | ADR 005, 006, 009, 016 |
 | Extensibility | Anyone can implement an adapter in any programming language. | ADR 004, 007, 020 |
 | Reproducibility | Recovery plans are version-controlled and executable. | ADR 003, 019, 021 |
-| Safety | Recovery environments are isolated from production. | ADR 005, 006, 015 |
-| Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017 |
+| Safety | Recovery environments are isolated from production. | ADR 005, 006, 015, 029, 030 |
+| Simplicity | One binary, minimal dependencies, straightforward configuration. | ADR 001, 003, 012, 017, 028 |
 | Transparency | Every recovery stage produces measurable evidence. | ADR 008, 011, 014 |
 | Independence | No mandatory accounts, licensing servers or external APIs. | ADR 002, 013 |
 | Openness | Every feature is open source. | ADR 002 |
@@ -53,6 +53,10 @@ Architecture decision records (ADRs). Unless noted, they were accepted on 2026-1
 | 025 | Rehearsals on several machines start registered plans through the installed `ssh` and collect their reports. Accepted on 2026-12-27 | no agent, port, account or certificate of our own; approvals stay where the backups are | a member is one complete run, so members cannot connect to each other; a report from another machine is a statement of that machine |
 | 026 | Scheduled runs that did not happen are recorded and reported, but not made up for. Notifications are stored until they are delivered. Accepted on 2026-12-27 | silence must not look like success | delivery is at least once, so receivers use `id`; only `thawtest status`, called from outside, notices that the daemon is gone |
 | 027 | `init` chooses the image for a database dump from a list of official images in the program, pinned by digest. Accepted on 2026-12-27 | a plan needs a digest, and `init` must work without network access or a registry | every release has to update the list; dumps from newer servers are refused |
+| 028 | From `thawtest/v1alpha3` on, a plan only has to state its sources, steps and checks. Everything else has a fixed default that is part of the version and of the digest. Extends ADR 003. Accepted on 2026-12-27 | half of a plan repeated the only allowed or the obvious value, which hid what matters | no default can weaken safety: production access, baseline capabilities and cleanup cannot be turned off. A default can only change with a new version |
+| 029 | `scope` says what a passed run proves, not what it may start; that is `workload`. Without them, both follow from the adapters. Changes ADR 005 for `thawtest/v1alpha3`. Accepted on 2026-12-27 | restoring a database needs containers, but proves nothing about an application; such plans had to claim otherwise | a plan with the scope `data` can start containers, with the same isolation, approvals and capabilities as before |
+| 030 | At a terminal, `run` and `plans add` ask for missing approvals and download missing images after a yes. Extends ADR 013. Accepted on 2026-12-27 | copying digests into flags is work without thought; a question that shows folders and images is easier to judge | exact names and digests are approved, as with flags, and nothing is remembered except by `plans add`. Without a terminal, only flags count. Credentials are never asked for |
+| 031 | `init` reads which extensions a PostgreSQL dump creates, and also knows images for PostGIS and pgvector; `--image` names any other. Extends ADR 027. Accepted on 2026-12-27 | a restore without the extension fails with a message that does not name it | these images are maintained by the projects of the extensions, not by Docker; the PostGIS image exists only for amd64 |
 
 ## Name, licence and scope
 

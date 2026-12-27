@@ -136,6 +136,9 @@ func (c *cli) plansAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.approve(p, file, &a); err != nil {
+		return err
+	}
 	host, err := a.host(file)
 	if err != nil {
 		return err

@@ -25,7 +25,8 @@ var (
 	workloadBaseline = []string{sdk.CapExecutionScoped, sdk.CapNetworkEgressDeny, sdk.CapLimitsCPU, sdk.CapLimitsMemory}
 )
 
-var pinnedImage = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,254}@sha256:[a-f0-9]{64}$`)
+// PinnedImage matches an image that is named by digest.
+var PinnedImage = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,254}@sha256:[a-f0-9]{64}$`)
 
 // Plan is a normalized plan that is ready to run.
 type Plan struct {
@@ -67,6 +68,24 @@ func (p *Plan) Aim(target *time.Time) error {
 	}
 	p.Target = target
 	return nil
+}
+
+// Uses lists what the sources and steps want from outside the recovery
+// environment.
+func (p *Plan) Uses() (paths, endpoints, credentials []string) {
+	use := func(adapter string, cfg json.RawMessage) {
+		d := p.Adapter(adapter).Describe()
+		paths = append(paths, Properties(cfg, d.HostPaths)...)
+		endpoints = append(endpoints, Properties(cfg, d.EndpointKeys)...)
+		credentials = append(credentials, Properties(cfg, d.CredentialKeys)...)
+	}
+	for _, x := range p.Recovery.Spec.Sources {
+		use(x.Adapter, x.Config)
+	}
+	for _, x := range p.Recovery.Spec.Steps {
+		use(x.Adapter, x.Config)
+	}
+	return paths, endpoints, credentials
 }
 
 func fail(code spec.Code, task, format string, args ...any) error {
@@ -124,9 +143,6 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 	p.Tasks = make([]Task, 0, len(s.Steps)+len(s.Checks))
 	tasks := map[string]bool{}
 	requires := slices.Concat(baseline, s.Policies.RequiredCapabilities)
-	if s.Scope == spec.ScopeApplication {
-		requires = append(requires, workloadBaseline...)
-	}
 	used := map[string]bool{}
 	for i := range s.Steps {
 		st := &s.Steps[i]
@@ -194,15 +210,32 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		p.Parallel = s.Policies.MaxParallel
 	}
 
+	runs := slices.Contains(requires, sdk.CapExecutionScoped)
+	if s.Policies.Workload == "" {
+		s.Policies.Workload = spec.WorkloadData
+		if runs || s.Scope == spec.ScopeApplication {
+			s.Policies.Workload = spec.WorkloadTrusted
+		}
+	}
+	if s.Policies.Workload == spec.WorkloadTrusted {
+		requires = append(requires, workloadBaseline...)
+	}
+	if s.Scope == "" {
+		s.Scope = spec.ScopeData
+		if applicationCheck {
+			s.Scope = spec.ScopeApplication
+		}
+	}
+
 	slices.Sort(requires)
 	p.Capabilities = slices.Compact(requires)
 	for _, c := range p.Capabilities {
 		if !slices.Contains(env.Provides, c) {
-			return nil, fail(spec.CodeCapabilityUnavailable, "", "environment %q does not provide the required capability %q", env.Name, c)
+			return nil, fail(spec.CodeCapabilityUnavailable, "", "environment %q does not provide the required capability %q; the plan has to name another one", env.Name, c)
 		}
 	}
-	if s.Scope == spec.ScopeData && slices.Contains(p.Capabilities, sdk.CapExecutionScoped) {
-		return nil, fail(spec.CodeConfigInvalid, "", "a plan with data scope cannot run programs; use scope application")
+	if s.Policies.Workload == spec.WorkloadData && runs {
+		return nil, fail(spec.CodeConfigInvalid, "", "a plan with the workload data-only cannot run programs; use trusted-workload")
 	}
 	if s.Scope == spec.ScopeApplication && !applicationCheck {
 		return nil, fail(spec.CodeConfigInvalid, "", "an application plan needs at least one required check of the application itself")
@@ -269,7 +302,7 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 		if image == "" && absent(normalized, key) {
 			continue
 		}
-		if !pinnedImage.MatchString(image) {
+		if !PinnedImage.MatchString(image) {
 			return d, fail(spec.CodeConfigInvalid, id, "config %s must name an image by digest, as name@sha256:...", key)
 		}
 		if !slices.Contains(p.Images, image) {

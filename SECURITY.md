@@ -11,6 +11,7 @@ Only the newest version gets fixes while the project is in early development.
 | Threat | Protection |
 |---|---|
 | A plan reads files it should not | Backups must lie below a folder that the operator approves. Links are refused. |
+| You approve something by mistake | A question names the exact folder, server or image, and only a typed yes counts. Scripts have to state their approvals as flags. |
 | A plan contacts an unexpected server | The S3 source uses only endpoints that the operator approves, follows no redirects and ignores proxy settings. |
 | A backup is hostile | Paths that leave the workspace, links, devices and repeated names are refused. Size and file count are limited while unpacking. |
 | A restored application reaches production | Its network has no route out, which is tested before the application starts. If the test is not possible, the run is refused. |

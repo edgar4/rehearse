@@ -65,13 +65,13 @@ home: true
     <div>
       <h2>Two commands, and you know</h2>
       <p class="intro">Point Thawtest at an archive or a database dump. It writes the plan for you, restores the backup, checks it and cleans up.</p>
-      <p>For a database you need Docker, and fetch its image once.</p>
+      <p>For a database you need Docker. Thawtest picks the right server, and asks before it downloads or starts anything.</p>
       <p><a class="link" href="{{ '/start.html' | relative_url }}">Test your first backup <svg><use href="#arrow"/></svg></a></p>
     </div>
     <div>
 {% highlight sh %}
 thawtest init --backup /backups/site.tar.gz
-thawtest run --allow-source-root /backups
+thawtest run
 {% endhighlight %}
       <pre class="output" aria-label="Result, shortened"><code>my-backup: <b>PASSED</b> (exit 0)
 
@@ -151,7 +151,7 @@ cleanup                   completed</code></pre>
     </div>
     <dl class="facts">
       <div><dt>No way out</dt><dd>The test network has no route to your systems or the internet. That is proven from inside before your application starts.</dd></div>
-      <div><dt>Only what you allow</dt><dd>A plan can read only the folders, servers and images that you approve on the command line.</dd></div>
+      <div><dt>Only what you allow</dt><dd>A plan can read only the folders, servers and images that you approve.</dd></div>
       <div><dt>Nothing left behind</dt><dd>Cleanup removes exactly what carries the mark of this run, also after a failure.</dd></div>
       <div><dt>No false green</dt><dd>What can’t be proven is <a href="{{ '/results.html' | relative_url }}">inconclusive</a> and has its own exit code. It never counts as passed.</dd></div>
     </dl>

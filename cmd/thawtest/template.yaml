@@ -1,26 +1,18 @@
 # Restores one archive into a private temporary folder and checks the result.
-# Adjust the paths, the check and the limits, then run:
+# Adjust the paths and the check, then run:
 #
-#   thawtest validate
-#   thawtest run --allow-source-root FOLDER_WITH_THE_BACKUP
+#   thawtest run
 #
-apiVersion: thawtest/v1alpha2
+apiVersion: thawtest/v1alpha3
 kind: RecoveryPlan
 metadata:
   name: my-backup
 spec:
-  scope: data
   sources:
     - id: files
       adapter: filesystem
       config:
         path: backups/backup.tar.gz
-        # Without metadata the age of the backup is unknown, so an rpo
-        # objective could not pass.
-        # metadata: backups/backup.metadata.json
-  environment:
-    adapter: data.local
-    config: {}
   steps:
     - id: extract
       adapter: archive.extract
@@ -35,12 +27,3 @@ spec:
         path: restored/important.txt
   objectives:
     rto: 10m
-  policies:
-    workload: data-only
-    productionAccess: deny
-    requiredCapabilities: [workspace.containment, cleanup.ownership, limits.bytes, limits.files]
-    maxDuration: 30m
-    maxBytes: 10737418240 # 10 GiB, for the backup and its content together
-    maxFiles: 100000
-  cleanup:
-    strategy: always

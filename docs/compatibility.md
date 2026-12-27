@@ -11,7 +11,7 @@ These have their own version:
 
 | Format | Written | Also read | Where it is |
 |---|---|---|---|
-| Plans | `thawtest/v1alpha2` | `thawtest/v1alpha1` | `apiVersion` |
+| Plans | `thawtest/v1alpha3` | `thawtest/v1alpha2`, `thawtest/v1alpha1` | `apiVersion` |
 | Reports | `1alpha2` | `1alpha1` | `schemaVersion` |
 | Rehearsals | `thawtest/v1alpha2` | | `apiVersion` |
 | Rehearsal reports | `1alpha2` | | `schemaVersion` |
@@ -31,6 +31,7 @@ These have their own version:
 - The schema of a released version never changes, not even by an optional field. Every change needs a new version. The digests of released schemas are tested.
 - All machines of a [rehearsal](machines.md) need versions of Thawtest that write the same report version. Otherwise the member ends with `VERSION_UNSUPPORTED`.
 - An older plan that is still read keeps its meaning and its digest. It is not converted in memory, so registrations and schedules survive an update of Thawtest.
+- The defaults of a plan version never change either, because they are part of the digest.
 - Settings that built-in adapters got after a plan version was released need a newer plan version. Adapters that are new, and plugins, can be used in every version.
 - A new plan version comes with a migration from every version that can still be read.
 - The meaning of exit codes and of error codes in reports does not change within a version. New error codes may be added.
@@ -46,9 +47,10 @@ thawtest migrate -f thawtest.yaml --write  # changes the file
 
 Only the necessary characters change; comments and formatting stay. The result is validated before the file is replaced. The digest of the plan changes with its version, so a registered plan has to be [registered again](schedules.md).
 
-| From | To `thawtest/v1alpha2` |
+| From | To `thawtest/v1alpha3` |
 |---|---|
-| `thawtest/v1alpha1` | `apiVersion` changes. Fields that are new in v1alpha2 are optional. `maxParallel` had no effect before and now has one; `migrate` tells you if it is greater than 1. |
+| `thawtest/v1alpha2` | `apiVersion` changes, and nothing else about the plan. Afterwards you can remove [every field that only states a default](plans.md#fields-of-spec). |
+| `thawtest/v1alpha1` | `apiVersion` changes. Checks can be gates. `maxParallel` had no effect before and now has one; `migrate` tells you if it is greater than 1. |
 | `rehearse/v1alpha1` | The same. This version, from before the project was renamed, can only be migrated, not run. |
 
 ## Deprecation
@@ -62,6 +64,7 @@ Only the necessary characters change; comments and formatting stay. The result i
 | Deprecated | Since | Works at least until |
 |---|---|---|
 | Plans `thawtest/v1alpha1` | 0.1.0-alpha.3 | 0.3.0, and six months after 0.1.0 |
+| Plans `thawtest/v1alpha2` | 0.1.0-alpha.5 | 0.3.0, and six months after 0.1.0 |
 | Plugin protocol `1` and manifests `1` | 0.1.0-alpha.3 | 0.3.0, and six months after 0.1.0 |
 
 ## Platforms

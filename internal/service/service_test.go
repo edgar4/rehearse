@@ -66,7 +66,7 @@ func newLab(t *testing.T) *lab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile("../../examples/filesystem.yaml")
+	text, err := os.ReadFile("../fixture/plan.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

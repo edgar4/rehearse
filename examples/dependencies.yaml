@@ -2,12 +2,11 @@
 # database and a Redis cache from two backups of the same night, and a payment
 # service that is not ours and gets a stand-in.
 # This needs a Docker engine on a machine that is set aside for such tests.
-apiVersion: thawtest/v1alpha2
+apiVersion: thawtest/v1alpha3
 kind: RecoveryPlan
 metadata:
   name: dependencies-demo
 spec:
-  scope: application
   sources:
     - id: files
       adapter: filesystem
@@ -102,13 +101,4 @@ spec:
     rto: 5m
     rpo: 24h
   policies:
-    workload: trusted-workload
-    productionAccess: deny
-    requiredCapabilities: [execution.scoped, network.egress-deny]
-    maxDuration: 10m
-    cleanupTimeout: 2m
-    maxBytes: 1073741824
-    maxFiles: 1000
     maxParallel: 3
-  cleanup:
-    strategy: always

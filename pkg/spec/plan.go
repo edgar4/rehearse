@@ -10,12 +10,16 @@ import (
 )
 
 const (
-	APIVersion         = "thawtest/v1alpha2"
+	APIVersion         = "thawtest/v1alpha3"
+	APIVersionV1Alpha2 = "thawtest/v1alpha2"
 	APIVersionV1Alpha1 = "thawtest/v1alpha1"
 	PlanKind           = "RecoveryPlan"
 
 	ScopeData        = "data"
 	ScopeApplication = "application"
+
+	WorkloadData    = "data-only"
+	WorkloadTrusted = "trusted-workload"
 )
 
 type RecoveryPlan struct {

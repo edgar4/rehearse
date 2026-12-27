@@ -17,13 +17,42 @@ var (
 	maxRun         = spec.Duration((24 * time.Hour).Milliseconds())
 	maxCleanup     = spec.Duration(time.Hour.Milliseconds())
 	defaultTask    = spec.Duration((10 * time.Minute).Milliseconds())
+	defaultRun     = spec.Duration(time.Hour.Milliseconds())
 	defaultCleanup = spec.Duration((2 * time.Minute).Milliseconds())
 )
 
-// ApplyDefaults fills in every optional field and checks the time limits.
+// DefaultBytes is the maxBytes of a plan that states none.
+const DefaultBytes = 20 << 30
+
+const defaultFiles = 100000
+
+// ApplyDefaults fills in the optional fields that do not depend on the
+// adapters, and checks the time limits. The defaults of a released version never
+// change, because they are part of the digest.
 func ApplyDefaults(p *spec.RecoveryPlan) error {
 	s := &p.Spec
 	pol := &s.Policies
+	if s.Environment.Adapter == "" {
+		s.Environment = spec.Environment{Adapter: "data.local", Config: json.RawMessage("{}")}
+	}
+	if s.Cleanup.Strategy == "" {
+		s.Cleanup.Strategy = "always"
+	}
+	if pol.ProductionAccess == "" {
+		pol.ProductionAccess = "deny"
+	}
+	if pol.RequiredCapabilities == nil {
+		pol.RequiredCapabilities = []string{}
+	}
+	if pol.MaxDuration == 0 {
+		pol.MaxDuration = defaultRun
+	}
+	if pol.MaxBytes == 0 {
+		pol.MaxBytes = DefaultBytes
+	}
+	if pol.MaxFiles == 0 {
+		pol.MaxFiles = defaultFiles
+	}
 	if pol.MaxDuration > maxRun {
 		return invalid("policies.maxDuration may not exceed 24h")
 	}

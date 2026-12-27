@@ -62,17 +62,57 @@ func docker(ctx context.Context, stdin io.Reader, limit int64, args ...string) (
 	return out, code, nil
 }
 
-func start(ctx context.Context, stdin io.Reader, out *capped, args []string) ([]byte, string, int, error) {
+func program(ctx context.Context, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	for _, name := range engineEnv {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
 	}
-	diag := &tail{}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, out, diag
 	cmd.WaitDelay = 5 * time.Second
 	detach(cmd)
+	return cmd
+}
+
+// Missing returns the images that are not on this machine.
+func (Environment) Missing(ctx context.Context, images []string) ([]string, error) {
+	if _, _, err := Probe(ctx); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, image := range images {
+		_, exit, err := docker(ctx, nil, controlOutput, "image", "inspect", image)
+		if exit == 0 && err != nil {
+			return nil, err
+		}
+		if exit != 0 {
+			out = append(out, image)
+		}
+	}
+	return out, nil
+}
+
+// Fetch downloads one image. Its digest makes sure that it is the right one.
+func (Environment) Fetch(ctx context.Context, image string, progress io.Writer) error {
+	cmd := program(ctx, []string{"pull", image})
+	diag := &tail{}
+	cmd.Stdout, cmd.Stderr = progress, diag
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case strings.Contains(diag.String(), "no matching manifest"):
+		return spec.NewError(spec.CodeCapabilityUnavailable, "this image does not exist for the processor of this machine: "+image)
+	}
+	return spec.NewError(spec.CodeCapabilityUnavailable, "this image could not be downloaded: "+image)
+}
+
+func start(ctx context.Context, stdin io.Reader, out *capped, args []string) ([]byte, string, int, error) {
+	cmd := program(ctx, args)
+	diag := &tail{}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, out, diag
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, "", 0, ctx.Err()

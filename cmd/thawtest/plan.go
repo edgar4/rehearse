@@ -185,8 +185,13 @@ func (c *cli) plan(args []string) error {
 		}
 		fmt.Fprintf(c.stdout, "%s  %s (%s%s)\n", what, x.ID, x.Adapter, optional)
 	}
-	for _, image := range v.Images {
-		fmt.Fprintf(c.stdout, "needs    --trust-image %s\n", image)
+	fmt.Fprintf(c.stdout, "limits   %s, %d bytes, %d files\n", s.Policies.MaxDuration.Std(), s.Policies.MaxBytes, s.Policies.MaxFiles)
+	needs, err := approvals{}.with(p, file)
+	if err != nil {
+		return err
+	}
+	for _, flag := range needs.args() {
+		fmt.Fprintf(c.stdout, "needs    %s\n", flag)
 	}
 	fmt.Fprint(c.stdout, "clean up always\n\nNothing was read, restored or checked.\n")
 	return nil
