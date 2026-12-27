@@ -14,9 +14,9 @@ Set `system` to `darwin_arm64` (Mac with Apple silicon), `darwin_amd64` (Mac wit
 
 ```sh
 system=darwin_arm64
-curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.5/thawtest_0.1.0-alpha.5_$system.tar.gz | tar xz
+curl -fL https://github.com/edgar4/thawtest/releases/download/v0.1.0-alpha.6/thawtest_0.1.0-alpha.6_$system.tar.gz | tar xz
 sudo mkdir -p /usr/local/bin
-sudo mv thawtest_0.1.0-alpha.5_$system/thawtest /usr/local/bin/
+sudo mv thawtest_0.1.0-alpha.6_$system/thawtest /usr/local/bin/
 ```
 
 On Windows, unpack the `windows_amd64.zip` file from the [releases](https://github.com/edgar4/thawtest/releases) and put `thawtest.exe` into a folder on your `PATH`.
@@ -119,7 +119,7 @@ A backup that restored once can be broken tomorrow. Keep the plan in version con
 | `PostgreSQL could not restore the dump` | The dump is damaged, or needs an extension that the image lacks. Name another one with `init --image`. |
 | `an image of the plan is not on this machine` | Run `thawtest run` at a terminal and agree to the download, or use `docker pull`. |
 | `this image does not exist for the processor of this machine` | Test on a machine with another processor, or name another image with `init --image`. |
-| `LIMIT_EXCEEDED` | Raise `maxBytes`, `maxFiles` or, for a database, `storageBytes` in the plan. |
+| `LIMIT_EXCEEDED` | Raise `maxBytes`, `maxFiles` or, for a database, `storageBytes` in the plan. If the message is about free space, free some, or choose a state folder on another disk with `--state-dir`. |
 | `TIMEOUT` | Raise `maxDuration`, or the `timeout` of the step. |
 | `INCONCLUSIVE` | Something could not be determined, often the [age of the backup](plans.md#recovery-point-metadata). |
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -205,13 +206,16 @@ func TestUnapprovedSourceStartsNoRun(t *testing.T) {
 type fakeSource struct {
 	adapters.Filesystem
 	discover, fetch func()
+	size            int64
 }
 
 func (s fakeSource) Discover(ctx context.Context, r sdk.DiscoverRequest) (sdk.Point, error) {
 	if s.discover != nil {
 		s.discover()
 	}
-	return s.Filesystem.Discover(ctx, r)
+	p, err := s.Filesystem.Discover(ctx, r)
+	p.SizeBytes = max(p.SizeBytes, s.size)
+	return p, err
 }
 
 func (s fakeSource) Fetch(ctx context.Context, r sdk.FetchRequest) error {
@@ -219,6 +223,20 @@ func (s fakeSource) Fetch(ctx context.Context, r sdk.FetchRequest) error {
 		s.fetch()
 	}
 	return s.Filesystem.Fetch(ctx, r)
+}
+
+func TestNothingIsCopiedToADiskThatIsTooSmall(t *testing.T) {
+	l := newLab(t)
+	copied := false
+	l.wrap = replace("filesystem", fakeSource{size: 1 << 52, fetch: func() { copied = true }})
+	want := spec.CodeLimitExceeded
+	if runtime.GOOS == "darwin" { // only a warning
+		want = spec.CodeSourceChanged
+	}
+	if r := l.must(3); r.Causes[0].Code != want || copied != (runtime.GOOS == "darwin") {
+		t.Errorf("copied %v, causes %v", copied, r.Causes)
+	}
+	l.clean()
 }
 
 type fakeEnv struct {

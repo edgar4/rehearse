@@ -123,6 +123,20 @@ esac`
 	}
 }
 
+func TestDownloadAfterApproval(t *testing.T) {
+	if os.Getenv("THAWTEST_TEST_DOWNLOAD") != "1" {
+		t.Skip("set THAWTEST_TEST_DOWNLOAD=1 where the images of the example may be downloaded")
+	}
+	s := setupPlan(t, "../../examples/application.yaml", "application", fixture.Application, time.Now())
+	r := s.at("y\n", "run", "--state-dir", "state")
+	if r.exit != 0 || strings.Count(r.stderr, "download, start  ") != 3 {
+		t.Errorf("%+v", r)
+	}
+	if r := s.at("y\n", "run", "--state-dir", "state"); r.exit != 0 || strings.Contains(r.stderr, "download, start") {
+		t.Errorf("the images were not kept: %+v", r)
+	}
+}
+
 func TestShellWord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("other quotes")

@@ -54,4 +54,4 @@ An internal review of the whole code against the [threat model](https://github.c
 - Exploits in Docker, the kernel, Go or PostgreSQL
 - Applications on macOS and Windows; the isolation tests run on Linux
 - Unusual file systems, such as network shares
-- A comparison of free disk space with `maxBytes` before a run; a full disk ends the run with an error
+- Disk space for restored data: before a run copies anything, only the size of the backups is compared with the free space, and on macOS this gives only a warning. A disk that fills up later ends the run with an error
