@@ -11,7 +11,7 @@
 <tbody>{{range .Data.Plans}}<tr>
 <td><a href="/plans/{{.ID}}">{{.ID}}</a>{{if ne .Status "ready"}} {{template "badge" "blocked"}}{{end}}</td>
 <td>{{if .Scope}}{{.Scope}} only{{else}}unknown{{end}}</td>
-<td>{{if .Last}}{{template "badge" .Last.State}}{{else}}<span class="dim">never run</span>{{end}}{{if .Overdue}} {{template "badge" "overdue"}} <span class="dim">no passed run since it was last due</span>{{end}}</td>
+<td>{{if .Last}}{{template "badge" .Last.State}}{{else}}<span class="dim">not run yet</span>{{end}}{{if .Overdue}} {{template "badge" "overdue"}} <span class="dim">no passed run since it was last due</span>{{end}}</td>
 <td>{{if .Last}}<a href="/runs/{{.Last.RunID}}">{{time .Last.StartedAt}}</a>{{end}}</td>
 <td>{{if and .Schedule .Schedule.Next}}{{zoned .Schedule.Next .Schedule.Timezone}}{{else}}<span class="dim">not scheduled</span>{{end}}</td>
 </tr>{{end}}</tbody>

@@ -52,6 +52,9 @@ type pending struct {
 	Plan  string          `json:"plan"`
 	Since time.Time       `json:"since"`
 	Body  json.RawMessage `json:"body,omitempty"`
+
+	next time.Time // of the next attempt
+	wait time.Duration
 }
 
 type notification struct {
@@ -126,20 +129,16 @@ func (n *Notifier) Start() {
 
 func (n *Notifier) work() {
 	defer close(n.done)
-	wait := n.pause
 	for {
 		var again <-chan time.Time
-		if n.flush() {
-			again = time.After(wait)
-			wait = min(2*wait, maxPause)
-		} else {
-			wait = n.pause
+		if next := n.flush(false); !next.IsZero() {
+			again = time.After(time.Until(next))
 		}
 		select {
 		case <-again:
 		case <-n.wake:
 		case <-n.stop:
-			n.flush()
+			n.flush(true)
 			return
 		}
 	}
@@ -165,7 +164,7 @@ func (n *Notifier) begin(runID, plan string) {
 func (n *Notifier) finish(runID, plan string, r *spec.Report, err error) {
 	switch {
 	case n == nil || runID == "":
-	case r == nil:
+	case r == nil || err != nil:
 		n.send(notification{ID: runID, RunID: runID, Plan: plan, Outcome: "not-run", ExitCode: planner.RefusalExit(err), Reason: "no-report", Code: spec.CodeOf(err)})
 	case r.ExitCode == 0 && !n.always:
 		n.drop(runID)
@@ -220,29 +219,39 @@ func (n *Notifier) drop(id string) {
 	}
 }
 
-// flush sends the oldest notification first. It tells whether one is left.
-func (n *Notifier) flush() bool {
+// flush sends what is due, or everything, the oldest first. It returns when
+// the next attempt is due, or zero if nothing is left.
+func (n *Notifier) flush(all bool) (next time.Time) {
 	n.mu.Lock()
 	queue := maps.Clone(n.queue)
 	n.mu.Unlock()
-	left := false
 	for _, id := range slices.SortedFunc(maps.Keys(queue), func(a, b string) int { return queue[a].Since.Compare(queue[b].Since) }) {
 		p := queue[id]
 		if p.Body == nil || n.ctx.Err() != nil {
 			continue
 		}
 		switch {
+		case !all && time.Now().Before(p.next):
 		case n.post(p.Body):
 			n.drop(id)
+			continue
 		case time.Since(p.Since) > keepFor:
 			n.log.Error("a notification could not be sent for seven days and is given up", "id", id)
 			n.drop(id)
+			continue
 		default:
 			n.log.Warn("a notification could not be sent yet", "id", id)
-			left = true
+			p.wait = min(max(2*p.wait, n.pause), maxPause)
+			p.next = time.Now().Add(p.wait)
+			n.mu.Lock()
+			n.queue[id] = p
+			n.mu.Unlock()
+		}
+		if next.IsZero() || p.next.Before(next) {
+			next = p.next
 		}
 	}
-	return left
+	return next
 }
 
 func isLoopback(host string) bool {

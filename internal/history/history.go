@@ -28,7 +28,7 @@ const (
 type Entry struct {
 	RunID       string     `json:"runId"`
 	Plan        string     `json:"plan"`
-	PlanSHA256  string     `json:"planSha256"`
+	PlanSHA256  string     `json:"-"` // not part of the API
 	Scope       string     `json:"scope"`
 	StartedAt   time.Time  `json:"startedAt"`
 	FinishedAt  *time.Time `json:"finishedAt"`
@@ -40,8 +40,9 @@ type Entry struct {
 }
 
 type cached struct {
-	Stamp string `json:"stamp"`
-	Entry Entry  `json:"entry"`
+	Stamp      string `json:"stamp"`
+	PlanSHA256 string `json:"planSha256"`
+	Entry      Entry  `json:"entry"`
 }
 
 type index struct {
@@ -70,9 +71,11 @@ func List(s *journal.Store) ([]Entry, error) {
 		stamp := s.Stamp(id)
 		c, ok := old.Runs[id]
 		if !ok || c.Stamp != stamp || stamp == "" {
-			c = cached{stamp, load(s, id)}
+			e := load(s, id)
+			c = cached{stamp, e.PlanSHA256, e}
 			changed = true
 		}
+		c.Entry.PlanSHA256 = c.PlanSHA256
 		fresh.Runs[id] = c
 		out = append(out, c.Entry)
 	}

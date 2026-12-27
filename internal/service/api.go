@@ -201,7 +201,7 @@ type scheduleView struct {
 
 func (s *Server) view(p Registered, runs []history.Entry) planView {
 	v := planView{ID: p.ID, SHA256: p.SHA256, Status: "ready", Schedule: s.scheduleView(p)}
-	if i := slices.IndexFunc(runs, func(r history.Entry) bool { return r.Plan == p.ID }); i >= 0 {
+	if i := slices.IndexFunc(runs, p.ran); i >= 0 {
 		v.Last = &runs[i]
 	}
 	v.Overdue = p.overdue(p.lastPassed(runs), s.Service.Now())

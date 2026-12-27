@@ -21,6 +21,14 @@ type Health struct {
 	NextRun    *time.Time     `json:"nextRun"`
 }
 
+// ended is the best that is known about the end of a damaged run.
+func ended(r history.Entry) time.Time {
+	if r.FinishedAt == nil {
+		return r.StartedAt
+	}
+	return *r.FinishedAt
+}
+
 // Health judges by the stored runs alone, so it also works while no service is
 // running. A maxAge of 0 leaves the age of the last passed run to the schedule.
 func (s *Service) Health(maxAge time.Duration) ([]Health, error) {
@@ -39,8 +47,10 @@ func (s *Service) Health(maxAge time.Duration) ([]Health, error) {
 	}
 	for _, p := range plans {
 		h := Health{Plan: p.ID, Problems: []string{}}
-		if i := slices.IndexFunc(runs, func(r history.Entry) bool { return p.ran(r) && r.State != history.StateActive }); i >= 0 {
-			h.LastRun = &runs[i]
+		for i, r := range runs {
+			if p.ran(r) && r.State != history.StateActive && (h.LastRun == nil || ended(r).After(ended(*h.LastRun))) {
+				h.LastRun = &runs[i]
+			}
 		}
 		passed := p.lastPassed(runs)
 		if passed != nil {

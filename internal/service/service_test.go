@@ -672,14 +672,16 @@ func TestNotifications(t *testing.T) {
 	n.begin("run-b", "p")
 	n.finish("run-b", "p", failed, nil)
 	n.begin("run-c", "p")
+	n.begin("run-f", "p")
+	n.finish("run-f", "p", &spec.Report{}, errStopped)
 	n.close()
-	if got := l.pendingFiles(); len(in.bodies) != 0 || got != 2 {
+	if got := l.pendingFiles(); len(in.bodies) != 0 || got != 3 {
 		t.Fatalf("%d waiting, sent %v", got, in.bodies)
 	}
 
 	in.set(false)
 	l.notifier(in, false).close()
-	if len(in.bodies) != 2 || l.pendingFiles() != 0 {
+	if len(in.bodies) != 3 || l.pendingFiles() != 0 {
 		t.Fatalf("%d waiting, sent %v", l.pendingFiles(), in.bodies)
 	}
 	all := strings.Join(in.bodies, "\n")
@@ -705,6 +707,15 @@ func TestNotifications(t *testing.T) {
 	in.choke = "run-d"
 	n = l.notifier(in, false)
 	n.finish("run-d", "p", failed, nil)
+	for range 200 {
+		n.mu.Lock()
+		tried := n.queue["run-d"].wait
+		n.mu.Unlock()
+		if tried > 8*n.pause {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	n.finish("run-e", "p", failed, nil)
 	n.close()
 	if got := l.pendingFiles(); got != 1 || !strings.Contains(in.bodies[len(in.bodies)-1], "run-e") {
@@ -869,7 +880,26 @@ func TestHealth(t *testing.T) {
 	l.Cancel(id)
 	l.wait()
 	check(0, "the last run ended as cancelled")
-	os.WriteFile(filepath.Join(l.dir, "state", "runs", id, "report.json"), []byte("{"), 0o600)
+	if _, err := l.Start(l.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	close(l.hold)
+	l.wait()
+	check(0)
+	report := filepath.Join(l.dir, "state", "runs", id, "report.json")
+	st, _ := l.Engine.Store.Load(id)
+	st.Report.FinishedAt = time.Now().Add(time.Minute)
+	b, _ := json.Marshal(st.Report)
+	os.WriteFile(report, b, 0o600)
+	check(0, "the last run ended as cancelled")
+	os.WriteFile(report, []byte("{"), 0o600)
+	check(0)
+	if _, err := l.Start(l.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	l.wait()
+	runs, _ := history.List(l.Engine.Store)
+	os.WriteFile(filepath.Join(l.dir, "state", "runs", runs[0].RunID, "report.json"), []byte("{"), 0o600)
 	check(0, "the last run ended as damaged")
 
 	l.Plans.Store.WriteFile("plans/"+l.id+".json", []byte("{"))
