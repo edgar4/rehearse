@@ -48,6 +48,7 @@ The JSON report follows a published [schema](https://github.com/edgar4/thawtest/
 Messages are fixed strings. Restored content, secrets, host paths and entry names of archives are never included. The only exception is the checksum that `file.sha256` records with `recordActual: true`.
 
 - `recoveryDurationMs` is measured from acceptance of the run to the last required check, on this host. It is no prediction for another one.
+- `fetchDurationMs` of a recovery point is the time spent copying that backup, also if the copy failed. It is part of `recoveryDurationMs`, and missing if the copy never started or the run was interrupted.
 - A clock that moved backwards makes a duration unknown, not zero.
 
 ## Cancellation

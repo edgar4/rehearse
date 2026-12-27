@@ -4,6 +4,10 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 
 ## Unreleased
 
+### Added
+
+- Reports show how long copying each backup took, as `fetchDurationMs`.
+
 ### Fixed
 
 - `serve` creates the access token file before it prints its location.

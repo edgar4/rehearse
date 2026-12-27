@@ -131,7 +131,7 @@ func (l *lab) clean() {
 func TestRecoveryPasses(t *testing.T) {
 	l := newLab(t)
 	r := l.must(0)
-	if r.Outcome != spec.OutcomePassed || r.Cleanup.Status != spec.CleanupCompleted || len(r.RecoveryPoints) != 1 || r.Objectives.RPO.Status != spec.StatusPassed {
+	if r.Outcome != spec.OutcomePassed || r.Cleanup.Status != spec.CleanupCompleted || len(r.RecoveryPoints) != 1 || r.RecoveryPoints[0].FetchDurationMs == nil || r.Objectives.RPO.Status != spec.StatusPassed {
 		t.Errorf("report = %+v", r)
 	}
 	l.clean()
@@ -290,8 +290,12 @@ func TestRunTimeout(t *testing.T) {
 	l := newLab(t)
 	l.edits = []string{"maxDuration: 2m", "maxDuration: 300ms"}
 	l.wrap = replace("filesystem", fakeSource{fetch: func() { time.Sleep(400 * time.Millisecond) }})
-	if r := l.must(3); r.Causes[0].Code != spec.CodeTimeout {
+	r := l.must(3)
+	if r.Causes[0].Code != spec.CodeTimeout {
 		t.Errorf("causes = %v", r.Causes)
+	}
+	if ms := r.RecoveryPoints[0].FetchDurationMs; ms == nil || *ms < 400 {
+		t.Errorf("points = %+v", r.RecoveryPoints)
 	}
 	l.clean()
 }

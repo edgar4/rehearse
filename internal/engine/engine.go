@@ -210,8 +210,8 @@ func (r *run) execute(ctx context.Context) {
 	if !r.prepare(ctx) {
 		return
 	}
-	for _, src := range s.Sources {
-		if !r.fetch(ctx, src) {
+	for i, src := range s.Sources {
+		if !r.fetch(ctx, src, &r.evidence.Points[i]) {
 			return
 		}
 	}
@@ -294,8 +294,9 @@ func identity(l *journal.Lock, res *journal.Resource) sdk.Identity {
 	return sdk.Identity{RunID: l.RunID, Token: res.Token, Config: l.Plan.Spec.Environment.Config}
 }
 
-func (r *run) fetch(ctx context.Context, src spec.Source) bool {
+func (r *run) fetch(ctx context.Context, src spec.Source, point *spec.RecoveryPoint) bool {
 	r.Log.Info("copying the backup", "source", src.ID)
+	start := r.Now()
 	err := call(func() error {
 		dest, err := r.space.CreateArtifact(src.ID)
 		if err != nil {
@@ -307,6 +308,8 @@ func (r *run) fetch(ctx context.Context, src spec.Source) bool {
 		}
 		return err
 	})
+	took := max(0, r.Now().Sub(start).Milliseconds())
+	point.FetchDurationMs = &took
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		r.fail(ctx, err, "fetch", src.ID)
 		return false
