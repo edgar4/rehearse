@@ -2,7 +2,7 @@
   <a href="https://edgar4.github.io/thawtest/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-      <img src="docs/assets/banner-light.svg" alt="Thawtest. Find out if your backups restore, before you need them." width="100%">
+      <img src="docs/assets/banner-light.svg" alt="Thawtest. Prove your backups restore, before you need them." width="100%">
     </picture>
   </a>
 </h1>

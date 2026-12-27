@@ -8,12 +8,15 @@
   <link rel="canonical" href="{{ page.url | replace: 'index.html', '' | absolute_url }}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Thawtest">
-  <meta property="og:title" content="{{ page.title | escape }}">
+  <meta property="og:title" content="{% if page.home %}Thawtest: {% endif %}{{ page.title | escape }}">
   <meta property="og:description" content="{{ page.description | default: site.description | escape }}">
   <meta property="og:url" content="{{ page.url | replace: 'index.html', '' | absolute_url }}">
   <meta property="og:image" content="{{ '/assets/share.png' | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="{% if page.home %}#bfe0ee{% else %}#ffffff{% endif %}" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="{% if page.home %}#123c50{% else %}#081722{% endif %}" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="{{ '/assets/fonts/rubik-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="{{ '/assets/logo.svg' | relative_url }}" type="image/svg+xml">
   {% if page.home %}<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Thawtest","description":{{ site.description | jsonify }},"url":{{ '/' | absolute_url | jsonify }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>{% endif %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
@@ -22,10 +25,9 @@
   <a class="skip" href="#content">Skip to the content</a>
   <header>
     <div class="wrap">
-      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/wordmark.svg' | relative_url }}" alt="Thawtest" width="142" height="28"></a>
+      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/logo.svg' | relative_url }}" alt="" width="32" height="32"> <span translate="no">Thawtest</span></a>
       <nav aria-label="Main">
-        <a href="{{ '/start.html' | relative_url }}">Get started</a>
-        <a href="{{ '/plans.html' | relative_url }}">Docs</a>
+        <a href="{{ '/start.html' | relative_url }}"{% unless page.home %} aria-current="true"{% endunless %}>Docs</a>
         <a href="{{ site.repository_url }}">GitHub</a>
       </nav>
     </div>
@@ -40,7 +42,7 @@
       <summary>All pages</summary>
       <nav aria-label="Documentation">
         {% for group in site.groups %}
-        <h2>{{ group.title }}</h2>
+        <p>{{ group.title }}</p>
         <ul>
           {% for name in group.pages %}{% assign path = name | append: '.md' %}{% assign p = site.pages | where: 'path', path | first %}
           {% if found and next == nil %}{% assign next = p %}{% endif %}{% if p.url == page.url %}{% assign found = true %}{% assign previous = last %}{% endif %}{% assign last = p %}
@@ -50,6 +52,10 @@
         {% endfor %}
       </nav>
     </details>
+    <details class="toc" open hidden>
+      <summary>On this page</summary>
+      <nav aria-label="On this page"><ul></ul></nav>
+    </details>
     <main id="content">
 {{ content }}
       {% if found %}<nav class="steps" aria-label="Next pages">
@@ -57,7 +63,6 @@
         {% if next %}<a class="next" href="{{ next.url | relative_url }}">Next: {{ next.title }}</a>{% endif %}
       </nav>{% endif %}
     </main>
-    <nav class="toc" aria-label="On this page" hidden><h2>On this page</h2><ul></ul></nav>
   </div>
   {% endif %}
   <footer>

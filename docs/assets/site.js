@@ -1,14 +1,21 @@
-const pages = document.querySelector(".pages");
-if (pages && matchMedia("(max-width: 860px)").matches) pages.open = false;
+for (const [selector, query] of [[".pages", "(min-width: 861px)"], [".toc", "(min-width: 1180px)"]]) {
+  const box = document.querySelector(selector);
+  if (!box) continue;
+  const wide = matchMedia(query);
+  const follow = () => (box.open = wide.matches);
+  wide.addEventListener("change", follow);
+  follow();
+}
 
 for (const pre of document.querySelectorAll("pre.shell, .language-sh pre, .language-yaml pre")) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "copy";
   button.textContent = "Copy";
+  button.setAttribute("aria-live", "polite");
   button.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(pre.querySelector("code").textContent.trim());
+      await navigator.clipboard.writeText(pre.querySelector("code").textContent.trimEnd());
       button.textContent = "Copied";
     } catch {
       button.textContent = "Not copied";
@@ -19,6 +26,17 @@ for (const pre of document.querySelectorAll("pre.shell, .language-sh pre, .langu
   box.className = "copyable";
   pre.replaceWith(box);
   box.append(pre, button);
+}
+
+for (const pre of document.querySelectorAll("pre")) {
+  if (pre.scrollWidth > pre.clientWidth) pre.tabIndex = 0;
+}
+
+for (const table of document.querySelectorAll(".docs table, .kinds")) {
+  const names = [...table.querySelectorAll("thead th")].map((th) => th.textContent);
+  for (const row of table.querySelectorAll("tbody tr")) {
+    [...row.cells].forEach((cell, i) => i && cell.textContent && (cell.dataset.name = names[i]));
+  }
 }
 
 const toc = document.querySelector(".toc");

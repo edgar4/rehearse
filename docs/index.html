@@ -4,250 +4,213 @@ home: true
 ---
 <section class="hero">
   <div class="wrap">
-    <h1>Prove your backups restore.</h1>
-    <p class="lead">Thawtest is a free command-line tool. It restores your backup in a private, temporary place, checks the data, times the recovery and deletes the copy. Run it tonight, and every night after.</p>
-    <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a> <a class="button quiet" href="{{ site.repository_url }}">See the code on GitHub</a></p>
+    <div class="claim">
+      <h1>Prove your backups restore</h1>
+      <p class="lead">Your backup job can only tell you that it wrote a file. Thawtest is a free command-line tool that restores the file away from your live systems, checks the data and times the recovery.</p>
+      <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a> <a href="{{ site.repository_url }}">See the code on GitHub</a></p>
+    </div>
 
-    <fieldset class="truth">
-      <legend>The backup job reports success every time. Pick a backup to see what a restore finds:</legend>
-      <div class="tabs">
-        <label><input type="radio" name="backup" value="table" checked> Missing table</label>
-        <label><input type="radio" name="backup" value="cut"> Cut off</label>
-        <label><input type="radio" name="backup" value="old"> Nine days old</label>
-        <label><input type="radio" name="backup" value="good"> Good backup</label>
+    <fieldset class="thaw">
+      <legend>Four backups of one shop. Every backup job ended with exit code 0. Which ones would you get back?</legend>
+      <div class="blocks">
+        <label><input type="radio" name="backup" value="table" checked><i></i> <b>Backup 1</b> exit code 0</label>
+        <label><input type="radio" name="backup" value="good"><i></i> <b>Backup 2</b> exit code 0</label>
+        <label><input type="radio" name="backup" value="cut"><i></i> <b>Backup 3</b> exit code 0</label>
+        <label><input type="radio" name="backup" value="old"><i></i> <b>Backup 4</b> exit code 0</label>
       </div>
-      <div class="sides">
-        <div class="job">
-          <h2>Your backup job</h2>
-          <p class="ok">shop.tar.gz written</p>
-          <p class="ok">exit code 0</p>
+      <div class="melt" aria-live="polite">
+        <div class="find" data-backup="table">
+          <p class="verdict bad">Failed</p>
+          <p>It loads without an error, but the customers table never made it into the file.</p>
+          <ul>
+            <li><span>unpack</span> <b class="good">passed</b></li>
+            <li><span>database</span> <b class="good">passed</b></li>
+            <li><span>orders</span> <b class="good">passed</b></li>
+            <li><span>customers</span> <b class="bad">failed</b> <em>ASSERTION_FAILED: the query failed</em></li>
+            <li><span>invoices</span> <b class="good">passed</b></li>
+            <li><span>backup age</span> <b class="good">passed</b> <em>5h24m0.903s, at most 24h0m0s allowed</em></li>
+            <li><span>cleanup</span> <b>completed</b></li>
+          </ul>
         </div>
-        <div class="find">
-          <h2>Thawtest</h2>
-          <div class="run" data-backup="table">
-            <p>The dump loads without an error, but one table never made it into the file.</p>
-            <pre tabindex="0" aria-label="Output for the backup with a missing table"><code><span>shop: <b>FAILED</b> (exit 1)</span>
-
-<span>step       unpack         <i>passed</i></span>
-<span>step       database       <i>passed</i></span>
-<span>check      orders         <i>passed</i></span>
-<span>check      customers      <b>failed</b>     ASSERTION_FAILED: the query failed</span>
-<span>check      invoices       <i>passed</i></span>
-<span>objective  recovery time  unknown    unknown, at most 15m0s allowed</span>
-<span>objective  backup age     <i>passed</i>     5h24m0.903s, at most 24h0m0s allowed</span>
-<span>cleanup                   completed</span></code></pre>
-          </div>
-          <div class="run" data-backup="cut">
-            <p>The archive ends in the middle, so nothing in it can be trusted.</p>
-            <pre tabindex="0" aria-label="Output for the backup that was cut off"><code><span>shop: <b>FAILED</b> (exit 1)</span>
-
-<span>step       unpack         <b>failed</b>     INTEGRITY_MISMATCH: the archive is damaged</span>
-<span>step       database       skipped    not run because step unpack did not pass</span>
-<span>check      orders         skipped    not run because step unpack did not pass</span>
-<span>check      customers      skipped    not run because step unpack did not pass</span>
-<span>check      invoices       skipped    not run because step unpack did not pass</span>
-<span>objective  recovery time  unknown    unknown, at most 15m0s allowed</span>
-<span>objective  backup age     <i>passed</i>     5h24m0.247s, at most 24h0m0s allowed</span>
-<span>cleanup                   completed</span></code></pre>
-          </div>
-          <div class="run" data-backup="old">
-            <p>Everything restores, but the newest backup is nine days old. The plan allows one day.</p>
-            <pre tabindex="0" aria-label="Output for the outdated backup"><code><span>shop: <b>FAILED</b> (exit 4)</span>
-
-<span>step       unpack         <i>passed</i></span>
-<span>step       database       <i>passed</i></span>
-<span>check      orders         <i>passed</i></span>
-<span>check      customers      <i>passed</i></span>
-<span>check      invoices       <i>passed</i></span>
-<span>objective  recovery time  <i>passed</i>     6.974s, at most 15m0s allowed</span>
-<span>objective  backup age     <b>failed</b>     218h0m0.351s, at most 24h0m0s allowed</span>
-<span>cleanup                   completed</span></code></pre>
-          </div>
-          <div class="run" data-backup="good">
-            <p>The dump loads, the orders are in it, and recovery takes seven seconds.</p>
-            <pre tabindex="0" aria-label="Output for the good backup"><code><span>shop: <i>PASSED</i> (exit 0)</span>
-
-<span>step       unpack         <i>passed</i></span>
-<span>step       database       <i>passed</i></span>
-<span>check      orders         <i>passed</i></span>
-<span>check      customers      <i>passed</i></span>
-<span>check      invoices       <i>passed</i></span>
-<span>objective  recovery time  <i>passed</i>     7.155s, at most 15m0s allowed</span>
-<span>objective  backup age     <i>passed</i>     5h24m25.598s, at most 24h0m0s allowed</span>
-<span>cleanup                   completed</span></code></pre>
-          </div>
+        <div class="find" data-backup="good">
+          <p class="verdict good">Passed</p>
+          <p>The database loads, the orders are in it, and recovery takes seven seconds.</p>
+          <ul>
+            <li><span>unpack</span> <b class="good">passed</b></li>
+            <li><span>database</span> <b class="good">passed</b></li>
+            <li><span>orders</span> <b class="good">passed</b></li>
+            <li><span>customers</span> <b class="good">passed</b></li>
+            <li><span>invoices</span> <b class="good">passed</b></li>
+            <li><span>recovery time</span> <b class="good">passed</b> <em>7.155s, at most 15m0s allowed</em></li>
+            <li><span>cleanup</span> <b>completed</b></li>
+          </ul>
         </div>
+        <div class="find" data-backup="cut">
+          <p class="verdict bad">Failed</p>
+          <p>The archive ends in the middle, so nothing in it can be trusted.</p>
+          <ul>
+            <li><span>unpack</span> <b class="bad">failed</b> <em>INTEGRITY_MISMATCH: the archive is damaged</em></li>
+            <li><span>database</span> <b>skipped</b></li>
+            <li><span>orders</span> <b>skipped</b></li>
+            <li><span>customers</span> <b>skipped</b></li>
+            <li><span>invoices</span> <b>skipped</b></li>
+            <li><span>recovery time</span> <b>unknown</b></li>
+            <li><span>cleanup</span> <b>completed</b></li>
+          </ul>
+        </div>
+        <div class="find" data-backup="old">
+          <p class="verdict bad">Failed</p>
+          <p>Everything restores, but this is the newest backup and it is nine days old.</p>
+          <ul>
+            <li><span>unpack</span> <b class="good">passed</b></li>
+            <li><span>database</span> <b class="good">passed</b></li>
+            <li><span>orders</span> <b class="good">passed</b></li>
+            <li><span>customers</span> <b class="good">passed</b></li>
+            <li><span>invoices</span> <b class="good">passed</b></li>
+            <li><span>backup age</span> <b class="bad">failed</b> <em>218h0m0.351s, at most 24h0m0s allowed</em></li>
+            <li><span>cleanup</span> <b>completed</b></li>
+          </ul>
+        </div>
+        <p class="source">Shortened results of version 0.1.0-alpha.3 with a made-up shop</p>
       </div>
     </fieldset>
-    <p class="note">Shortened output of version 0.1.0-alpha.3, recorded with a made-up shop.</p>
-  </div>
-</section>
 
-<section>
-  <div class="wrap">
-    <h2>A full restore, away from everything that matters</h2>
-    <p class="intro">Thawtest needs no access to your live systems. It reads the backup, and only from places that you approve on the command line.</p>
-    <div class="flow">
-      <div class="box"><h3>Backup storage</h3><p>A folder or S3-compatible storage. Thawtest only reads.</p></div>
-      <div class="link"><span>copy</span></div>
-      <div class="room">
-        <h3>Private, temporary place</h3>
-        <ol>
-          <li><b>Restore</b> Unpack the files, load the database, start the application.</li>
-          <li><b>Check</b> Look for files, run queries, ask the application questions.</li>
-          <li><b>Measure</b> Compare recovery time and backup age with your limits.</li>
-          <li><b>Delete</b> Remove everything that this run created, and nothing else.</li>
-        </ol>
-      </div>
-      <div class="link"><span>result</span></div>
-      <div class="box"><h3>Report</h3><p>What was restored, what every check found, and how long it took.</p></div>
-      <div class="box live"><h3>Live systems</h3><p>Not connected. The containers of a test have no way out to the network.</p></div>
+    <div class="begin">
+      <pre class="shell"><code>go install github.com/edgar4/thawtest/cmd/thawtest@latest</code></pre>
+      <p>Or <a href="{{ '/start.html' | relative_url }}#1-install">download it</a> for Linux, macOS or Windows. This is an alpha version, so test copies of your backups.</p>
     </div>
   </div>
 </section>
 
-<section class="ice">
+<section class="cold">
   <div class="wrap">
-    <h2>Test what you would need in an outage</h2>
-    <div class="features">
-      <article class="wide">
-        <div>
-          <h3>Databases</h3>
-          <p>Load a PostgreSQL, MySQL or MariaDB dump into an empty server and run your own queries on it.</p>
-          <p><a href="{{ '/applications.html' | relative_url }}">Restore a database</a></p>
-        </div>
-        <div>{% highlight yaml %}
-- id: orders
+    <h2>One run, from the copy to the cleanup</h2>
+    <p class="intro">Thawtest needs no access to your live systems. It reads the backup, and only from places that you allow on the command line.</p>
+    <ol class="stages">
+      <li>
+        <h3>Copy</h3>
+        <p>Fetch the backup from a folder or S3&#8209;compatible storage and compare its checksum.</p>
+        <pre><code>thawtest run --allow-source-root /backups</code></pre>
+      </li>
+      <li>
+        <h3>Restore</h3>
+        <p>Unpack the files, load the database and start the application. The containers have no way out to the network.</p>
+        <pre><code>unpack         <span class="good">passed</span>
+database       <span class="good">passed</span></code></pre>
+      </li>
+      <li>
+        <h3>Check</h3>
+        <p>Look for files, run your queries, or ask the application for something that only a good backup can answer.</p>
+        <pre><code>- id: orders
   adapter: sql.query
   config:
     service: db
     database: shop
-    query: SELECT count(*) > 48000 FROM orders
+    query: SELECT count(*) &gt; 48000 FROM orders
     expected: "t"
-{% endhighlight %}</div>
-      </article>
-      <article class="wide">
-        <div>
-          <h3>Applications</h3>
-          <p>Start your application with the restored data and ask it for something that only a good backup can answer.</p>
-          <p><a href="{{ '/applications.html' | relative_url }}">Restore an application</a></p>
-        </div>
-        <div>{% highlight yaml %}
-- id: document
-  adapter: http.json
-  config:
-    service: web
-    port: 8080
-    path: /documents/1
-    pointer: /available
-    expected: true
-{% endhighlight %}</div>
-      </article>
-      <article class="wide">
-        <div>
-          <h3>An exact moment</h3>
-          <p>Combine full backups, incremental backups and PostgreSQL logs to go back to the minute before the mistake.</p>
-          <p><a href="{{ '/point-in-time.html' | relative_url }}">Restore to a point in time</a></p>
-        </div>
-        <svg class="line" viewBox="0 0 520 150" role="img" aria-label="A full backup on Sunday, incremental backups on Monday and Tuesday, then logs up to Tuesday 14:32, just before the mistake">
-          <path class="rail" d="M20 74H500"/>
-          <path class="logs" d="M284 74H424"/>
-          <path class="full" d="M20 58h32v32H20z"/>
-          <path class="part" d="M142 64h20v20h-20zM264 64h20v20h-20z"/>
-          <path class="aim" d="M424 44v60"/>
-          <path class="miss" d="M460 66l16 16M476 66l-16 16"/>
-          <text x="20" y="120">Sun, full</text><text x="126" y="120">Mon</text><text x="256" y="120">Tue</text><text x="318" y="62">logs</text>
-          <text class="strong" x="424" y="32" text-anchor="middle">Tue 14:32</text><text x="468" y="120" text-anchor="middle">mistake</text>
-        </svg>
-      </article>
-      <article><h3>Files</h3><p>Unpack a tar.gz archive. Check that files are there and unchanged.</p><p><a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">Test an archive</a></p></article>
-      <article><h3>Several machines</h3><p>Run the plans of several machines over SSH, as one test with one result.</p><p><a href="{{ '/machines.html' | relative_url }}">Rehearse together</a></p></article>
-      <article><h3>Anything else</h3><p>Write a plugin for your own backup tool or check, in any language.</p><p><a href="{{ '/plugins.html' | relative_url }}">Write a plugin</a></p></article>
-    </div>
+
+orders         <span class="good">passed</span></code></pre>
+      </li>
+      <li>
+        <h3>Measure</h3>
+        <p>Compare the recovery time and the age of the backup with the limits in your plan.</p>
+        <pre><code>recovery time  <span class="good">passed</span>  7.155s, at most 15m0s allowed
+backup age     <span class="good">passed</span>  5h24m25.598s, at most 24h0m0s allowed</code></pre>
+      </li>
+      <li>
+        <h3>Delete</h3>
+        <p>Remove everything that this run created, and nothing else. The report stays.</p>
+        <pre><code>cleanup        completed</code></pre>
+      </li>
+    </ol>
   </div>
 </section>
 
-<section>
-  <div class="wrap split">
-    <div>
-      <h2>From a backup file to a result in two commands</h2>
-      <p><code>init</code> looks into your archive and writes a plan. <code>run</code> restores it and gives you the verdict.</p>
-      <p>The plan is a YAML file. Add the files and queries that matter to you, keep it next to your code, and everyone on your team can repeat the same recovery.</p>
-      <p><a href="{{ '/plans.html' | relative_url }}">Read the plan reference</a></p>
-    </div>
-    <div>
-      <pre class="shell" tabindex="0"><code>thawtest init --backup /backups/site.tar.gz
-thawtest run --allow-source-root /backups</code></pre>
-      <div>{% highlight yaml %}
-checks:
-  - id: database
-    adapter: file.exists
-    config:
-      path: restored/data/app.db
-  - id: settings
-    adapter: file.exists
-    config:
-      path: restored/config/settings.json
-objectives:
-  rto: 10m
-{% endhighlight %}</div>
-    </div>
-  </div>
-</section>
-
-<section class="ice">
+<section class="cool">
   <div class="wrap">
-    <h2>Run it every night</h2>
-    <div class="nightly">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="{{ '/assets/dashboard-dark.webp' | relative_url }}">
-        <img src="{{ '/assets/dashboard-light.webp' | relative_url }}" alt="The dashboard: one plan, its next run, and five runs with result, recovery time and backup age. One of them failed." width="1000" height="620" loading="lazy">
-      </picture>
-      <div>
-        <h3>With cron or CI</h3>
-        <p>A run that does not pass ends with an exit code other than 0. There is nothing else to connect.</p>
-        <h3>With the built-in schedule</h3>
-        <p>Get a dashboard on your own machine, a webhook when a run does not pass, and metrics for Prometheus.</p>
-        <p><a href="{{ '/schedules.html' | relative_url }}">Set up a schedule</a></p>
-      </div>
-    </div>
+    <h2>What you can bring back</h2>
+    <table class="kinds">
+      <thead><tr><th>Your backup</th><th>What a test can prove</th><th>Restored in</th><th>Guide</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A tar.gz archive</th><td>The files are there and unchanged</td><td>An empty folder</td><td><a href="{{ '/start.html' | relative_url }}#3-test-your-own-backup">Test an archive</a></td></tr>
+        <tr><th scope="row">A PostgreSQL, MySQL or MariaDB dump</th><td>Your own queries return what you expect</td><td>A container</td><td><a href="{{ '/applications.html' | relative_url }}">Restore a database</a></td></tr>
+        <tr><th scope="row">An application with its data</th><td>It starts and answers with the restored data</td><td>Containers</td><td><a href="{{ '/applications.html' | relative_url }}">Restore an application</a></td></tr>
+        <tr><th scope="row">Physical PostgreSQL backups and logs</th><td>The data is back as it was just before the mistake</td><td>Containers</td><td><a href="{{ '/point-in-time.html' | relative_url }}">Go back to a moment</a></td></tr>
+        <tr><th scope="row">Backups of several machines</th><td>All of them restore, as one test with one result</td><td>Your test machines</td><td><a href="{{ '/machines.html' | relative_url }}">Test several machines</a></td></tr>
+        <tr><th scope="row">The format of another tool</th><td>Whatever your plugin checks, in any language</td><td>Your choice</td><td><a href="{{ '/plugins.html' | relative_url }}">Write a plugin</a></td></tr>
+      </tbody>
+    </table>
+    <p class="aside">Containers need Docker, on a machine that you set aside for tests.</p>
   </div>
 </section>
 
 <section>
   <div class="wrap split">
     <div>
-      <h2>Yours to run, read and change</h2>
-      <p>Thawtest is open source under the Apache-2.0 license, with every feature included.</p>
+      <h2>Already have a restore script?</h2>
+      <p>That puts you ahead. These are the parts that a script easily leaves out.</p>
       <p><a href="{{ '/security-review.html' | relative_url }}">Read the security review</a></p>
     </div>
-    <ul class="facts">
-      <li><b>One program.</b> No database, no cloud service and no other software to install for testing files.</li>
-      <li><b>No account.</b> No sign-up, no license server, and nothing is sent to us.</li>
-      <li><b>No guessing.</b> A result that cannot be proven is called <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, never passed.</li>
-      <li><b>Verifiable downloads.</b> Every release has checksums, a list of its parts and proof of the code it was built from.</li>
-    </ul>
+    <dl class="gaps">
+      <dt>It must not reach production</dt>
+      <dd>Thawtest proves that the test network has no way out before it starts your application.</dd>
+      <dt>It must clean up after a failure</dt>
+      <dd>The cleanup also runs when a check fails. It removes only what carries the mark of this run.</dd>
+      <dt>Too slow or too old is a failure</dt>
+      <dd>A backup that restores after your time limit, or is older than you allow, does not pass.</dd>
+      <dt>Not knowing is not passing</dt>
+      <dd>A result that cannot be proven is called <a href="{{ '/results.html' | relative_url }}">inconclusive</a>, with its own exit code.</dd>
+    </dl>
   </div>
 </section>
 
-<section class="ice">
+<section class="night">
+  <div class="wrap">
+    <picture>
+      <source media="(max-width: 700px)" srcset="{{ '/assets/dashboard-small.webp' | relative_url }}" width="1300" height="619">
+      <img src="{{ '/assets/dashboard.webp' | relative_url }}" alt="The dashboard with five runs of one plan. Four passed in about seven seconds, one failed." width="2000" height="1240" loading="lazy">
+    </picture>
+    <div>
+      <h2>Then let it run every night</h2>
+      <p>In cron or CI, a run that does not pass ends with an exit code other than 0. There is nothing else to connect.</p>
+      <p>The built-in schedule adds a dashboard on your own machine, a webhook when a run does not pass, and metrics for Prometheus.</p>
+      <p><a href="{{ '/schedules.html' | relative_url }}">Set up a schedule</a></p>
+    </div>
+  </div>
+</section>
+
+<section>
   <div class="wrap split">
-    <h2>Good to know before you start</h2>
+    <div>
+      <h2>Free, with every feature</h2>
+      <p>One open-source program under the Apache-2.0 license. No account, no license server, no usage data.</p>
+      <p>Every release has checksums, a list of its parts and proof of the code it was built from.</p>
+    </div>
     <div class="faq">
-      <details><summary>Does Thawtest make backups?</summary><p>No. It tests the ones you have: tar.gz archives, PostgreSQL, MySQL and MariaDB dumps, and physical PostgreSQL backups. For the format of another tool, write a <a href="{{ '/plugins.html' | relative_url }}">plugin</a>.</p></details>
+      <details><summary>Does Thawtest make backups?</summary><p>No. It tests the ones you have.</p></details>
       <details><summary>Do I need Docker?</summary><p>Not for files. Databases and applications are restored in containers, on a machine that you set aside for tests.</p></details>
       <details><summary>What does “passed” prove?</summary><p>That this backup was restored on this machine, and that your checks passed. It says nothing about what no check looked at, so check what you could not do without.</p></details>
       <details><summary>Which systems does it run on?</summary><p>Linux, macOS and Windows. Restoring applications has not been tested on Windows. <a href="{{ '/compatibility.html' | relative_url }}">See the details</a>.</p></details>
-      <details><summary>Is it finished?</summary><p>No, it is an alpha version. Formats can still change, and nobody outside the project has reviewed its security yet. Use copies of your backups.</p></details>
+      <details><summary>How finished is it?</summary><p>It is an alpha version. Formats can still change, and nobody outside the project has reviewed its security yet.</p></details>
     </div>
   </div>
 </section>
 
-<section class="close">
+<section class="break">
   <div class="wrap">
-    <h2>Test last night’s backup today.</h2>
-    <pre class="shell" tabindex="0"><code>go install github.com/edgar4/thawtest/cmd/thawtest@latest
-thawtest demo</code></pre>
-    <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Get started</a> <a class="button quiet" href="{{ '/start.html' | relative_url }}#1-install">Download without Go</a></p>
+    <div>
+      <h2>Break a backup and see what happens</h2>
+      <p>The demo creates a small backup and tests it. Damage one file, run it again, and the result changes.</p>
+      <p class="actions"><a class="button" href="{{ '/start.html' | relative_url }}">Test your first backup</a></p>
+    </div>
+    <div>
+      <pre class="shell"><code>thawtest demo</code></pre>
+      <pre class="said"><code>filesystem-demo: <b class="good">PASSED</b> (exit 0)</code></pre>
+      <pre class="shell"><code>cd thawtest-demo
+echo oops >> fixtures/backup.tar.gz
+thawtest run --allow-source-root fixtures</code></pre>
+      <pre class="said"><code>filesystem-demo: <b class="bad">FAILED</b> (exit 1)
+the backup does not match the checksum in its metadata</code></pre>
+    </div>
   </div>
 </section>
