@@ -6,7 +6,14 @@ Versions follow the rules in [compatibility](docs/compatibility.md).
 
 ### Added
 
+- Plan version `thawtest/v1alpha2`. Plans with `thawtest/v1alpha1` still run and keep their digest.
+- `thawtest migrate`, which changes a plan to the newest version and keeps its comments
+- A [deprecation policy](docs/compatibility.md#deprecation), and tests that released schemas never change
 - Reports show how long copying each backup took, as `fetchDurationMs`.
+
+### Changed
+
+- Reports have the version `1alpha2`.
 
 ### Fixed
 

@@ -21,7 +21,7 @@ What Thawtest does ensure:
 
 ## Manifest
 
-The manifest is a JSON file next to the program. The [schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/adapter-manifest.schema.json) describes all fields.
+The manifest is a JSON file next to the program. The [schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/adapter-manifest.schema.json) describes all fields.
 
 - `name` should start with a prefix of your own, as in `example.text-contains`. Names of built-in adapters are refused.
 - `executable` is one file in the same folder. Compute `executableSha256` after every build.

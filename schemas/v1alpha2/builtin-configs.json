@@ -1,0 +1,460 @@
+{
+  "archive.extract": {
+    "kind": "step",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "format": {
+          "const": "tar.gz"
+        }
+      },
+      "required": [
+        "source",
+        "destination",
+        "format"
+      ]
+    }
+  },
+  "container.start": {
+    "kind": "step",
+    "category": "infrastructure",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "the step waits until this port accepts connections"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxItems": 64,
+          "default": []
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "default": {}
+        },
+        "files": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "restored files that the application may read"
+        },
+        "filesTarget": {
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9._-]+)+$",
+          "maxLength": 256
+        },
+        "scratchBytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 1099511627776,
+          "default": 67108864,
+          "description": "in-memory space for /tmp"
+        }
+      },
+      "required": [
+        "image",
+        "service",
+        "port"
+      ],
+      "dependentRequired": {
+        "files": [
+          "filesTarget"
+        ],
+        "filesTarget": [
+          "files"
+        ]
+      }
+    }
+  },
+  "data.local": {
+    "kind": "environment",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    }
+  },
+  "docker.isolated": {
+    "kind": "environment",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "probeImage": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "small image with tail, tar, nc and ip, such as busybox"
+        },
+        "cpus": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 1,
+          "description": "limit for each container"
+        },
+        "memoryBytes": {
+          "type": "integer",
+          "minimum": 16777216,
+          "maximum": 1099511627776,
+          "default": 536870912,
+          "description": "limit for each container"
+        },
+        "pids": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096,
+          "default": 256,
+          "description": "limit for each container"
+        }
+      },
+      "required": [
+        "probeImage"
+      ]
+    }
+  },
+  "file.exists": {
+    "kind": "verify",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "type": {
+          "enum": [
+            "regular",
+            "directory"
+          ],
+          "default": "regular"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "file.sha256": {
+    "kind": "verify",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "expected": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "recordActual": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "expected"
+      ]
+    }
+  },
+  "filesystem": {
+    "kind": "source",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  "http.json": {
+    "kind": "verify",
+    "category": "application",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[!-~]*$",
+          "maxLength": 2048,
+          "default": "/"
+        },
+        "expectedStatus": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599,
+          "default": 200
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^(/([^~/]|~[01])*)*$",
+          "maxLength": 1024,
+          "description": "JSON pointer to the value; empty means the whole answer"
+        },
+        "expected": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "service",
+        "port",
+        "pointer",
+        "expected"
+      ]
+    }
+  },
+  "http.status": {
+    "kind": "verify",
+    "category": "infrastructure",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[!-~]*$",
+          "maxLength": 2048,
+          "default": "/"
+        },
+        "expectedStatus": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599,
+          "default": 200
+        }
+      },
+      "required": [
+        "service",
+        "port"
+      ]
+    }
+  },
+  "postgres.restore": {
+    "kind": "step",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "the backup is the dump itself"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "the dump is a file in the workspace"
+        },
+        "format": {
+          "enum": [
+            "custom",
+            "sql",
+            "sql.gz"
+          ]
+        },
+        "storageBytes": {
+          "type": "integer",
+          "minimum": 67108864,
+          "maximum": 1099511627776,
+          "default": 268435456,
+          "description": "in-memory space for the database"
+        }
+      },
+      "required": [
+        "image",
+        "service",
+        "database",
+        "format"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "file"
+          ]
+        }
+      ]
+    }
+  },
+  "s3": {
+    "kind": "source",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https?://[A-Za-z0-9.:\\[\\]-]+$",
+          "maxLength": 512,
+          "description": "https, or http on this machine"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,64}$",
+          "default": "us-east-1"
+        },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "expected checksum, if the object does not carry one"
+        },
+        "credential": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "description": "name of a credential that is supplied with --credential"
+        }
+      },
+      "required": [
+        "endpoint",
+        "bucket",
+        "key",
+        "credential"
+      ]
+    }
+  },
+  "sql.query": {
+    "kind": "verify",
+    "category": "data",
+    "configSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^[^;]+;?\\s*$",
+          "description": "one query; a semicolon may only end it"
+        },
+        "expected": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "the value as text"
+        }
+      },
+      "required": [
+        "service",
+        "database",
+        "query",
+        "expected"
+      ]
+    }
+  }
+}

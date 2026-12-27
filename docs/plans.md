@@ -5,7 +5,7 @@ description: Schema, adapters, policies, objectives and approvals of a Thawtest 
 
 # Plan reference
 
-A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml).
+A plan is a declarative YAML or JSON document that is validated against a [JSON Schema](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/recovery-plan.schema.json). `thawtest init` writes one to start from. Complete examples: [filesystem.yaml](https://github.com/edgar4/thawtest/blob/main/examples/filesystem.yaml) and [application.yaml](https://github.com/edgar4/thawtest/blob/main/examples/application.yaml).
 
 `thawtest validate` parses and resolves a plan. `thawtest plan` also prints its digest and the execution order. Neither opens a source.
 
@@ -53,7 +53,7 @@ Steps and checks run one at a time. `maxParallel` is accepted as an upper limit,
 
 ## Adapters
 
-`thawtest adapters list` prints the installed adapters, including [plugins](plugins.md). The config schemas of the built-in ones are in [builtin-configs.json](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha1/builtin-configs.json).
+`thawtest adapters list` prints the installed adapters, including [plugins](plugins.md). The config schemas of the built-in ones are in [builtin-configs.json](https://github.com/edgar4/thawtest/blob/main/schemas/v1alpha2/builtin-configs.json).
 
 | Kind | Adapter | Behaviour |
 |---|---|---|

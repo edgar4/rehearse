@@ -54,6 +54,9 @@ func Build(r *spec.RecoveryPlan, reg *registry.Registry) (*Plan, error) {
 		return nil, err
 	}
 	p := &Plan{Recovery: r, resolved: map[string]sdk.Adapter{}}
+	if r.APIVersion != spec.APIVersion {
+		p.warn("the plan has the older version %s, which still works; thawtest migrate changes it to %s", r.APIVersion, spec.APIVersion)
+	}
 	s := &r.Spec
 
 	sources := map[string]bool{}

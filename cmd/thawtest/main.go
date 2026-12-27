@@ -35,6 +35,7 @@ var commands = []command{
 	{"demo", "[--state-dir DIR]", "try it with a small made-up backup", (*cli).demo},
 	{"init", "[--backup FILE.tar.gz] [-f FILE] [--force]", "write a plan for your backup", (*cli).init},
 	{"validate", "[-f FILE] [--state-dir DIR]", "check a plan without reading any backup", (*cli).validate},
+	{"migrate", "[-f FILE] [--write]", "change a plan to the newest plan version", (*cli).migrate},
 	{"plan", "[-f FILE] [--state-dir DIR] [--format text|json]", "show what a run would do", (*cli).plan},
 	{"run", "[-f FILE] --allow-source-root FOLDER [--dedicated-host --trust-image IMAGE] [--state-dir DIR] [--format text|json]", "test the recovery and clean up", (*cli).run},
 	{"report", "RUN_ID [--format json|junit] [--state-dir DIR]", "print the report of a run", (*cli).report},
@@ -155,6 +156,7 @@ func (c *cli) version(args []string) error {
 	if _, err := c.parse("version", args, 0, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nspec %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH, spec.APIVersion, plugin.ProtocolVersion)
+	fmt.Fprintf(c.stdout, "thawtest %s (%s/%s)\nplans %s, also reads %s\nreports %s\nplugin protocol %s\n", version, runtime.GOOS, runtime.GOARCH,
+		spec.APIVersion, spec.APIVersionV1Alpha1, spec.ReportVersion, plugin.ProtocolVersion)
 	return nil
 }

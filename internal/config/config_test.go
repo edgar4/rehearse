@@ -132,7 +132,7 @@ func TestDecodeRejects(t *testing.T) {
 }
 
 func TestDecodeUnsupportedVersion(t *testing.T) {
-	_, err := Decode("p.yaml", []byte(strings.Replace(example(t), "v1alpha1", "v9", 1)))
+	_, err := Decode("p.yaml", []byte(strings.Replace(example(t), "v1alpha2", "v9", 1)))
 	if spec.CodeOf(err) != spec.CodeVersionUnsupported {
 		t.Errorf("err = %v", err)
 	}
@@ -190,7 +190,7 @@ func TestNormalizeConfig(t *testing.T) {
 
 func FuzzDecode(f *testing.F) {
 	f.Add("p.yaml", []byte(example(f)))
-	f.Add("p.json", []byte(`{"apiVersion":"thawtest/v1alpha1"}`))
+	f.Add("p.json", []byte(`{"apiVersion":"thawtest/v1alpha2"}`))
 	f.Fuzz(func(t *testing.T, name string, data []byte) {
 		if p, err := Decode(name, data); err == nil {
 			if _, err := Digest(p); err != nil {

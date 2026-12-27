@@ -1,6 +1,6 @@
 ---
 title: Compatibility
-description: Versions of the formats that Thawtest uses, and the platforms it runs on.
+description: Versions of the formats that Thawtest uses, how to migrate plans, the deprecation policy, and the platforms it runs on.
 ---
 
 # Compatibility
@@ -9,22 +9,52 @@ Thawtest uses [semantic versions](https://semver.org). Before version 1.0, a min
 
 These have their own version:
 
-| Format | Version | Where it is |
-|---|---|---|
-| Plans | `thawtest/v1alpha1` | `apiVersion` |
-| Reports | `1alpha1` | `schemaVersion` |
-| Plugin manifests | `1` | `manifestVersion` |
-| Plugin protocol | `1` | agreed at the start of every operation |
-| State folder | `1` | the file `format` |
-| Local API | `v1alpha1` | the path |
+| Format | Written | Also read | Where it is |
+|---|---|---|---|
+| Plans | `thawtest/v1alpha2` | `thawtest/v1alpha1` | `apiVersion` |
+| Reports | `1alpha2` | `1alpha1` | `schemaVersion` |
+| Plugin manifests | `1` | | `manifestVersion` |
+| Plugin protocol | `1` | | agreed at the start of every operation |
+| State folder | `1` | | the file `format` |
+| Local API | `v1alpha1` | | the path |
+
+`thawtest version` prints the versions of the installed program. The schemas of every version are in [schemas](https://github.com/edgar4/thawtest/tree/main/schemas).
 
 ## Rules
 
-- A version that Thawtest does not know is refused. It never guesses.
-- While a version contains `alpha`, fields may be added, changed or removed between minor versions. Once it does not, only optional additions are allowed; everything else needs a new version.
+- A version that Thawtest does not know is refused with `VERSION_UNSUPPORTED`. It never guesses.
+- The schema of a released version never changes, not even by an optional field. Every change needs a new version. The digests of released schemas are tested.
+- An older plan that is still read keeps its meaning and its digest. It is not converted in memory, so registrations and schedules survive an update of Thawtest.
+- A new plan version comes with a migration from every version that can still be read.
 - The meaning of exit codes and of error codes in reports does not change within a version. New error codes may be added.
 - A new version of the state folder must be able to read the one before it. This is tested with a stored folder of every earlier format. Older programs refuse a newer folder.
 - Go packages below `pkg` may change before version 1.0. Packages below `internal` are private.
+
+## Migrating plans
+
+```sh
+thawtest migrate -f thawtest.yaml          # says what would change
+thawtest migrate -f thawtest.yaml --write  # changes the file
+```
+
+Only the necessary characters change; comments and formatting stay. The result is validated before the file is replaced. The digest of the plan changes with its version, so a registered plan has to be [registered again](schedules.md).
+
+| From | To `thawtest/v1alpha2` |
+|---|---|
+| `thawtest/v1alpha1` | `apiVersion` changes. Fields that are new in v1alpha2 are optional. |
+| `rehearse/v1alpha1` | The same. This version, from before the project was renamed, can only be migrated, not run. |
+
+## Deprecation
+
+- A plan or plugin protocol version is deprecated when its successor is released. Thawtest then warns whenever it is used.
+- Before version 1.0, a deprecated version keeps working for at least two further minor versions and six months. From version 1.0 on, it keeps working until the next major version, and for at least twelve months.
+- The removal is announced in the [changelog](https://github.com/edgar4/thawtest/blob/main/CHANGELOG.md) at least one minor version ahead. `thawtest migrate` still reads a version after it can no longer be run.
+- Stored reports and state folders stay readable without a time limit.
+- An exception is a version that cannot be used safely. It is removed at once, with a security advisory.
+
+| Deprecated | Since | Works at least until |
+|---|---|---|
+| Plans `thawtest/v1alpha1` | 0.1.0-alpha.3 | 0.3.0, and six months after 0.1.0 |
 
 ## Platforms
 

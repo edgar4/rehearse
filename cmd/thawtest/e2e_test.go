@@ -198,7 +198,7 @@ func TestRefusedPlansStartNothing(t *testing.T) {
 		exit  int
 	}{
 		"duplicate key":   {[]string{"kind: RecoveryPlan", "kind: RecoveryPlan\nkind: RecoveryPlan"}, 2},
-		"wrong version":   {[]string{"v1alpha1", "v2"}, 2},
+		"wrong version":   {[]string{"v1alpha2", "v2"}, 2},
 		"unknown source":  {[]string{"source: files", "source: nope"}, 2},
 		"wants execution": {[]string{"[workspace.containment,", "[execution.scoped, workspace.containment,"}, 5},
 		"not approved":    {[]string{"path: fixtures/backup.tar.gz", "path: ../backup.tar.gz"}, 5},

@@ -4,7 +4,7 @@
 #   thawtest validate
 #   thawtest run --allow-source-root FOLDER_WITH_THE_BACKUP
 #
-apiVersion: thawtest/v1alpha1
+apiVersion: thawtest/v1alpha2
 kind: RecoveryPlan
 metadata:
   name: my-backup

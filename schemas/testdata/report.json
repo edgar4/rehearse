@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1alpha1",
+  "schemaVersion": "1alpha2",
   "runId": "example-run-0042",
   "planName": "filesystem-demo",
   "planSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

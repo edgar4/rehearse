@@ -1,4 +1,4 @@
-apiVersion: thawtest/v1alpha1
+apiVersion: thawtest/v1alpha2
 kind: RecoveryPlan
 metadata:
   name: filesystem-demo

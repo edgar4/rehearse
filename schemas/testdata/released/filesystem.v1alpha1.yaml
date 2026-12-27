@@ -1,0 +1,56 @@
+apiVersion: thawtest/v1alpha1
+kind: RecoveryPlan
+metadata:
+  name: filesystem-demo
+  description: Offline archive recovery and integrity verification
+spec:
+  scope: data
+  sources:
+    - id: files
+      adapter: filesystem
+      config:
+        path: fixtures/backup.tar.gz
+        metadata: fixtures/backup.metadata.json
+  environment:
+    adapter: data.local
+    config: {}
+  steps:
+    - id: extract
+      adapter: archive.extract
+      config:
+        source: files
+        destination: recovered
+        format: tar.gz
+  checks:
+    - id: file-present
+      adapter: file.exists
+      required: true
+      config:
+        path: recovered/ready.txt
+        type: regular
+    - id: file-integrity
+      adapter: file.sha256
+      required: true
+      config:
+        path: recovered/ready.txt
+        expected: 038df817e3f2f21f9b565e151e560a5085eb57464efded690e24d817f631c9a0
+    - id: nested-present
+      adapter: file.exists
+      required: true
+      config:
+        path: recovered/data/items.json
+  objectives:
+    rto: 30s
+    rpo: 24h
+  policies:
+    workload: data-only
+    productionAccess: deny
+    requiredCapabilities: [workspace.containment, cleanup.ownership, limits.bytes, limits.files]
+    maxDuration: 2m
+    cleanupTimeout: 1m
+    maxBytes: 10485760
+    maxFiles: 100
+    maxParallel: 1
+  cleanup:
+    strategy: always
+  outputs: [json]

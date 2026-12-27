@@ -4,7 +4,7 @@ package spec
 
 import "time"
 
-const ReportVersion = "1alpha1"
+const ReportVersion = "1alpha2"
 
 type Outcome string
 

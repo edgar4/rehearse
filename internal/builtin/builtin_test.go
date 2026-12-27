@@ -15,7 +15,7 @@ import (
 	"github.com/edgar4/thawtest/schemas"
 )
 
-var update = flag.Bool("update", false, "rewrite schemas/v1alpha1/builtin-configs.json")
+var update = flag.Bool("update", false, "rewrite schemas/v1alpha2/builtin-configs.json")
 
 func TestPublishedConfigsMatchDescriptors(t *testing.T) {
 	type entry struct {
@@ -34,12 +34,12 @@ func TestPublishedConfigsMatchDescriptors(t *testing.T) {
 	}
 	want = append(want, '\n')
 	if *update {
-		if err := os.WriteFile("../../schemas/v1alpha1/builtin-configs.json", want, 0o644); err != nil {
+		if err := os.WriteFile("../../schemas/v1alpha2/builtin-configs.json", want, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	got, err := schemas.Bytes("builtin-configs.json")
+	got, err := schemas.Bytes(schemas.BuiltinConfigs)
 	if err != nil {
 		t.Fatal(err)
 	}
