@@ -48,7 +48,7 @@ spec:
 | `objectives` | for all members together, see below |
 | `policies.maxDuration` | deadline for the whole rehearsal, at most 24h; cleanup has its own time after that |
 
-Members run at the same time if they are on different machines and do not wait for each other. A machine runs one member at a time; names with the same address count as one machine. If a machine cannot be reached or the connection breaks, no other member is started there, because a run could still be active. If a member does not pass, those that depend on it are skipped and the others go on.
+Members run at the same time if they are on different machines and do not wait for each other. A machine runs one member at a time; names with the same host count as one machine, whatever their port. If a machine cannot be reached or the connection breaks, no other member is started there, because a run could still be active. If a member does not pass, those that depend on it are skipped and the others go on.
 
 ## Run it
 

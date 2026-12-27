@@ -22,6 +22,7 @@ const maxDumpdir = 64 << 20
 const (
 	maxListed      = 4_000_000
 	maxListedBytes = 512 << 20
+	maxFolderName  = 64 << 10
 )
 
 func inconsistent(what string) error {
@@ -62,7 +63,7 @@ func extractIncremental(ctx context.Context, w sdk.Workspace, source, destinatio
 				want[name] = name
 			}
 		}
-		older := map[string]string{}
+		older, folders, size := map[string]string{}, map[string]string{}, 0
 		for name, final := range want {
 			inArchive, ok := l.files[name]
 			if !ok {
@@ -71,7 +72,21 @@ func extractIncremental(ctx context.Context, w sdk.Workspace, source, destinatio
 			if inArchive {
 				continue
 			}
-			before := l.before(name)
+			folder, base := path.Split(name)
+			before, known := folders[folder]
+			if !known {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if before, err = l.before(folder); err != nil {
+					return err
+				}
+				folders[folder] = before
+			}
+			before += base
+			if size += len(before); size > maxListedBytes {
+				return spec.NewError(spec.CodeLimitExceeded, "an incremental archive lists too many files")
+			}
 			if _, twice := older[before]; twice {
 				return inconsistent("two files have the same origin")
 			}
@@ -91,15 +106,17 @@ type layer struct {
 	renamed [][2]string     // folders, from and to, in this order
 }
 
-// before gives the name that a file had when the archive before this one was
-// made.
-func (l *layer) before(name string) string {
+// before gives the name that a folder had when the archive before this one was
+// made. Both end with a slash, except for the folder of the archive itself.
+func (l *layer) before(folder string) (string, error) {
 	for _, r := range slices.Backward(l.renamed) {
-		if rest, ok := strings.CutPrefix(name, r[1]+"/"); ok {
-			name = r[0] + "/" + rest
+		if rest, ok := strings.CutPrefix(folder, r[1]+"/"); ok {
+			if folder = r[0] + "/" + rest; len(folder) > maxFolderName {
+				return "", inconsistent("the name of a folder is too long")
+			}
 		}
 	}
-	return name
+	return folder, nil
 }
 
 // extractLayer writes the files of one archive that are wanted, or all of them

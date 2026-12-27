@@ -114,7 +114,7 @@ func TestRehearsalOnSeveralMachines(t *testing.T) {
 	}
 	stored := filepath.Join(here.dir, "state", "rehearsals", rep.RehearsalID+".json")
 	content := read(t, stored)
-	for _, change := range [][2]string{{`"planName": "shop-db"`, `"planName": "other"`}, {`"runId": "` + db.RunID, `"runId": "run-` + strings.Repeat("a", 26)}} {
+	for _, change := range [][2]string{{`"planName": "shop-db"`, `"planName": "other"`}, {`"runId": "` + db.RunID, `"runId": "run-` + strings.Repeat("a", 26)}, {`"recoveryTarget": "2`, `"recoveryTarget": "1`}} {
 		here.write("state/rehearsals/"+rep.RehearsalID+".json", bytes.Replace(content, []byte(change[0]), []byte(change[1]), 1))
 		if r := here.exec("report", rep.RehearsalID, "--state-dir", "state"); r.exit == 0 {
 			t.Errorf("%s: the report of another run was accepted", change[0])

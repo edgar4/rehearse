@@ -331,7 +331,7 @@ func TestSourceIsCheckedIndependently(t *testing.T) {
 func TestRecoveryPointOfAPlugin(t *testing.T) {
 	t.Parallel()
 	target := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	for protocol, want := range map[string]string{"1": "target:", "2": "target:2026-01-02T03:04:05Z"} {
+	for protocol, want := range map[string]string{"1": "", "2": "target:2026-01-02T03:04:05Z"} {
 		_, a, _ := install(t, bad("source", func(m manifest) {
 			m["manifestVersion"], m["protocolVersions"] = protocol, []string{protocol}
 		}))
@@ -339,6 +339,12 @@ func TestRecoveryPointOfAPlugin(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			return a.(sdk.Source).Discover(ctx, sdk.DiscoverRequest{RunID: "run", Config: json.RawMessage(`{"mode":"parts","note":"` + kind + `"}`), MaxBytes: 100, Target: &target})
+		}
+		if protocol == "1" {
+			if _, err := discover("log"); spec.CodeOf(err) != spec.CodePluginProtocolError {
+				t.Errorf("protocol 1 has no parts: %v", err)
+			}
+			continue
 		}
 		if p, err := discover("log"); err != nil || p.ID != want || len(p.Parts) != 1 || p.Parts[0].Type != spec.BackupLog {
 			t.Errorf("protocol %s: %+v, %v", protocol, p, err)
@@ -496,16 +502,18 @@ func TestSealing(t *testing.T) {
 
 func TestPluginThatDoesNotEndIsKilled(t *testing.T) {
 	t.Parallel()
-	_, a, _ := install(t, bad("verify", func(m manifest) { m["name"] = "bad.stubborn" }))
-	x, err := a.(check).launch("run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, start := x.cmd.Process.Pid, time.Now()
-	if err := x.converse(context.Background(), func(x *session) error { return x.handshake(context.Background()) }); err == nil || time.Since(start) > 20*time.Second {
-		t.Errorf("%v after %s", err, time.Since(start))
-	}
-	if runtime.GOOS != "windows" && alive(pid) {
-		t.Error("it still runs")
+	for _, name := range []string{"bad.stubborn", "bad.lingering"} {
+		_, a, _ := install(t, bad("verify", func(m manifest) { m["name"] = name }))
+		x, err := a.(check).launch("run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, start := x.cmd.Process.Pid, time.Now()
+		if err := x.converse(context.Background(), func(x *session) error { return x.handshake(context.Background()) }); err == nil || time.Since(start) > 20*time.Second {
+			t.Errorf("%s: %v after %s", name, err, time.Since(start))
+		}
+		if runtime.GOOS != "windows" && alive(pid) {
+			t.Errorf("%s still runs", name)
+		}
 	}
 }

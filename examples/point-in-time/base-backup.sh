@@ -27,5 +27,6 @@ time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 first=$(sed -n 's/^START WAL LOCATION: .*file \([0-9A-F]*\).*/\1/p' "$work/data/backup_label")
 cp "$work/data/backup_manifest" "$dir/$1.manifest"
 tar -C "$work/data" -czf "$dir/$1.tar.gz" .
+sync "$dir/$1.manifest"
 unfinished=
 add "$1" "$type" "$1.tar.gz" "$time" ",\"firstLog\":\"$first\"${2:+,\"parent\":\"$2\"}"

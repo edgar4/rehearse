@@ -95,6 +95,10 @@ func main() {
 			misbehave(r)
 		}
 	}
+	if m.Name == "bad.lingering" {
+		os.Stdout.Close()
+		time.Sleep(5 * time.Minute)
+	}
 	if m.Name == "bad.stubborn" {
 		signal.Ignore(syscall.SIGTERM)
 		time.Sleep(5 * time.Minute)

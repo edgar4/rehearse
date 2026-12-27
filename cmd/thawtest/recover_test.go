@@ -265,6 +265,13 @@ func TestApplicationPointInTime(t *testing.T) {
 			gap = slices.Delete(gap, missing, missing+1)
 			cut := cutLog(t, read(t, filepath.Join(dir, catalog.Backups[last].Path)))
 			full := slices.IndexFunc(catalog.Backups, func(e spec.CatalogEntry) bool { return e.Type == spec.BackupFull })
+			unknown := slices.Clone(later.Backups)
+			for i := range unknown {
+				if unknown[i].Parent == "00000002.history" {
+					unknown[i].Parent = unknown[history].Parent
+				}
+			}
+			unknown = slices.Delete(unknown, history, history+1)
 			partial := withoutTable(t, read(t, filepath.Join(dir, catalog.Backups[full].Path)))
 
 			for name, tt := range map[string]struct {
@@ -278,6 +285,7 @@ func TestApplicationPointInTime(t *testing.T) {
 				"a moment":              {catalog.Backups, &afterE, "a,b,c,d,e", "", nil},
 				"after the last change": {catalog.Backups, &afterG, "a,b,c,d,e,f,g", "", nil},
 				"after a failover":      {later.Backups, nil, "a,b,c,d,e,f,g,h", "", nil},
+				"an unknown timeline":   {unknown, nil, "", ".history", nil},
 				"a gap in the log":      {gap, nil, "", "gap", nil},
 				"a damaged end":         {damaged(catalog.Backups, last, cut), nil, "", "last segment", cut},
 				"a file is missing":     {damaged(catalog.Backups, full, partial), nil, "", "backup_manifest", partial},
@@ -359,7 +367,7 @@ func TestTargetTimeOfARun(t *testing.T) {
 			t.Errorf("%v: exit %d, target %v\n%s", tt.flags, r.exit, rep.RecoveryTarget, r.stderr)
 		}
 	}
-	for _, bad := range []string{"yesterday", "2026-01-31", "2999-01-01T00:00:00Z"} {
+	for _, bad := range []string{"", "yesterday", "2026-01-31", "2999-01-01T00:00:00Z"} {
 		if r, _ := s.run("--target-time", bad); r.exit != 2 {
 			t.Errorf("%s: %+v", bad, r)
 		}

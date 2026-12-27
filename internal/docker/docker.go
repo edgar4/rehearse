@@ -324,13 +324,18 @@ func (s *space) StartService(ctx context.Context, svc sdk.Service) error {
 	if _, err := create(ctx, append(args, svc.Command...)...); err != nil {
 		return err
 	}
-	if _, err = create(ctx, "start", s.name(svc.Name)); err != nil || len(svc.Disk) == 0 {
+	_, err = create(ctx, "start", s.name(svc.Name))
+	if len(svc.Disk) == 0 {
 		return err
 	}
-	if err := s.measure(ctx, svc); err != nil {
-		if ctx.Err() == nil {
+	if err == nil {
+		if err = s.measure(ctx, svc); err != nil && ctx.Err() == nil {
 			s.stop(svc.Name, err)
 		}
+	}
+	if err != nil {
+		// It may run, but nobody would watch it.
+		create(s.watched, "kill", s.name(svc.Name))
 		return err
 	}
 	s.watching.Go(func() { s.watch(svc) })
@@ -471,7 +476,8 @@ func (s *space) fill(ctx context.Context, from string) (string, error) {
 func (s *space) volume(ctx context.Context, stdin io.Reader, program string, args ...string) (string, error) {
 	s.mu.Lock()
 	s.volumes++
-	volume := s.name(fmt.Sprintf("files-%d", s.volumes))
+	// No service can have a name with an underscore.
+	volume := s.name(fmt.Sprintf("files_%d", s.volumes))
 	s.mu.Unlock()
 	if _, err := create(ctx, slices.Concat([]string{"volume", "create"}, s.labels(), []string{volume})...); err != nil {
 		return "", err
@@ -594,15 +600,29 @@ func (s *space) Exchange(ctx context.Context, service string, port int, request 
 	closeInput := sync.OnceFunc(func() { out.Close() })
 	defer closeInput()
 	defer time.AfterFunc(exchangeTimeout, closeInput).Stop()
-	// A request can be larger than what fits into a pipe that nobody reads yet.
-	go out.Write(request)
-	answer := &capped{left: maxResponse, first: closeInput}
+	// A request can be larger than what fits into a pipe that nobody reads yet,
+	// and the answer can begin before all of it is written.
+	written := make(chan error, 1)
+	answered := make(chan struct{})
+	go func() {
+		_, err := out.Write(request)
+		written <- err
+		<-answered
+		closeInput()
+	}()
+	begin := sync.OnceFunc(func() { close(answered) })
+	defer begin()
+	answer := &capped{left: maxResponse, first: begin}
 	stdout, _, exit, err := start(ctx, in, answer, []string{"exec", "--interactive", s.name(probeName), "nc", "-w", exchangeSeconds, service, strconv.Itoa(port)})
 	if err != nil {
 		return nil, err
 	}
 	if exit != 0 {
 		return nil, spec.NewError(spec.CodeAdapterError, "the service does not accept connections")
+	}
+	closeInput()
+	if <-written != nil {
+		return nil, spec.NewError(spec.CodeAdapterError, "the service ended the connection before it had the whole request")
 	}
 	return stdout, nil
 }

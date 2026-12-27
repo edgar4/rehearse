@@ -90,6 +90,9 @@ func interruptible() (context.Context, context.CancelFunc) {
 
 func targetFlag(fs *flag.FlagSet, target **time.Time) {
 	fs.Func("target-time", "restore to this RFC 3339 `time` instead of the recoveryPoint of the plan", func(s string) (err error) {
+		if s == "" {
+			return usageError("--target-time is empty")
+		}
 		*target, err = (&spec.TargetPoint{Time: s}).At(time.Time{})
 		return err
 	})

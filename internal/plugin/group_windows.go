@@ -45,8 +45,9 @@ func startGroup(cmd *exec.Cmd) (*group, error) {
 	return nil, err
 }
 
-func (g *group) wait(limit time.Duration) {
-	windows.WaitForSingleObject(g.process, uint32(limit.Milliseconds()))
+func (g *group) wait(limit time.Duration) bool {
+	event, err := windows.WaitForSingleObject(g.process, uint32(limit.Milliseconds()))
+	return err == nil && event == windows.WAIT_OBJECT_0
 }
 
 func (g *group) kill() {

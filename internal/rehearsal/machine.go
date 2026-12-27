@@ -4,7 +4,6 @@ package rehearsal
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -66,7 +65,7 @@ func ParseMachine(s, self, stateDir, program string) (string, Machine, error) {
 	if err != nil || u.Scheme != "ssh" || !host.MatchString(u.Hostname()) || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", Machine{}, invalid("the address of the machine %s must look like ssh://user@host:port/state-folder", id)
 	}
-	m := Machine{SSH: append([]string{}, sshOptions...), Program: program, Address: strings.ToLower(u.Hostname()) + ":" + cmp.Or(u.Port(), "22")}
+	m := Machine{SSH: append([]string{}, sshOptions...), Program: program, Address: strings.ToLower(u.Hostname())}
 	if u.User != nil {
 		if _, set := u.User.Password(); set || !user.MatchString(u.User.Username()) {
 			return "", Machine{}, invalid("the address of the machine %s has a password or an unusual user name; ssh finds keys by itself", id)

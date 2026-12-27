@@ -203,13 +203,15 @@ func (s *session) converse(ctx context.Context, f func(*session) error) error {
 	case <-time.After(grace):
 		err = errors.Join(err, errors.New("it did not end after its input was closed"))
 	}
-	s.group.wait(grace)
+	if !s.group.wait(grace) {
+		err = errors.Join(err, errors.New("it did not end by itself"))
+	}
 	ended := make(chan struct{})
 	go func() { s.cmd.Wait(); close(ended) }()
 	select {
 	case <-ended:
 	case <-time.After(grace):
-		err = errors.Join(err, errors.New("it had to be killed, or left another process behind"))
+		err = errors.Join(err, errors.New("another process holds its output open"))
 		s.group.kill()
 		<-ended
 	}

@@ -255,6 +255,9 @@ func (p *Plan) use(reg *registry.Registry, kind sdk.Kind, id, name, version stri
 	}
 	for _, key := range d.ImageRefs {
 		image := property(normalized, key)
+		if image == "" && absent(normalized, key) {
+			continue
+		}
 		if !pinnedImage.MatchString(image) {
 			return d, fail(spec.CodeConfigInvalid, id, "config %s must name an image by digest, as name@sha256:...", key)
 		}
@@ -280,6 +283,11 @@ func property(cfg json.RawMessage, key string) string {
 		return ""
 	}
 	return s
+}
+
+func absent(cfg json.RawMessage, key string) bool {
+	var m map[string]any
+	return json.Unmarshal(cfg, &m) == nil && m[key] == nil
 }
 
 func textOrAbsent(cfg json.RawMessage, key string) bool {

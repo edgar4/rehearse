@@ -161,7 +161,8 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 		return sdk.Point{}, err
 	}
 	params := plugin.Params{RunID: req.RunID, Config: config(req.Config), HostPaths: paths, MaxBytes: req.MaxBytes, Credentials: secrets}
-	if slices.Contains(p.protocols(), plugin.ProtocolVersion) {
+	current := slices.Contains(p.protocols(), plugin.ProtocolVersion)
+	if current {
 		params.Target = req.Target
 	}
 	var got plugin.Point
@@ -173,7 +174,7 @@ func (p source) Discover(ctx context.Context, req sdk.DiscoverRequest) (sdk.Poin
 		return sdk.Point{}, errProtocol
 	}
 	parts, ok := partsOf(got.Parts)
-	if !ok {
+	if !ok || !current && len(parts) > 0 {
 		return sdk.Point{}, errProtocol
 	}
 	if got.SizeBytes > req.MaxBytes {

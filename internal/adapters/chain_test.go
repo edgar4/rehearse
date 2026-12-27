@@ -5,6 +5,7 @@ package adapters
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -129,6 +130,9 @@ func TestCatalogsAreChecked(t *testing.T) {
 		if _, err := readCatalog(strings.NewReader(text)); spec.CodeOf(err) != spec.CodeAdapterError {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	if _, err := readCatalog(strings.NewReader(`{"version":"1","backups":[],"/srv/secret/backup":1}`)); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("the error shows the catalog: %v", err)
 	}
 }
 
@@ -377,6 +381,8 @@ type scripted struct {
 	fakeRuntime
 	exits  []int
 	output string
+	// timeline is the one that the server followed.
+	timeline string
 }
 
 func (s *scripted) Exec(ctx context.Context, r sdk.ExecRequest) (sdk.ExecResult, error) {
@@ -386,6 +392,9 @@ func (s *scripted) Exec(ctx context.Context, r sdk.ExecRequest) (sdk.ExecResult,
 	}
 	if r.Command[0] == "psql" {
 		res.Stdout = []byte(s.output)
+		if strings.Contains(r.Command[len(r.Command)-1], ".history") {
+			res.Stdout = []byte(cmp.Or(s.timeline, "00000001"))
+		}
 	}
 	return res, err
 }
@@ -418,14 +427,14 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		want     spec.Code
 		commands int
 	}{
-		"complete":                  {nil, nil, "00000000000000A2", "", 12},
-		"stopped at the target":     {&stopped, nil, "", "", 11},
-		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 14},
-		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 13},
-		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 11},
+		"complete":                  {nil, nil, "00000000000000A2", "", 13},
+		"stopped at the target":     {&stopped, nil, "", "", 12},
+		"nothing after the target":  {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A2", "", 15},
+		"then a gap":                {&stopped, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 15}, "00000000000000A1", spec.CodeIntegrityMismatch, 14},
+		"gap":                       {nil, nil, "00000000000000A1", spec.CodeIntegrityMismatch, 12},
 		"backup is not complete":    {nil, []int{0, 0, 0, 0, 1}, "", spec.CodeIntegrityMismatch, 5},
-		"last segment is damaged":   {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A2", spec.CodeIntegrityMismatch, 11},
-		"ends in the backup itself": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A3", "", 12},
+		"last segment is damaged":   {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A2", spec.CodeIntegrityMismatch, 12},
+		"ends in the backup itself": {nil, []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 17}, "00000000000000A3", "", 13},
 		"broken archive":            {nil, []int{0, 2}, "", spec.CodeIntegrityMismatch, 2},
 		"other version":             {nil, []int{0, 0, 12}, "", spec.CodeConfigInvalid, 3},
 		"tablespaces":               {nil, []int{0, 0, 13}, "", spec.CodeCapabilityUnavailable, 3},
@@ -444,12 +453,20 @@ func TestPostgresRecoverRefusals(t *testing.T) {
 		if spec.CodeOf(err) != tt.want || len(rt.commands) != tt.commands {
 			t.Errorf("%s: %v after %d commands", name, err, len(rt.commands))
 		}
+		if tt.want == "" {
+			rt := &scripted{fakeRuntime: fakeRuntime{Workspace: w}, exits: tt.exits, output: tt.reached, timeline: "00000002"}
+			if err := (PostgresRecover{}).Run(context.Background(), sdk.StepRequest{Workspace: rt, Config: json.RawMessage(`{"image": "x", "service": "db", "source": "backup", "user": "postgres", "storageBytes": 1, "storage": "disk"}`)}); spec.CodeOf(err) != spec.CodeIntegrityMismatch {
+				t.Errorf("%s, on another timeline: %v", name, err)
+			}
+		}
 	}
 }
 
 func TestNamesOfLogs(t *testing.T) {
 	const a, b = "0000000100000000000000A1", "0000000200000000000000A2"
 	for names, want := range map[string]string{
+		// The old primary went on after the failover.
+		a + " " + a[:22] + "A9 00000002.history " + b: "00000000000000A2", a + " 00000002.history": "00000000000000A1",
 		a: "00000000000000A1", a + ".gz " + a[:23] + "2.gz": "00000000000000A2", a + " " + a + ".00000028.backup": "00000000000000A1",
 		"": "", a + " 00000002.history " + b: "00000000000000A2", b: "00000000000000A2",
 		a + " " + b: "error", a + ".partial": "error", "log-" + a: "error", a + ".zst": "error",
@@ -459,9 +476,11 @@ func TestNamesOfLogs(t *testing.T) {
 		for _, name := range strings.Fields(names) {
 			logs = append(logs, chainPart{File: "0001/" + name})
 		}
-		got, err := lastSegment(logs)
+		timeline, got, err := lastSegment(logs)
 		if err != nil {
 			got = "error"
+		} else if newest := strings.Contains(names, "00000002"); newest != (timeline == "00000002") {
+			t.Errorf("%q: timeline %q", names, timeline)
 		}
 		if got != want {
 			t.Errorf("%q: %q, %v", names, got, err)
@@ -495,5 +514,22 @@ func TestListsOfNamesAreLimited(t *testing.T) {
 	}
 	if _, err := extractLayer(bytes.NewReader(dumpdirs("./", strings.Repeat("Na\x00", maxListed+1))), w, "out", map[string]string{}); spec.CodeOf(err) != spec.CodeLimitExceeded {
 		t.Errorf("an endless list: %v", err)
+	}
+}
+
+func TestFormerNamesOfFoldersAreLimited(t *testing.T) {
+	long := strings.Repeat("n/", 1000)
+	var l layer
+	for range 100 {
+		l.renamed = append(l.renamed, [2]string{"a/" + long + "x", "a"})
+	}
+	if name, err := l.before("a/"); err == nil {
+		t.Errorf("a name of %d bytes", len(name))
+	}
+	l.renamed = [][2]string{{"a", "b"}, {"b/c", "d"}}
+	for folder, want := range map[string]string{"": "", "d/e/": "a/c/e/", "bb/": "bb/", "b/": "a/"} {
+		if got, err := l.before(folder); got != want || err != nil {
+			t.Errorf("%q was %q, %v", folder, got, err)
+		}
 	}
 }

@@ -84,7 +84,7 @@ A process serves one operation and then ends:
 
 | Kind | Methods | Result |
 |---|---|---|
-| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator`, `consistencyGroup` and `parts`. With `target`, choose the newest one that is not after this time. |
+| source | `source.discover` | the backup: `id`, `sizeBytes`, and if known `recoveredAt`, `sha256`, `locator`, `consistencyGroup` and, with protocol 2, `parts`. With `target`, choose the newest one that is not after this time. |
 | | `source.fetch` | the file `destination` |
 | environment | `environment.prepare` | `path` of a new, empty folder |
 | | `environment.inspect` | `ownership`: `absent`, `proven` or `unproven` |

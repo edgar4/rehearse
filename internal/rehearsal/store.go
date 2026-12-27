@@ -33,7 +33,7 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 		return nil, nil, spec.NewError(spec.CodeReferenceInvalid, "there is no rehearsal with this ID")
 	}
 	var r spec.RehearsalReport
-	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b, r.Members) {
+	if err != nil || schemas.Validate(schemas.RehearsalReport, b) != nil || json.Unmarshal(b, &r) != nil || r.RehearsalID != id || !validMembers(b, &r) {
 		return nil, nil, spec.NewError(spec.CodeJournalError, "the report of the rehearsal is damaged")
 	}
 	return b, &r, nil
@@ -41,21 +41,22 @@ func Read(s *journal.Store, id string) ([]byte, *spec.RehearsalReport, error) {
 
 // validMembers checks the reports inside of a report, and that they belong
 // there.
-func validMembers(b []byte, members []spec.MemberResult) bool {
+func validMembers(b []byte, r *spec.RehearsalReport) bool {
 	var raw struct {
 		Members []struct{ Report json.RawMessage }
 	}
 	if json.Unmarshal(b, &raw) != nil {
 		return false
 	}
-	for i, m := range members {
+	for i, m := range r.Members {
 		if m.Report == nil {
 			if m.Status == spec.StatusPassed {
 				return false
 			}
 			continue
 		}
-		if schemas.Validate(schemas.Report, raw.Members[i].Report) != nil || m.Report.RunID != m.RunID || m.Report.PlanName != m.Plan || statuses[m.Report.Outcome] != m.Status {
+		if schemas.Validate(schemas.Report, raw.Members[i].Report) != nil || m.Report.RunID != m.RunID || m.Report.PlanName != m.Plan || statuses[m.Report.Outcome] != m.Status ||
+			r.RecoveryTarget != nil && (m.Report.RecoveryTarget == nil || !m.Report.RecoveryTarget.Equal(*r.RecoveryTarget)) {
 			return false
 		}
 	}

@@ -18,9 +18,11 @@ if [ -n "$listed" ] || [ -e "$dir/$2.gz" ]; then
   fi
 else
   gzip -c "$1" > "$dir/.$2.part"
+  sync "$dir/.$2.part"
   mv "$dir/.$2.part" "$dir/$2.gz"
 fi
 if [ -n "$listed" ]; then
+  sync "$dir/$2.gz"
   publish
   exit 0
 fi

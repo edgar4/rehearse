@@ -102,40 +102,48 @@ var recoverErrors = map[int]error{
 // a backup or start a timeline have no position.
 var walFile = regexp.MustCompile(`^([0-9A-F]{8})(?:([0-9A-F]{16})|[0-9A-F]{16}\.[0-9A-F]{8}\.backup|(\.history))(?:\.gz)?$`)
 
-// lastSegment gives the position that a complete replay has to reach.
-func lastSegment(logs []chainPart) (string, error) {
-	last, first := "", ""
+// lastSegment gives the newest timeline and the position on it that a complete
+// replay has to reach.
+func lastSegment(logs []chainPart) (newest, last string, err error) {
+	first, on := "", ""
 	known, used, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, x := range logs {
 		name := path.Base(x.File)
 		m := walFile.FindStringSubmatch(name)
 		file := strings.TrimSuffix(name, ".gz")
 		if seen[file] {
-			return "", spec.NewError(spec.CodeIntegrityMismatch, "two logs have the same name")
+			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "two logs have the same name")
 		}
 		seen[file] = true
 		switch {
 		case m == nil:
-			return "", spec.NewError(spec.CodeIntegrityMismatch, "a log does not have the name of a file of the write-ahead log")
+			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "a log does not have the name of a file of the write-ahead log")
 		case m[3] != "":
-			known[m[1]] = true
+			known[m[1]], newest = true, max(newest, m[1])
 		case m[2] != "":
 			if first == "" {
 				first = m[1]
 			}
-			used[m[1]], last = true, max(last, m[2])
+			used[m[1]], newest = true, max(newest, m[1])
+			// An old primary may have gone on after a failover.
+			if m[1] > on {
+				on, last = m[1], ""
+			}
+			if m[1] == on {
+				last = max(last, m[2])
+			}
 		}
 	}
 	if last == "" && len(logs) > 0 {
-		return "", spec.NewError(spec.CodeIntegrityMismatch, "the logs have no segment of the write-ahead log")
+		return "", "", spec.NewError(spec.CodeIntegrityMismatch, "the logs have no segment of the write-ahead log")
 	}
 	for timeline := range used {
 		// Without this file, PostgreSQL would stay on the older timeline.
 		if timeline != first && !known[timeline] {
-			return "", spec.NewError(spec.CodeIntegrityMismatch, "the .history file of a timeline is missing in the logs")
+			return "", "", spec.NewError(spec.CodeIntegrityMismatch, "the .history file of a timeline is missing in the logs")
 		}
 	}
-	return last, nil
+	return newest, last, nil
 }
 
 func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
@@ -214,7 +222,7 @@ func (PostgresRecover) Run(ctx context.Context, req sdk.StepRequest) error {
 			return err
 		}
 	}
-	last, err := lastSegment(c.Parts[backups:])
+	timeline, last, err := lastSegment(c.Parts[backups:])
 	if err != nil {
 		return err
 	}
@@ -269,6 +277,17 @@ restore_command = 'if [ -f "` + postgresHome + `/archive/%f.gz" ]; then gzip -dc
 			err = spec.NewError(spec.CodeAdapterError, "the restored server refused a command; user must name a superuser in the backup")
 		}
 		return strings.TrimSpace(string(res.Stdout)), err
+	}
+	if last != "" {
+		// The server started a new timeline. The last line of its history names
+		// the one that it followed.
+		followed, err := psql(`SELECT upper(lpad(to_hex((regexp_match(pg_read_file('pg_wal/' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8) || '.history'), '(\d+)\t[^\n]*\s*$'))[1]::bigint), 8, '0'))`)
+		if err != nil {
+			return err
+		}
+		if followed != timeline {
+			return spec.NewError(spec.CodeIntegrityMismatch, "PostgreSQL did not follow the newest timeline of the logs; the .history file of a timeline may be missing")
+		}
 	}
 	if last != "" && stop == "" {
 		// PostgreSQL treats a missing segment as the end of the log. At the

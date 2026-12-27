@@ -40,7 +40,7 @@ func TestAddressesOfMachines(t *testing.T) {
 			t.Errorf("%q was accepted: %v", bad, m)
 		}
 	}
-	for address, same := range map[string]bool{"ssh://x@DB:22/other": true, "ssh://db:2222": false, "ssh://db2": false, "local": false} {
+	for address, same := range map[string]bool{"ssh://x@DB:22/other": true, "ssh://db:2222": true, "ssh://db2": false, "local": false} {
 		_, a, _ := ParseMachine("a=ssh://db", "", "", "thawtest")
 		_, b, err := ParseMachine("b="+address, "", "", "thawtest")
 		if err != nil || (a.Address == b.Address) != same {
