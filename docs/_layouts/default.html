@@ -14,8 +14,9 @@
   <meta property="og:image" content="{{ '/assets/share.png' | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="{% if page.home %}#070d13{% else %}#ffffff{% endif %}" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="{% if page.home %}#070d13{% else %}#0a1118{% endif %}" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="{% if page.home %}#f5f8fa{% else %}#ffffff{% endif %}" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070d13" media="(prefers-color-scheme: dark)">
+  <script>try { const theme = localStorage.getItem("theme"); if (theme) document.documentElement.dataset.theme = theme; } catch {}</script>
   <link rel="preload" href="{{ '/assets/fonts/hanken-grotesk-latin.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="{{ '/assets/logo.svg' | relative_url }}" type="image/svg+xml">
   {% if page.home %}<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Thawtest","description":{{ site.description | jsonify }},"url":{{ '/' | absolute_url | jsonify }},"applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","license":"https://www.apache.org/licenses/LICENSE-2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>{% endif %}
@@ -23,14 +24,17 @@
 </head>
 <body class="{% if page.home %}home{% else %}docs{% endif %}">
   <a class="skip" href="#content">Skip to the content</a>
-  <header{% if page.home %} class="deep"{% endif %}>
+  <header>
     <div class="wrap">
-      <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/' | relative_url }}{% if page.home %}logo-light{% else %}logo{% endif %}.svg" alt="" width="26" height="26"> <span translate="no">Thawtest</span></a>
+      <a class="brand" href="{{ '/' | relative_url }}"><svg class="logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h26v26H3zM16 7.5C16 7.5 9.8 14.6 9.8 18.9a6.2 6.2 0 0 0 12.4 0C22.2 14.6 16 7.5 16 7.5z"/></svg> <span translate="no">Thawtest</span></a>
       <nav aria-label="Main">
-        {% if page.home %}<a class="extra" href="#how">How it works</a>
-        <a class="extra" href="#restores">What it restores</a>{% endif %}
+        {% if page.home %}<a class="extra" href="#restores">What it restores</a>{% endif %}
         <a href="{{ '/start.html' | relative_url }}"{% unless page.home %} aria-current="true"{% endunless %}>Docs</a>
         <a href="{{ site.repository_url }}">GitHub</a>
+        <button class="theme" type="button" hidden>
+          <svg class="on-dark" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.5"/><path d="M10 2v1.5M10 16.5V18M2 10h1.5M16.5 10H18M4.3 4.3l1.1 1.1M14.6 14.6l1.1 1.1M4.3 15.7l1.1-1.1M14.6 5.4l1.1-1.1"/></svg>
+          <svg class="on-light" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12A7 7 0 0 1 8 3.5a7 7 0 1 0 8.500 8.500z"/></svg>
+        </button>
         {% if page.home %}<a class="button" href="{{ '/start.html' | relative_url }}">Get started</a>{% endif %}
       </nav>
     </div>
@@ -68,10 +72,10 @@
     </main>
   </div>
   {% endif %}
-  <footer{% if page.home %} class="deep"{% endif %}>
+  <footer>
     <div class="wrap">
       <div class="about">
-        <div class="brand"><img src="{{ '/assets/' | relative_url }}{% if page.home %}logo-light{% else %}logo{% endif %}.svg" alt="" width="24" height="24"> <span translate="no">Thawtest</span></div>
+        <div class="brand"><svg class="logo" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h26v26H3zM16 7.5C16 7.5 9.8 14.6 9.8 18.9a6.2 6.2 0 0 0 12.4 0C22.2 14.6 16 7.5 16 7.5z"/></svg> <span translate="no">Thawtest</span></div>
         <p>Open source under the <a href="{{ site.repository_url }}/blob/main/LICENSE">Apache-2.0 license</a>. Every feature is free.</p>
       </div>
       <nav aria-labelledby="f1"><h2 id="f1">Use it</h2><ul>
@@ -81,7 +85,7 @@
         <li><a href="{{ '/plans.html' | relative_url }}">Plan reference</a></li>
       </ul></nav>
       <nav aria-labelledby="f2"><h2 id="f2">Look inside</h2><ul>
-        <li><a href="{{ '/design.html' | relative_url }}">How it works</a></li>
+        <li><a href="{{ '/design.html' | relative_url }}">Architecture</a></li>
         <li><a href="{{ '/security-review.html' | relative_url }}">Security review</a></li>
         <li><a href="{{ '/plugins.html' | relative_url }}">Plugins</a></li>
         <li><a href="{{ '/compatibility.html' | relative_url }}">Compatibility</a></li>
